@@ -267,6 +267,7 @@ function renderJack(){
         <button class="csAct plain" onclick="backToSarah('${r.uuid||r.id}')" title="No decision needed from me">Not my call</button>`});});
   (claimsQ||[]).forEach(c=>{const gated=(c.issT||'')==='Gated';const sj=c.sentToJack||{};
     const _inR=gated&&typeof _gatedInRec==='function'?_gatedInRec(c):null;   /* b668: already in Recovery Stock — close it */
+    const _sent=gated&&!_inR&&typeof _gatedSent==='function'?_gatedSent(c):null;   /* b697: ungated since and already shipped */
     const _lastSup=(c.log||[]).slice().reverse().find(l=>/supplier|replied|chased|case/i.test(String(l.msg||'')));
     const _cAsk=sj.at?(sj.ask?`<b>${esc(sj.by||'Sarah')} is asking:</b> ${esc(sj.ask)}`
       :`<b>${esc(sj.by||'Sarah')} sent it without saying what she needs</b>${_lastSup?` — her last step: ${esc(String(_lastSup.msg).replace(/\s*—\s*\w+$/,''))} (${esc(_lastSup.t||'')})`:''}. The newer Send to Jack asks her.`):'';
@@ -278,11 +279,12 @@ function renderJack(){
       /* a gated claim he took off Sarah himself is his, not something she is waiting on */
       by:sj.at?(sj.by||c.raisedBy||'someone'):(gated?'Yours — gated':(c.raisedBy||'someone')),at:sj.at||c.raisedAt,wait:days(sj.at||c.raisedAt),noNag:!sj.at,
       type:_inR?['GATED · IN RECOVERY','#c084fc','Its units are already in Recovery Stock — the claim was never closed']:gated?['GATED','#c084fc','Cannot be sold — eBay it or ungate it']:['CLAIM','#fbbf24','A claim she sent over'],
-      whyHtml:_cAsk,
+      whyHtml:_sent?`<b style="color:#86efac">Looks sent:</b> ${_sent.units} unit${_sent.units===1?'':'s'} of this product went out in ${esc(_sent.shipId||'a shipment')}${_sent.date?' on '+esc(_ddUK(new Date(_sent.date))):''} — after it was gated. If it was ungated, close it.`+(_cAsk?'<br>'+_cAsk:''):_cAsk,
       why:esc((c.issT||'Issue')+' · '+(c.dif||0)+' unit'+((c.dif||0)===1?'':'s')),note:c.notes||'',
       value:c.claimValue||0,left:null,
       acts:_inR?`<button class="csAct good" onclick="closeGatedInRec('${c.id}')" title="Closes the claim the normal way and files the Prep Sheet row — nothing is deleted; Show Archived keeps it, the claim stays on the Claims page as Resolved">Close it &mdash; the ${fmt(parseInt(_inR.qty)||c.dif||0)} ${(parseInt(_inR.qty)||0)===1?'is':'are'} in Recovery Stock</button><button class="csAct good" onclick="claimBackFromJack('${c.id}')">Answer &amp; hand back</button>`:(gated?`<button class="csAct go" onclick="recFromClaimModal('${c.id}')" title="Fill in what it is, then it lands in Recovery Stock under Needs Sorting">eBay it &rarr; Recovery</button>
-          <button class="csAct go" onclick="setGatedDecision('${c.id}','Ungate')">Ungate</button>
+          <button class="csAct good" onclick="closeGatedSent('${c.id}')" title="It was ungated and has already gone out — closes the claim as resolved, nothing goes back to Sarah. Undo is on the toast.">${_sent?'Ungated &amp; sent — close it':'Ungated — already sent'}</button>
+          <button class="csAct go" onclick="setGatedDecision('${c.id}','Ungate')" title="Sends it to Sarah to GET it ungated — invoices, extra units">Get it ungated</button>
           <button class="csAct plain" onclick="takeGatedMine('${c.id}')" title="Nobody but you can act on a gated item — this takes it off Sarah's Admin and off the Prep Sheet and leaves it here. Undo puts it back.">Off their lists</button>`:'')+
         `<button class="csAct good" onclick="claimBackFromJack('${c.id}')">Answer &amp; hand back</button>`
         +(gated?'':`<button class="csAct plain" style="border-color:rgba(248,113,113,.55);color:#fca5a5;" onclick="jackClaimWriteOff('${c.id}')" title="Nothing will be recovered — the claim closes as a loss for you and Sarah. It stays on the Claims page as a Write-off and in the Audit Log.">Write it off${c.claimValue?' &mdash; '+fmtGBP2(c.claimValue):''}</button>`)});});

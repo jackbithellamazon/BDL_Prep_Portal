@@ -5598,6 +5598,61 @@ window.PrepChecks=(function(){
     }finally{pg.style.width='';try{LV3.prodFit();}catch(e){}try{LV3.go('overview');}catch(e){}if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
   };
 
+  /* b697: a gated product that has since gone out in a shipment is spotted, and one click closes it (nothing goes back to Sarah) */
+  S['b697: gated — sent after it was gated is spotted; "Ungated & sent" closes the claim, not sent back to Sarah']=async()=>{
+    const r={uuid:'chk-g-row',id:'chk-g-row',asin:'B0CHKGATE1',sku:'CHK-GATE-1',ship:6,shipSegments:[{shipId:'FBA-CHK-OLD',units:2,date:'2026-01-02'},{shipId:'FBA-CHK-NEW',units:6,date:'2099-01-05'}]};
+    const c={id:'chk-g-claim',uuid:'chk-g-claim',issT:'Gated',cst:'Open',owner:'Jack',asin:'B0CHKGATE1',sku:'CHK-GATE-1',prepRowId:'chk-g-row',raisedAt:'2099-01-01T10:00:00Z',dif:6,log:[],_chk:true};
+    rows.push(r);claims.push(c);const keep=window.saveClaim;window.saveClaim=async()=>true;
+    try{
+      const s=_gatedSent(c);ok(s&&s.units===6&&s.shipId==='FBA-CHK-NEW','only the batch sent after it was gated counts (6 in FBA-CHK-NEW, not the 2 before)');
+      eq(_gatedSent(Object.assign({},c,{issT:'Missing'})),null,'not a gated claim → nothing');
+      await closeGatedSent(c.id);
+      eq(c.cst,'Resolved','closed');eq(c.owner,'VA','off Jack’s list');ok(!c.sentToJack,'not waiting on anyone');
+      ok(/Ungated and sent — 6 units in FBA-CHK-NEW/.test((c.log[c.log.length-1]||{}).msg||''),'the log says what went out and where');
+    }finally{window.saveClaim=keep;const i=rows.indexOf(r);if(i>=0)rows.splice(i,1);const j=claims.indexOf(c);if(j>=0)claims.splice(j,1);}
+  };
+  /* b697: a batch showing more left than ever came in is listed on Receive, and one press sets it back */
+  S['b697: stock safety — a batch above what came in shows on Receive; "Set to what arrived" takes the excess off']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const D=LV3.__D();let c=null,l=null;
+    /* a real saved batch (nothing saves in a check): doubled for the test, put back after */
+    for(const cc of D.components){const x=(cc.layers||[]).find(y=>y.arr&&(parseInt(y.qty)||0)>0&&(parseInt(y.rem)||0)>0&&(parseInt(y.rem)||0)<=(parseInt(y.qty)||0));if(x){c=cc;l=x;break;}}
+    if(!l){ok(true,'no saved batch to try it on');return;}
+    const id=l.id,was={rem:l.rem},q=parseInt(l.qty)||0,pg=(document.querySelector('.page.active')||{}).id||'';
+    const cur=()=>{for(const cc of D.components){const x=(cc.layers||[]).find(y=>y.id===id);if(x)return x;}return {};};
+    try{l.rem=q*2;goPage('lavarion');LV3.go('overview');await wait(500);
+      const tx=(document.getElementById('lav3View')||{}).innerText||'';
+      ok(/MORE LEFT THAN EVER CAME IN/i.test(tx)&&tx.includes(c.name),'the doubled batch is on the Receive list ('+c.name+' '+(q*2)+' of '+q+')');
+      LV3.fixOverRem('component',c.id,id);eq(parseInt(cur().rem),q,'one press: '+(q*2)+' → '+q+' (what came in)');
+      LV3.fixOverRem('component',c.id,id);eq(parseInt(cur().rem),q,'pressing again changes nothing');
+    }finally{cur().rem=was.rem;try{LV3.render&&LV3.render();}catch(e){}try{if(pg)goPage(pg.replace(/^page-/,''));}catch(e){}}
+  };
+  /* b696: send-to-sellable is the 90th percentile (open sends counted as at least their age), not the one slowest send; parts count hampers already at Amazon */
+  S['b696: one slow send no longer sets the plan; a stuck send does; Planner parts count hampers already at Amazon']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const D=LV3.__D(),keep={r:D.settings.sfRecv,f:D.settings.sfRecvFirst,p:D.settings.primeDays,a:Object.assign({},D.settings.atAmz||{}),i:Object.assign({},D.settings.atAmzIn||{})};
+    try{
+      const t=todayISO(),day=k=>{const d=new Date(t+'T00:00:00');d.setDate(d.getDate()-k);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');},sh=(id,c,r,st,rc)=>({id,created:day(c),shipped:100,received:rc==null?100:rc,lastReceived:r==null?null:day(r),status:st||'RECEIVING',lines:[]});
+      /* nine sends checked in 3 working days or so, one with a straggler a month late */
+      const L=[];for(let i=0;i<9;i++)L.push(sh('F'+i,20+i,17+i));L.push(sh('SLOW',40,5));
+      D.settings.sfRecv={at:t+'T12:00:00#a'+Date.now(),list:L};D.settings.sfRecvFirst={};D.settings.primeDays=1;
+      let F=LV3.fbaLearn();
+      ok(F.slowest>=20,'the straggler send is still seen as the slowest ('+F.slowest+')');
+      ok(F.learned!=null&&F.learned<F.slowest,'…but the plan uses the 90th percentile, not it ('+F.learned+' < '+F.slowest+')');
+      eq(LV3.primeDays(),F.learned,'with a low own figure the plan uses the measured one');
+      D.settings.primeDays=30;ok(LV3.primeDays()===30,'your own figure is still the floor (30)');
+      /* a send delivered 9 working days ago, nothing checked in: the plan waits at least that long */
+      D.settings.primeDays=1;L.push(Object.assign(sh('STUCK',13,null,'DELIVERED',0)));D.settings.sfRecv={at:t+'T12:00:00#b'+Date.now(),list:L};
+      F=LV3.fbaLearn();ok(F.stuck&&F.stuck.id==='STUCK','the stuck send is seen');ok(F.learned>=F.stuck.wd,'and the plan is never shorter than it ('+F.learned+' ≥ '+F.stuck.wd+')');
+      /* Planner: hampers at Amazon are parts already built */
+      const b=D.products.find(x=>x.type==='bundle'&&!x.archived&&(x.recipe||[]).length&&x.asin);
+      if(b){const rc=b.recipe[0];D.settings.atAmz[b.asin]=0;D.settings.atAmzIn[b.asin]=0;
+        const r0=(LV3.__planComponents().find(x=>x.o&&x.o.id===rc.c)||{}).built||0;
+        D.settings.atAmz[b.asin]=50;D.settings.atAmzIn[b.asin]=10;
+        const r1=(LV3.__planComponents().find(x=>x.o&&x.o.id===rc.c)||{}).built||0;
+        eq(r1-r0,60*(rc.q||1),'60 hampers at / on the way to Amazon = '+(60*(rc.q||1))+' of the part already built');}
+    }finally{D.settings.sfRecv=keep.r;D.settings.sfRecvFirst=keep.f;D.settings.primeDays=keep.p;D.settings.atAmz=keep.a;D.settings.atAmzIn=keep.i;}
+  };
   /* b695: stock count — one part at a time, cases + loose add up, a big gap needs a second press, nothing saves in a check */
   S['b695: stock count — Start counting opens one part, cases + loose add up, best sellers first, a big gap asks twice']=async()=>{
     let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);

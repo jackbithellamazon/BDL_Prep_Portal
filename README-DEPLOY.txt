@@ -6,6 +6,7 @@ Rollback: upload the previous dated folder the same way.
 b669: four files were renamed (Lavarion → PLUB): js/plub.js, js/plub-bridge.js, css/plub.css, css/plub-overrides.css.
 The old js/lavarion.js, js/lavarion-bridge.js, css/lavarion.css and css/lavarion-overrides.css on GitHub are no longer
 loaded — leave them or delete them, nothing changes either way (they are what a rollback to b668 would use).
+b697 goes on top of b695 (b695 is live since 13 Dec 15:57; b697 includes b696, which was never pushed). Five files changed: index.html, js/plub.js, js/recovery.js, js/jack-admin.js, tests/checks.js. NO SQL.
 b695 goes on top of b694. (If b694 never went live, b695 includes it and everything from b676 - it simply goes on top of b675.)
 b676 = cases on the On order list, Receive and Receive several; a part with no case size asks once at check-in.
 b677 = every count box has a CASES box beside the units box, kept in step both ways.
@@ -105,4 +106,32 @@ b685 = Lavarion: a send made earlier on the day of the count stays counted (Glut
 already gone); 0 on the shelf while stock moves between Amazon's warehouses and still sells is no longer "EMPTY";
 Products table: Stock needed drawn wide (need, have, short or spare, Q4 target) and a Profit a day column.
 No SQL, no settings. After it is live, reload PrepHub once (⌘R) on every laptop.
-Build: v56.6 · lav3 · 2026-12-13 · b695
+b696 = smarter, still cautious, send-to-sellable time + Planner parts audit (Jack, 13 Dec):
+  - A send's "sellable from" date no longer uses the single slowest send (one stray unit checked in 3 weeks late made it
+    18 working days → "a send today sells from 11 Jan"). It uses the 90th percentile of the last 60 days' sends, counting
+    sends still on their way as at least their age, and never less than the oldest send stuck at Amazon right now.
+    Jack's own figure (Engine numbers, 10 working days) stays the floor → today a send is sellable ~29 Dec.
+  - From now on each SellerFuse check also records the day a send's FIRST unit is checked in (= sellable).
+  - After Christmas, a hamper sells at the higher of its August or September pace (was September only).
+  - "empty X of 7 days" agrees with "empty since" on the Build & send cards.
+  - Planner: parts count the hampers already at Amazon or on the way there (× recipe) as stock already built,
+    so Q4 parts are not bought twice for hampers sitting in Amazon's warehouse. Shown as "+ N already in hampers at Amazon".
+  - Checks 179/182: new b696 check passes; b645 now passes; b666, b681 (today's data), b691 fail the same on b695.
+b697 = Jack's Admin + Receive audit (Jack, 13 Dec):
+  - Gated cards: new "Ungated — already sent" button closes the claim as resolved (nothing back to Sarah, Undo on the toast);
+    "Ungate" renamed "Get it ungated" (it sends Sarah off to GET it ungated). PrepHub now spots a gated product that went out in
+    a shipment after it was gated: "Looks sent: N units of this product went out in FBA… on dd/mm" + the button reads
+    "Ungated & sent — close it" (Olay B0DTV3CC18: sent 04/12 in FBA15N17RKR5).
+  - PLUB Receive cards say when an order on its way looks wrong: the count found extra about its size after it was ordered
+    ("May have arrived / Probably arrived — receive it or it is counted twice"), ordered over 21 days ago ("chase, receive or
+    cancel"), or the purchase sheet name doesn't match the linked part ("Linked to the right part?" + Fix the link) — caught
+    Clipper Everyday booked to English Breakfast; 484 links checked, no false alarms.
+  - STOCK SAFETY (13 Dec, Becki's Subscribe & Save check-in: 12 Horlicks batches + 1 Pedigree came back with 2× what
+    arrived, +1,650 Horlicks / +32 Pedigree that don't exist): a stock change is saved as "add N", so a save that timed
+    out after it went through, then retried, added N twice. Now: (1) after an error PrepHub reads the database before
+    retrying and never repeats a change that landed; (2) a batch can never be saved above what came in — if the database
+    answers higher, the excess is taken straight back off and logged ("Stock safety: …"); (3) a new batch whose insert
+    errored is looked for and adopted instead of inserted twice; (4) Receive lists any batch above what came in, with
+    "Set to what arrived" (tonight's 13 show there — Jack's reset or one press each fixes them).
+  - Checks: new b696 + b697 checks pass; b666, b681 (today's data), b691 fail the same on b695.
+Build: v56.8 · lav3 · 2026-12-13 · b697

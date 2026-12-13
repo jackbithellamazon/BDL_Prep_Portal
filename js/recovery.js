@@ -640,6 +640,34 @@ async function closeGatedInRec(claimId){
   toast(`Closed — the ${qty} ${qty===1?'is':'are'} in Recovery Stock, and the row is filed (Show Archived keeps it)`,'ok');
   try{renderJack();renderAdmin();renderPrep();paintJackBadge();}catch(e){}
 }
+/* b697 (Jack, 13 Dec: "has been ungated and already sent out" — the card sat on his list 33 days): a gated
+   product that has since gone out in a shipment. Looks at the claim's Prep Sheet row and every row of the same
+   ASIN / SKU for a shipment batch dated on or after the day it was gated. */
+function _gatedSent(c){
+  if(!c||(c.issT||'')!=='Gated'||typeof rows==='undefined'||!Array.isArray(rows))return null;
+  const from=String(c.raisedAt||'').slice(0,10),asin=String(c.asin||'').trim().toUpperCase(),sku=String(c.sku||'').trim();
+  const iso=d=>{d=String(d||'').trim();const m=d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:d.slice(0,10);};
+  let units=0,last='',ship='';
+  rows.forEach(r=>{if(!r)return;
+    const mine=(c.prepRowId&&(r.uuid===c.prepRowId||String(r.id)===String(c.prepRowId)))||(asin&&String(r.asin||'').trim().toUpperCase()===asin)||(sku&&String(r.sku||'').trim()===sku);
+    if(!mine)return;
+    (typeof normaliseSegments==='function'?normaliseSegments(r):[]).forEach(sg=>{const d=iso(sg.date);if(!d||(from&&d<from))return;
+      units+=parseInt(sg.units)||0;if(d>last){last=d;ship=sg.shipId||'';}});});
+  return units>0?{units,date:last,shipId:ship}:null;
+}
+async function closeGatedSent(claimId){
+  const c=(typeof claims!=='undefined'?claims:[]).find(x=>String(x.id)===String(claimId));if(!c){toast('Claim not found','er');return;}
+  const s=_gatedSent(c);
+  const was=JSON.parse(JSON.stringify({cst:c.cst,resolvedAt:c.resolvedAt,outcome:c.outcome,gatedDecision:c.gatedDecision,owner:c.owner,sentToJack:c.sentToJack||null,log:c.log||[]}));
+  c.cst='Resolved';c.resolvedAt=todayISO();c.outcome='ungated';c.gatedDecision='Ungate';c.owner='VA';c.sentToJack=null;
+  (c.log=c.log||[]).push({t:getNowUK(),msg:`Ungated and sent${s?` — ${s.units} unit${s.units===1?'':'s'} in ${s.shipId||'a shipment'}${s.date?' ('+_ddUK(new Date(s.date))+')':''}`:''}; claim closed by ${_who()}`});
+  let ok=false;try{ok=(await saveClaim(c))!==false;}catch(e){ok=false;}
+  if(!ok){Object.assign(c,was);toast('Didn’t save — nothing changed. Check the connection and press again.','er');try{renderJack();}catch(e){}return;}
+  try{logAudit('Gated claim closed — ungated and sent',`${c.sku||c.prod||''}${s?' — '+s.units+' sent':''}`);}catch(e){}
+  try{toastUndo('Closed — ungated and sent',async()=>{Object.assign(c,was);c.log=was.log;await saveClaim(c);try{renderJack();renderAdmin();paintJackBadge();}catch(e){}});}
+  catch(e){toast('Closed — ungated and sent','ok');}
+  try{renderJack();renderAdmin();renderClaims();paintJackBadge();}catch(e){}
+}
 async function takeGatedMine(claimId){
   const c=(typeof claims!=='undefined'?claims:[]).find(x=>String(x.id)===String(claimId));
   if(!c){toast('Claim not found','er');return;}
