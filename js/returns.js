@@ -1141,7 +1141,7 @@ async function deleteShipment(){
       let putBack=0;
       for(const ls of c.lav){
         if(ls.uuid)await sb.from('lavarion_shipments').delete().eq('id',ls.uuid);
-        try{const b=(window.LV3&&LV3.shipRestore)?LV3.shipRestore(ls.asin,ls.units||0):null;
+        try{const b=(window.LV3&&LV3.shipRestore)?LV3.shipRestore(ls.asin,ls.units||0,ls.shipId||shipId):null;
             if(b)putBack+=b.restored;}catch(e){}
       }
       lavShipments=lavShipments.filter(ls=>ls.shipId!==shipId);
@@ -1310,7 +1310,7 @@ function saveEditLavLine(){
           toast(`⚠ Only ${r.consumed} of the extra ${delta} were in stock — ${r.over} recorded as owed.`,'er');
         }
       }else if(delta<0&&window.LV3&&LV3.shipRestore){
-        LV3.shipRestore(ls.asin,-delta);
+        LV3.shipRestore(ls.asin,-delta,ls.shipId);
       }
       if(window.LV3&&LV3.render)LV3.render();
     }catch(e){console.warn('[lav3] edit line stock',e);}
@@ -1343,7 +1343,7 @@ function delLavShipLine(uuid){
       /* the line goes, so the stock comes back — otherwise the units were
          consumed by a shipment that no longer exists */
       let back=null;
-      try{if(window.LV3&&LV3.shipRestore)back=LV3.shipRestore(ls.asin,ls.units||0);}catch(e){}
+      try{if(window.LV3&&LV3.shipRestore)back=LV3.shipRestore(ls.asin,ls.units||0,ls.shipId);}catch(e){}
       logAudit('PLUB removed from shipment',
         `${ls.asin} x ${ls.units} from ${ls.shipId}`+(back?` — ${back.restored} put back on the shelf`:''));
       if(back&&back.short>0)toast(`${back.restored} put back; ${back.short} could not be — those batches were already full.`,'er');

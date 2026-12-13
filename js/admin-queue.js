@@ -3393,6 +3393,8 @@ function renderAdmin(){
   /* the SellerFuse check sits on top — Jack, 23 Oct: "on Sarah's page" */
   /* Jack, 29 Oct: the sure fixes are his (his page); what doesn't add up for certain is hers to look at */
   try{if(typeof sfSarahHtml==='function')html=sfSarahHtml()+html;}catch(e){}
+  /* b693 (Jack, 26 Nov: "it needs to go on someone's page so it can be fixed") — PLUB against the shipment plan */
+  try{if(typeof sfPlubSarahHtml==='function')html=sfPlubSarahHtml()+html;}catch(e){}
   wrap.innerHTML=html;
   _restoreScroll();
   /* fires the reminder if this page has gone unchecked past the deadline */

@@ -198,7 +198,7 @@ function _lslInfo(asin,units){
 /* A blended cost is an average, so it lands on fractions of a penny. Jack, 20
    Aug: it rounds UP — a COG guessed high costs you nothing, a COG guessed low
    quietly flatters every margin downstream. */
-const pkBlendUp=n=>Math.ceil((n||0)*100)/100;
+const pkBlendUp=n=>Math.ceil((n||0)*100-1e-6)/100;   // b694: £2.81 summed in floats must not round up to £2.82
 function pkReasons(){
   try{if(window.LV3&&LV3.ovReasons)return LV3.ovReasons();}catch(e){}
   return [['other','Something else']];
@@ -239,6 +239,8 @@ function pkPick(pfx,idx,asin){
      filled in for you and still editable if this shipment really did cost
      something else */
   if(cost&&info&&info.cog!=null&&!cost.dataset.touched)cost.value=info.cog.toFixed(2);
+  /* b695 audit: switching to a product with no price kept the previous product's cost */
+  else if(cost&&info&&info.cog==null&&!cost.dataset.touched)cost.value='';
   pkHide(pfx,idx);
   pkCheck(pfx,idx);
 }
@@ -296,7 +298,10 @@ function pkVerdict(pfx,idx){
   if(info.available!=null&&want>info.available){
     const ex=hid.dataset.extra==='1',xwhy=hid.dataset.xwhy||'',xnote=hid.dataset.xnote||'';
     const base={info,want,can:info.available,gap:want-info.available,ex,xwhy,xnote};
-    if(ex&&xwhy&&!(xwhy==='other'&&!xnote.trim()))return{k:'extra',...base,per:typed||info.coveredPer};
+    /* b695 audit: the extras are booked in at the newest price, so the line goes at the dearer of
+       today's cost and the next price — never the cheaper covered-units figure */
+    const xper=pkBlendUp(Math.max(info.coveredPer||0,info.nextPer||0,info.cog||0));
+    if(ex&&xwhy&&!(xwhy==='other'&&!xnote.trim()))return{k:'extra',...base,per:Math.max(typed||0,xper)};
     return{k:'short',...base};
   }
   /* The stock IS there, but it was bought in two batches at two prices. Same
@@ -305,7 +310,9 @@ function pkVerdict(pfx,idx){
   if(info.mixed){try{if(window.LV3&&LV3.lavShipSplit)split=LV3.lavShipSplit(asin,want);}catch(e){}}
   if(split){
     const on=hid.dataset.blend==='1',why=hid.dataset.why||'',note=hid.dataset.note||'';
-    const per=pkBlendUp(info.cog);
+    /* b694, Jack 9 Dec (Option 2): the dearest price really paid in this send,
+       not the average and not a guess at the next lot */
+    const per=pkBlendUp(split.dear!=null?split.dear:info.cog);
     if(!on)return{k:'mixed',info,want,split,per};
     if(!why||(why==='other'&&!note.trim()))return{k:'mixed',info,want,split,per,on:true,why,note};
     return{k:'blended',info,want,split,per,why,note};
@@ -321,11 +328,14 @@ function pkCheck(pfx,idx){
   /* keep the auto figure honest as the quantity moves — the whole reason the
      COG engine exists is so nobody works this out by hand. A short line has no
      price for the full quantity, so show the cost of the units that do exist. */
-  const fill=(v.k==='blended')?v.per
+  const fill=(v.k==='blended'||v.k==='extra')?v.per
             :(info.cog!=null)?info.cog
             :(info.coveredPer!=null)?info.coveredPer:null;
-  if(cost&&fill!=null&&!cost.dataset.touched)cost.value=fill.toFixed(2);
+  /* b695 audit: a blended line always carries the dearer price — a typed figure can no longer undercut it */
+  if(cost&&fill!=null&&(!cost.dataset.touched||v.k==='blended'||(v.k==='extra'&&(parseFloat(cost.value)||0)<v.per)))cost.value=fill.toFixed(2);
   const gbp=n=>'£'+(n||0).toFixed(2);
+  const pp=n=>n<1?Math.round(n*100)+'p':gbp(n);
+  const chg=sp=>(sp&&sp.changes&&sp.changes.length)?` (${sp.changes.map(c=>c.costs.length>2?`${esc(c.name)} came at ${c.costs.map(pp).join(', ')}`:`${esc(c.name)} went from ${pp(c.from)} to ${pp(c.to)}`).join(', ')})`:'';
   const line=(col,txt)=>`<div style="font-size:12px;color:${col};font-weight:700;">${txt}</div>`;
   const sub=t=>`<div style="font-size:11px;color:var(--text3);margin-top:2px;">${t}</div>`;
   const btn=(on,txt)=>`<button type="button" onclick="${on}" style="padding:4px 10px;background:var(--bg4);border:1px solid var(--border2);color:var(--text);border-radius:5px;font-size:11.5px;font-weight:700;cursor:pointer;">${txt}</button>`;
@@ -370,20 +380,25 @@ function pkCheck(pfx,idx){
           +sub((short?`Short on ${short}. `:'')+`If the parts are not here, the other ${v.gap} go out on a later shipment once they land.`))
       +row((v.can>0?btn(`pkSetUnits('${pfx}',${idx},${v.can})`,`Send ${v.can} instead`):'')+xtick)
       +(v.ex?xwhy+(v.k==='short'&&books?sub(books):''):'');
+  }else if(v.k==='mixed'&&!v.split.first.units){
+    html=line('var(--amber)',`These ${v.want} come from two purchase prices`)
+      +sub(`Not one of them can go at the older price on its own${chg(v.split)}. Tick Blend and all ${v.want} go at ${gbp(v.per)}, the dearer price.`)
+      +row(tick(!!v.on,`Blend all ${v.want} at ${gbp(v.per)} (the dearer price)`))
+      +(v.on?whyBox(v.why,v.note):'');
   }else if(v.k==='mixed'){
     const f=v.split.first,r=v.split.rest;
     html=line('var(--amber)',`Only ${f.units} were bought at ${f.per!=null?gbp(f.per):'this price'}`)
-      +sub(`The other ${r.units} came in at ${r.per!=null?gbp(r.per):'a different price'}. One shipment carries one cost, so send ${f.units} now and put the remaining ${r.units} on the next shipment — or blend them if you have to.`)
+      +sub(`The other ${r.units} came in at ${r.per!=null?(r.even===false?'up to ':'')+gbp(r.per):'a different price'}${chg(v.split)}. One shipment carries one cost, so send ${f.units} now and put the remaining ${r.units} on the next shipment — or blend them if you have to.`)
       +row(btn(`pkSetUnits('${pfx}',${idx},${f.units})`,`Send ${f.units} at ${f.per!=null?gbp(f.per):'this price'}`)
-        +tick(!!v.on,`Blend all ${v.want} into one cost at ${gbp(v.per)}`))
+        +tick(!!v.on,`Blend all ${v.want} at ${gbp(v.per)} (the dearer price)`))
       +(v.on?whyBox(v.why,v.note):'');
   }else if(v.k==='blended'){
     const f=v.split.first,r=v.split.rest;
     const label=(pkReasons().find(x=>x[0]===v.why)||[])[1]||v.why;
-    html=line('var(--amber)',`Blended — ${gbp(v.per)} each, rounded up`)
-      +sub(`${f.units} bought at ${f.per!=null?gbp(f.per):'—'} and ${r.units} at ${r.per!=null?gbp(r.per):'—'}, averaged onto one line. Recorded as an override: ${esc(label)}${v.why==='other'&&v.note?` — ${esc(v.note)}`:''}.`)
-      +row(btn(`pkSetUnits('${pfx}',${idx},${f.units})`,`Actually, send ${f.units} at one price`)
-        +tick(true,`Blend all ${v.want} into one cost at ${gbp(v.per)}`))
+    html=line('var(--amber)',`Blended — all ${v.want} at ${gbp(v.per)}, the dearer price`)
+      +sub(`${f.units?`${f.units} bought at ${f.per!=null?gbp(f.per):'—'} and ${r.units}`:`All ${r.units}`} at ${r.per!=null?(r.even===false?'up to ':'')+gbp(r.per):'—'}${chg(v.split)}. All go out at the dearer one, so the cost is never too low. Recorded as an override: ${esc(label)}${v.why==='other'&&v.note?` — ${esc(v.note)}`:''}.`)
+      +row((f.units?btn(`pkSetUnits('${pfx}',${idx},${f.units})`,`Actually, send ${f.units} at one price`):'')
+        +tick(true,`Blend all ${v.want} at ${gbp(v.per)} (the dearer price)`))
       +whyBox(v.why,v.note);
   }else{
     const total=(v.per||0)*v.want;
@@ -415,6 +430,10 @@ function pkFoot(pfx){
 /* every line has to have been decided — returns the reasons it cannot save */
 function pkStops(pfx){
   const stop=[];
+  /* b695 audit: two lines of one product were each checked against ALL the stock */
+  {const seen={};document.querySelectorAll(`[id^="${pfx}-asin-"]`).forEach(sel=>{const idx=sel.id.split('-').pop();
+    if(!sel.value||!(parseInt((_pk(pfx,'units',idx)||{}).value)>0))return;const k=sel.value.toLowerCase();
+    if(seen[k])stop.push(`${(_pk(pfx,'search',idx)||{}).value||sel.value} is on two lines — put all of them on one line.`);seen[k]=1;});}
   document.querySelectorAll(`[id^="${pfx}-asin-"]`).forEach(sel=>{
     const idx=sel.id.split('-').pop();
     if(!sel.value)return;
@@ -431,6 +450,8 @@ function pkStops(pfx){
       stop.push(`${who}: no purchase price on record — type the COG for this line.`);
     else if(v.k==='mixed'&&v.on)
       stop.push(`${who}: pick a reason for blending the two costs${v.why==='other'?', and say what it is':''}.`);
+    else if(v.k==='mixed'&&!v.split.first.units)
+      stop.push(`${who}: these come from two purchase prices — tick Blend and pick a reason.`);
     else if(v.k==='mixed')
       stop.push(`${who}: only ${v.split.first.units} were bought at that price. Send ${v.split.first.units} now and the rest on the next shipment, or tick to blend them.`);
     else if(cost<=0)
@@ -475,12 +496,14 @@ async function _confirmLavShipMultiGo(){
       date:shipDateFor(_lavShipId),_meta:pkMeta('lsl',idx)});
   });
   if(!lines.length){toast('Add at least one ASIN with units','er');return;}
+  let _saved=0;
   for(const entry of lines){
     const meta=entry._meta;delete entry._meta;
     if(meta&&meta.extra)pkBookExtra(entry,meta);
     lavShipments.push(entry);
     const _ok=await saveLavShipment(entry);
     if(_ok===false){const _i=lavShipments.indexOf(entry);if(_i>=0)lavShipments.splice(_i,1);continue;}
+    _saved++;
     logAudit('PLUB added to shipment',entry.asin+' x '+entry.units+' -> '+_lavShipId
       +(meta&&meta.blended?` — COG £${entry.cost} blended across two purchase prices by ${window.currentUserName||'someone'} (${meta.why}${meta.note?': '+meta.note:''})`:'')
       +(meta&&meta.extra?` — extra parts booked in at packing by ${window.currentUserName||'someone'} (${meta.why}${meta.note?': '+meta.note:''})`:''));
@@ -490,5 +513,6 @@ async function _confirmLavShipMultiGo(){
   }
   cm('lavShipModal');
   renderShipments();renderLavarion();
-  toast('✓ '+lines.length+' PLUB ASIN'+(lines.length!==1?'s':'')+' added to '+_lavShipId);
+  if(_saved===lines.length)toast('✓ '+_saved+' PLUB ASIN'+(_saved!==1?'s':'')+' added to '+_lavShipId);
+  else toast(`${_saved} of ${lines.length} added to ${_lavShipId} — ${lines.length-_saved} could not go (see the message above)`,'er');
 }

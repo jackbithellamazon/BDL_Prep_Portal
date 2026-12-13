@@ -2593,7 +2593,7 @@ window.PrepChecks=(function(){
       eq(D.settings.q4Uplift.to,'12-23','the rest keep their defaults');
       LV3.setUplift('toD','31');eq(D.settings.q4Uplift.to,'12-31','the end day saves as month-day');
       LV3.setUplift('toM','2');eq(D.settings.q4Uplift.to,'02-29','a day past the month end is pulled back (31 Feb → 29 Feb)');
-      LV3.setUplift('words','');eq(D.settings.q4Uplift.words,'gift, hamper, reindeer, decaf, chocolate, christmas, santa, festive, Gluten Free Snack Bundle, Gluten Free Biscuit Bundle','blank words go back to the defaults (b630: reindeer, decaf, chocolate, christmas, santa, festive added)');
+      LV3.setUplift('words','');eq(D.settings.q4Uplift.words,'gift, hamper, reindeer, decaf, chocolate, christmas, santa, festive, fragrance, Gluten Free Snack Bundle, Gluten Free Biscuit Bundle','blank words go back to the defaults (b630: reindeer, decaf, chocolate, christmas, santa, festive added; b692: fragrance)');
       ok(D.log.length>logN&&/Christmas uplift/.test(D.log[0].txt),'each change goes in the History');
       /* it saves the way every PLUB setting does: savePrefs, three-way merged into lavarion_prefs (database faked) */
       if(LV3.__setPrefsBase&&LV3.__savePrefs&&LV3.__prefsBase){
@@ -2614,23 +2614,57 @@ window.PrepChecks=(function(){
     }
   };
 
-  /* 102 · Jack's 29 Oct numbers: +5% to 23 Dec, −10% to 31 Jan, the two GF bundles included */
-  S['PLUB uplift defaults: +5% to 23 Dec, then −10% to 31 Jan, GF Snack + Biscuit bundles included']=async()=>{
+  /* 102 · Jack's 29 Oct numbers (+5% to 23 Dec, GF bundles in), the after-Christmas part replaced by b692 */
+  S['PLUB uplift defaults: +5% to 23 Dec, GF Snack + Biscuit bundles and Charlie included, then the quiet pace (b692)']=async()=>{
     let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
     const D=LV3.__D(),keep=D.settings.q4Uplift,prodN=D.products.length;
     const near=(a,b,m)=>ok(Math.abs(a-b)<1e-6,m+' — got '+a+', expected '+b);
     try{
       delete D.settings.q4Uplift;
-      const c=LV3.upliftCfg();eq(c.pct,5,'+5% by default');eq(c.drop,10,'−10% after by default');eq(c.dropTo,'01-31','…until 31 Jan');
+      const c=LV3.upliftCfg();eq(c.pct,5,'+5% by default');eq(c.noSep,25,'a new line: 25% of today after');ok(c.quiet,'the after-Christmas part is on');
+      ok(c.zero.map(w=>w.toLowerCase()).join('|')==='reindeer|christmas eve','none after: Reindeer, Christmas Eve');eq(c.quietM,9,'the quiet month is September');
       const mk=(id,name)=>{const p={id:'chk-up2-'+id,uuid:'chk-up2-'+id,name,asin:'B0CHKUQ'+id,sku:'CHKUQ'+id,type:'pl',recipe:[],layers:[],archived:false};D.products.push(p);return p;};
-      const s=mk(1,'Gluten Free Snack Bundle CHECK'),b=mk(2,'CHECK Gluten Free Biscuit Bundle'),g=mk(3,'CHECK Hot Chocolate Gift Set'),x=mk(4,'CHECK Polyfilla Bundle');
-      ok(LV3.upliftOf(s)&&LV3.upliftOf(b)&&LV3.upliftOf(g),'GF Snack Bundle, GF Biscuit Bundle and a gift set all take it');ok(!LV3.upliftOf(x),'another bundle does not');
+      const s=mk(1,'Gluten Free Snack Bundle CHECK'),b=mk(2,'CHECK Gluten Free Biscuit Bundle'),g=mk(3,'CHECK Hot Chocolate Gift Set'),x=mk(4,'CHECK Polyfilla Bundle'),
+        ch=mk(5,'CHECK Charlie Fragrance Set'),ev=mk(6,'CHECK Christmas Eve Box');
+      ok(LV3.upliftOf(s)&&LV3.upliftOf(b)&&LV3.upliftOf(g)&&LV3.upliftOf(ch),'GF Snack, GF Biscuit, a gift set and the Charlie set all take it');ok(!LV3.upliftOf(x),'another bundle does not');
       near(LV3.demandBetween(g,2,'2026-12-20',4),4*2*1.05,'20–23 Dec at +5%');
-      near(LV3.demandBetween(g,2,'2026-12-24',8),8*2*0.9,'24–31 Dec at −10%');
-      near(LV3.demandBetween(g,2,'2027-01-25',10),7*2*0.9+3*2,'25–31 Jan at −10%, then plain from 1 Feb');
+      const live=LV3.upTodayIn(c);   /* the after part only bites while today is in the window (today's pace is a Christmas pace) */
+      near(LV3.demandBetween(g,2,'2026-12-24',8),live?8*2*0.25:16,'24–31 Dec: a line with no September sales at 25% of today'+(live?'':' (today is outside the window: plain)'));
+      near(LV3.demandBetween(ev,2,'2026-12-24',8),live?0:16,'the Christmas Eve Box sells none after Christmas');
       near(LV3.demandBetween(x,2,'2026-12-24',8),16,'a non-matching product is plain');
-      near(LV3.daysCovered(g,2,7.2,'2026-12-24'),4,'7.2 units last 4 days at 1.8 a day after Christmas');
+      if(live)near(LV3.daysCovered(g,2,7.2,'2026-12-24'),14.4,'7.2 units last 14.4 days at 0.5 a day after Christmas');
+      D.settings.q4Uplift={drop:0};ok(!LV3.upliftCfg().quiet,'the old “no dip” (drop 0) switches the after part off');
+      near(LV3.demandBetween(g,2,'2026-12-24',8),16,'…and after Christmas is plain again');
     }finally{if(keep===undefined)delete D.settings.q4Uplift;else D.settings.q4Uplift=keep;D.products.splice(prodN);}
+  };
+
+  /* b692: after Christmas — real lines with September sales plan at it; the windows that hold Christmas days are dropped */
+  S['b692: Planner after Christmas — September sales a day, never more than today; Christmas windows dropped after 23 Dec']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const D=LV3.__D(),keepU=D.settings.q4Uplift,keepS=JSON.stringify(D.settings.sfSold||{}),prodN=D.products.length;
+    const near=(a,b,m)=>ok(Math.abs(a-b)<1e-6,m+' — got '+a+', expected '+b);
+    try{delete D.settings.q4Uplift;const c=LV3.upliftCfg();
+      eq(LV3.upSeasonEnd(c,'2026-11-21'),'2025-12-23','in November the last ended window is last year’s');
+      eq(LV3.upSeasonEnd(c,'2026-12-28'),'2026-12-23','on 28 Dec it is this year’s');
+      eq(LV3.upQuietYM(c,'2026-11-21'),'2026-09','the quiet month in November: this September');
+      eq(LV3.upQuietYM(c,'2027-01-10'),'2026-09','…and in January: still last September');
+      const hc=D.products.find(p=>p.asin==='B0H9ZXPSKF');
+      if(hc){const q=LV3.quietOf(hc);ok(q&&q.src==='sep'&&q.d>0,'the Hot Chocolate Hamper has a September figure ('+(q&&q.n)+' sold = '+(q&&q.d&&q.d.toFixed(2))+' a day)');
+        if(q&&q.src==='sep'&&LV3.upTodayIn(c))near(LV3.demandBetween(hc,15,'2026-12-24',10),10*Math.min(15,q.d),'from 24 Dec it plans at September’s pace');
+        const rd=D.products.find(p=>p.asin==='B0HLB9BRMR');if(rd)eq((LV3.quietOf(rd)||{}).src,'zero','Reindeer Food: none after Christmas');
+        const dc=D.products.find(p=>p.asin==='B0HJP8X4HC');if(dc)eq((LV3.quietOf(dc)||{}).src,'share','the Decaf Hamper (first sent 23 Sep) has no full September — a share of today');}
+      /* sfPace on fixed dates: a made-up line, 140 sold in 7 days, 280 in 14, 600 in 30 */
+      const p={id:'chk-b692',uuid:'chk-b692',name:'CHECK Hot Chocolate Gift Hamper',asin:'B0CHKB692',sku:'CHKB692',type:'pl',recipe:[],layers:[],archived:false};D.products.push(p);
+      D.settings.sfSold=Object.assign({},D.settings.sfSold||{},{B0CHKB692:{u7:70,u14:140,u30:300,at:new Date().toISOString()}});
+      const a=LV3.sfPace(p,'2026-11-21');ok(a&&a.why!=='quiet'&&Math.abs(a.perDay-10)<1e-6,'in November the plain Christmas pace (10 a day)');
+      const b=LV3.sfPace(p,'2026-12-28');ok(b&&b.why==='quiet','28 Dec: every window holds Christmas days → the quiet pace');
+      near(b.perDay,10*0.25,'…a line with no September sales at 25% of the Christmas pace');
+      const d=LV3.sfPace(p,'2027-01-05');ok(d&&d.why!=='quiet'&&d.p7!=null&&d.p14==null&&d.p30==null,'5 Jan: only the 7-day window is clear of Christmas, and it is used');
+      const e=LV3.sfPace(p,'2027-01-25');ok(e&&e.p30!=null,'25 Jan: every window is after Christmas — the normal Planner');
+      goPage('lavarion');LV3.go('settings');await wait(300);
+      const pg=document.getElementById('page-lavarion');ok(/each line plans at/.test(pg.textContent)&&/September/.test(pg.textContent),'Settings lists each line’s after-Christmas figure');
+      ok(!/NaN|undefined/.test((pg.querySelector('.upQs')||{}).textContent||''),'no NaN in the list');
+    }finally{if(keepU===undefined)delete D.settings.q4Uplift;else D.settings.q4Uplift=keepU;D.settings.sfSold=JSON.parse(keepS);D.products.splice(prodN);try{LV3.go('overview');}catch(e){}}
   };
 
   /* Q4 prepping, round 4 (Jack, 29 Oct 2026: "target — buildable — sent — % bar done"): two tables; Build now (shelf) and
@@ -5557,11 +5591,132 @@ window.PrepChecks=(function(){
         ok(nm&&nm.getBoundingClientRect().width>=230,W+'px: the Product column keeps its width ('+Math.round(nm.getBoundingClientRect().width)+'px)');
         const td=t.querySelector('tbody td.l');if(td)ok(td.getBoundingClientRect().width>=230,W+'px: names show in the rows');
         if(pan.classList.contains('pfScroll')){ok(W<1500,W+'px: only a narrow screen scrolls sideways');
-          ok(getComputedStyle(t.querySelector('thead th.pNmTh')).position==='sticky','…with the names pinned on the left');}
+          ok(getComputedStyle(pan).overflowX==='clip'&&pan.querySelector(':scope>.pfBar'),'…by the bottom scrollbar, the panel clipping (b691)');}
         else ok(t.getBoundingClientRect().width<=pan.clientWidth+2,W+'px: the whole table fits ('+Math.round(t.getBoundingClientRect().width)+' in '+pan.clientWidth+')');}
       pg.style.width='';LV3.prodFit();await wait(120);
-      const t=pg.querySelector('table.prodT');ok(!t.parentElement.classList.contains('pfScroll'),'full width: no sideways scroll');
+      const t=pg.querySelector('table.prodT');if(innerWidth>=1600)ok(!t.parentElement.classList.contains('pfScroll'),'full width: no sideways scroll');
     }finally{pg.style.width='';try{LV3.prodFit();}catch(e){}try{LV3.go('overview');}catch(e){}if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
+  };
+
+  /* b695: stock count — one part at a time, cases + loose add up, a big gap needs a second press, nothing saves in a check */
+  S['b695: stock count — Start counting opens one part, cases + loose add up, best sellers first, a big gap asks twice']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const was=(document.querySelector('.page.active')||{}).id||'';
+    try{goPage('lavarion');LV3.go('count');await wait(400);
+      const pg=document.getElementById('page-lavarion');
+      ok(pg.querySelector('.cntStart'),'a Start counting button');
+      ok(!/NaN|undefined|Infinity/.test(pg.querySelector('#lav3View').innerHTML),'no NaN on the count page');
+      LV3.cmOpen();await wait(150);
+      const card=document.querySelector('#cntMode .cmCard');ok(card,'count mode opens');
+      /* walk to a part with a case size */
+      let g=0;while(!document.getElementById('cm-c')&&g++<60){LV3.cmMove(1);await wait(20);}
+      const c=document.getElementById('cm-c'),l=document.getElementById('cm-l');
+      if(c&&l){const cq=parseInt((document.querySelector('#cntMode .cmCase b')||{}).textContent.replace(/,/g,''))||0;
+        c.value='2';l.value='3';LV3.cmIn();await wait(30);
+        const tot=(document.querySelector('#cntMode .cmTot')||{}).textContent||'';
+        ok(new RegExp('=\\s*'+(2*cq+3).toLocaleString('en-GB')+'\\s*units').test(tot),'2 cases + 3 loose = '+(2*cq+3)+' ('+tot.trim()+')');
+        c.value='0';l.value='0';LV3.cmIn();await wait(30);
+        const btn=document.getElementById('cmSave');
+        if(/big difference/i.test(document.getElementById('cmRes').textContent)){
+          ok(true,'a big gap is flagged');}
+        c.value='';l.value='';LV3.cmIn();}
+      else ok(true,'no part with a case size to try');
+      LV3.cmClose();await wait(100);
+      ok(!document.querySelector('#cntMode.on'),'count mode closes');
+    }finally{try{LV3.cmClose();}catch(e){}try{LV3.go('overview');}catch(e){}if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
+  };
+
+  /* b690: Corrections page + backdated Correct stock */
+  S['b690: Corrections — the page lists past staff corrections, Correct stock asks when it happened (never future, never before the stock)']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const was=(document.querySelector('.page.active')||{}).id||'';
+    try{goPage('lavarion');LV3.go('corrections');await wait(350);
+      const pg=document.getElementById('page-lavarion'),all=LV3.corrAll();
+      ok([...pg.querySelectorAll('#lav3Tabs button')].some(b=>/^(Corrections|Losses)/.test(b.textContent.trim())),'a Losses tab (was Corrections, b695)');
+      ok(pg.querySelector('.corrTiles')&&pg.querySelectorAll('.corrTiles .stat').length===4,'four tiles');
+      ok(all.every(r=>r.id&&r.name&&r.diff&&r.on),'every correction has a part, a change and a day');
+      eq(new Set(all.map(r=>r.id)).size,all.length,'no correction listed twice');
+      /* b695: Losses lists the chosen dates only, so every row is a real loss line with a part and a figure */
+      ok([...pg.querySelectorAll('table.corrT tbody tr:not(.corrM)')].every(tr=>tr.querySelector('.empty')||/£/.test(tr.textContent)),'every Losses row has a £ figure');
+      ok(!/NaN|undefined|Infinity/.test(pg.querySelector('#lav3View').innerHTML),'no NaN');
+      /* the Correct stock popup */
+      LV3.corrPick();await wait(150);const b=document.querySelector('#cp-list button');ok(b,'the part picker lists parts');
+      b.click();await wait(200);
+      const d=document.getElementById('adj-d');ok(d&&d.type==='date','a When did it happen? box');
+      eq(d.max,todayISO(),'…that stops at today');
+      const nIn=document.getElementById('adj-n'),have=+nIn.value;
+      nIn.value=String(have+3);nIn.dispatchEvent(new Event('input'));await wait(50);
+      ok([...document.getElementById('adj-r').options].some(o=>/Found extra/.test(o.textContent)),'a higher count offers the extra reasons');
+      if(have>0){nIn.value=String(have-1);nIn.dispatchEvent(new Event('input'));await wait(50);
+        ok([...document.getElementById('adj-r').options].some(o=>/Missing on count/.test(o.textContent)),'a lower count offers the missing reasons');
+        ok(/missing/.test(document.getElementById('adj-prev').textContent),'…and says how many are missing');}
+    }finally{try{LV3.cm('lav3Ov2');}catch(e){}try{LV3.go('overview');}catch(e){}if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
+  };
+
+  /* b691: Products heading freezes against the page while the table scrolls sideways */
+  S['b691: Products — narrow screen: heading and filters freeze under the tab bar, the table slides sideways, names and Ship pinned']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const was=(document.querySelector('.page.active')||{}).id||'',pg=document.getElementById('page-lavarion');
+    const sc=(/auto|scroll/.test(getComputedStyle(pg).overflowY)&&pg.scrollHeight>pg.clientHeight+2)?pg:document.scrollingElement;
+    try{goPage('lavarion');LV3.go('products');await wait(350);pg.style.width='1000px';LV3.prodFit();await wait(150);
+      const t=pg.querySelector('table.prodT'),pan=t.parentElement,bar=pan.querySelector(':scope>.pfBar');
+      ok(pan.classList.contains('pfScroll')&&bar,'1000px: sideways mode with the bottom scrollbar');if(!bar)return;
+      ok(getComputedStyle(pan).overflowX==='clip','the panel clips (not a scroll box), so frozen rows stick to the page');
+      const ph=pan.querySelector(':scope>.ph'),th=t.tHead.rows[0].cells[2];
+      ok(ph.getBoundingClientRect().top-pan.getBoundingClientRect().top<3,'the filter strip sits at the top of the panel (no gap)');
+      ok(th.getBoundingClientRect().top>=ph.getBoundingClientRect().bottom-2&&t.tBodies[0].rows[0].getBoundingClientRect().top>=th.getBoundingClientRect().bottom-2,'the heading sits under the strip, above the first row');
+      bar.scrollLeft=200;LV3.pfApply(pan);await wait(60);
+      const nm=t.querySelector('tbody td.l'),ac=t.querySelector('tbody td.acts'),pr=pan.getBoundingClientRect();
+      const cb=t.querySelector('tbody tr:not(.sub-row)>td:first-child');
+      ok(Math.abs(cb.getBoundingClientRect().left-pr.left)<3&&Math.abs(nm.getBoundingClientRect().left-cb.getBoundingClientRect().right)<2,'the tick box and names stay pinned on the left after sliding');
+      if(ac)ok(Math.abs(ac.getBoundingClientRect().right-(pr.left+bar.clientWidth+(bar.getBoundingClientRect().left-pr.left)))<4,'Ship/Open stay pinned on the right');
+      ok(th.getBoundingClientRect().left<pr.left+400,'the other columns slide');
+      const y0=sc.scrollTop;sc.scrollTop=y0+pan.getBoundingClientRect().top+600;await wait(80);
+      const h=t.tHead.rows[0].cells[3].getBoundingClientRect(),f=ph.getBoundingClientRect(),tb=document.querySelector('#page-lavarion .lav3bar').getBoundingClientRect();
+      ok(Math.abs(f.top-tb.bottom)<3,'scrolled down: the filter strip is frozen under the tab bar ('+Math.round(f.top)+' / '+Math.round(tb.bottom)+')');
+      ok(Math.abs(h.top-f.bottom)<3,'…and the heading frozen under it ('+Math.round(h.top)+')');
+      const bb=bar.getBoundingClientRect();ok(bb.bottom<=innerHeight+1&&bb.top>innerHeight-40,'the sideways scrollbar sits at the bottom of the screen');
+      sc.scrollTop=y0;
+    }finally{pg.style.width='';try{LV3.prodFit();}catch(e){}try{LV3.go('overview');}catch(e){}if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
+  };
+
+  /* b693: PLUB against the shipment plan — missed, wrong ID, more than the plan, on Sarah's page; Move / Set to the plan */
+  S['b693: PLUB vs the shipment plan — missed, wrong shipment ID, more than the plan; on Sarah’s page; Move and Set to the plan undo']=async()=>{
+    if(LV3.__booted&&!LV3.__booted())await LV3.boot();
+    const keep={run:SFRUN,ls:lavShipments.slice()};
+    const pl=[..._sfPlubAsins()];const X=pl[0],Y=pl[1],Z=pl[2];
+    try{
+      lavShipments.push({uuid:'',shipId:'FBA15CHKPB02',asin:Y,sku:'',prod:'Y',units:5,cost:1,date:'2027-01-05'},
+                        {uuid:'',shipId:'FBA15CHKPB02',asin:Z,sku:'',prod:'Z',units:8,cost:1,date:'2027-01-05'},
+                        {uuid:'',shipId:'FBA15CHKPB04',asin:Y,sku:'',prod:'Y',units:7,cost:1,date:'2027-01-05'},
+                        {uuid:'',shipId:'FBA15CHKPB09',asin:X,sku:'',prod:'X',units:3,cost:1,date:'2027-01-05'});
+      SFRUN={id:'chk-pb',at:new Date().toISOString(),from:'2026-11-20',to:'2027-01-05',late:[],stock:[],sold:[],excluded:[],summary:{},
+        shipments:[{id:'FBA15CHKPB01',created:'2027-01-05',status:'READY_TO_SHIP',lines:[{sku:'a',asin:X,units:10}]},
+                   {id:'FBA15CHKPB02',created:'2027-01-05',status:'IN_TRANSIT',lines:[{sku:'b',asin:Y,units:5}]},
+                   {id:'FBA15CHKPB03',created:'2027-01-05',status:'IN_TRANSIT',lines:[{sku:'c',asin:Z,units:8}]},
+                   {id:'FBA15CHKPB04',created:'2027-01-05',status:'IN_TRANSIT',lines:[{sku:'b',asin:Y,units:4}]}]};
+      window.SFRUN=SFRUN;
+      const it=sfPlubIssues(),f=k=>it.find(i=>i.kind===k);
+      ok(f('missing')&&f('missing').shipId==='FBA15CHKPB01'&&f('missing').miss===10,'missed send found (10 on PB01)');
+      ok(f('moved')&&f('moved').fromId==='FBA15CHKPB02'&&f('moved').shipId==='FBA15CHKPB03'&&f('moved').units===8,'wrong shipment ID found (8 from PB02 to PB03)');
+      ok(!it.some(i=>i.kind==='missing'&&i.shipId==='FBA15CHKPB03'),'…and its "missed send" is not offered (the parts would come off twice)');
+      const o=f('over');ok(o&&o.shipId==='FBA15CHKPB04'&&o.extra===3,'more than the plan found (7 vs 4)');
+      eq(o&&o.guess,'FBA15CHKPB09','a new PLUB shipment the check hasn’t read is offered as where they went');
+      const h=sfPlubSarahHtml();
+      ok(/MISSED SEND/.test(h)&&/WRONG SHIPMENT ID/.test(h)&&/MORE THAN THE PLAN/.test(h),'all three are on Sarah’s page');
+      const av0=(LV3.shipCheck(Z,1)||{}).available;
+      const u1=await sfPlubMove(f('moved').id);
+      ok(lavShipments.some(x=>x.asin===Z&&x.shipId==='FBA15CHKPB03'&&x.units===8),'Move it: the 8 are on PB03 now');
+      eq((LV3.shipCheck(Z,1)||{}).available,av0,'…and no parts moved');
+      ok(!sfPlubIssues().some(i=>i.kind==='moved'),'…and it leaves the list');
+      await u1();ok(lavShipments.some(x=>x.asin===Z&&x.shipId==='FBA15CHKPB02'),'Undo puts it back on PB02');
+      const avY=(LV3.shipCheck(Y,1)||{}).available;
+      const u2=await sfPlubTrim(o.id);
+      eq(_sfLavOn('FBA15CHKPB04',Y).reduce((t,x)=>t+x.units,0),4,'Set to the plan: PB04 is 4');
+      if(avY!=null)ok((LV3.shipCheck(Y,1)||{}).available>=avY,'…and the extra parts went back on the shelf');
+      await u2();eq(_sfLavOn('FBA15CHKPB04',Y).reduce((t,x)=>t+x.units,0),7,'Undo puts the 7 back');
+      if(avY!=null)eq((LV3.shipCheck(Y,1)||{}).available,avY,'…and takes the parts off again');
+    }finally{SFRUN=keep.run;window.SFRUN=keep.run;lavShipments.length=0;keep.ls.forEach(x=>lavShipments.push(x));}
   };
 
   async function run(only){

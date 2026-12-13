@@ -417,24 +417,160 @@ function _sfDupOf(recs,extra){
   }
   return null;
 }
+/* b693 (Jack, 26 Nov: "it needs to go on someone's page so it can be fixed"; "we go off the shipment plan, so what
+   SF says is correct"). PLUB against Amazon's shipment plan, per shipment and product. */
+function _sfLavOn(shipId,asin){return (typeof lavShipments!=='undefined'?lavShipments:[]).filter(x=>_sfSameShip(x.shipId,shipId)&&x.asin===asin);}
 function sfPlubIssues(){
   if(!SFRUN)return [];
   const plub=_sfPlubAsins(),out=[];
   const name=a=>{try{const p=LV3.__prodByAsin&&LV3.__prodByAsin(a);return p?p.name:a;}catch(e){return a;}};
-  SFRUN.shipments.forEach(s=>{
-    if(/cancel/i.test(s.status||''))return;
+  const live=SFRUN.shipments.filter(s=>!/cancel/i.test(s.status||''));
+  const L=typeof lavShipments!=='undefined'?lavShipments:[];
+  const over=[],miss=[];
+  live.forEach(s=>{
     const sfBy={};(s.lines||[]).forEach(l=>{if(plub.has(l.asin))sfBy[l.asin]=(sfBy[l.asin]||0)+(parseInt(l.units)||0);});
-    const ls=(typeof lavShipments!=='undefined'?lavShipments:[]).filter(x=>x.shipId===s.id);
+    const ls=L.filter(x=>_sfSameShip(x.shipId,s.id));
     const phBy={};ls.forEach(x=>{phBy[x.asin]=(phBy[x.asin]||0)+(parseInt(x.units)||0);});
     new Set([...Object.keys(sfBy),...Object.keys(phBy)]).forEach(a=>{
       if(!plub.has(a))return;
-      const sf=sfBy[a]||0,ph=phBy[a]||0;
-      if(sf>ph)out.push({id:'plmiss|'+s.id+'|'+a,kind:'missing',shipId:s.id,date:s.created||'',asin:a,name:name(a),sf,ph,miss:sf-ph});
+      const sf=sfBy[a]||0,ph=phBy[a]||0,base={shipId:s.id,date:s.created||'',asin:a,name:name(a),sf,ph};
+      if(sf>ph)miss.push(Object.assign(base,{miss:sf-ph}));
       else if(ph>sf){const copy=_sfDupOf(ls.filter(x=>x.asin===a),ph-sf);
-        if(copy)out.push({id:'pldup|'+s.id+'|'+a,kind:'dup',shipId:s.id,date:s.created||'',asin:a,name:name(a),sf,ph,copy});}
+        if(copy)out.push(Object.assign(base,{id:'pldup|'+s.id+'|'+a,kind:'dup',copy}));
+        else over.push(Object.assign(base,{extra:ph-sf}));}
     });
   });
-  return out;
+  /* recorded on the wrong shipment: N too many on A, and Amazon has exactly N more than PLUB on B — one pairing only */
+  const paired=new Set();
+  over.forEach(o=>{
+    const c=miss.filter(m=>m.asin===o.asin&&m.miss===o.extra&&!_sfSameShip(m.shipId,o.shipId));
+    if(c.length!==1)return;const m=c[0];
+    if(over.filter(x=>x.asin===o.asin&&x.extra===m.miss).length!==1)return;
+    paired.add(o);paired.add(m);
+    out.push({id:'plmove|'+o.shipId+'|'+m.shipId+'|'+o.asin,kind:'moved',shipId:m.shipId,fromId:o.shipId,date:m.date,
+      asin:o.asin,name:o.name,units:o.extra,sf:m.sf,ph:m.ph,fromSf:o.sf,fromPh:o.ph});
+  });
+  miss.forEach(m=>{if(!paired.has(m))out.push(Object.assign(m,{id:'plmiss|'+m.shipId+'|'+m.asin,kind:'missing'}));});
+  /* PLUB shipments SellerFuse has not read yet — where an "over" may really have gone */
+  const known=new Set(live.map(s=>s.id)),gone=new Set(SFRUN.shipments.map(s=>s.id));
+  over.forEach(o=>{if(paired.has(o))return;
+    const d0=String(o.date||'').slice(0,10);
+    const cand=[...new Set(L.filter(x=>x.asin!==undefined&&!gone.has(x.shipId)&&!known.has(x.shipId)&&x.shipId&&!_sfSameShip(x.shipId,o.shipId)
+      &&(!d0||String(x.date||'').slice(0,10)>=d0)).map(x=>x.shipId))];
+    out.push(Object.assign(o,{id:'plover|'+o.shipId+'|'+o.asin,kind:'over',guess:cand.length===1?cand[0]:''}));});
+  const order={missing:0,moved:1,over:2,dup:3};
+  return out.sort((x,y)=>(order[x.kind]-order[y.kind])||String(y.date).localeCompare(String(x.date)));
+}
+function _sfPlubRepaint(){_sfRepaint();try{if(window.LV3&&LV3.render)LV3.render();}catch(e){}try{renderShipments();}catch(e){}}
+function _sfLavRaw(rec){return sb.from('lavarion_shipments').insert({ship_id:rec.shipId,asin:rec.asin,sku:rec.sku||'',product_name:rec.prod||'',
+  units:rec.units,cost:rec.cost||0,sent_date:rec.date||''}).select().single().then(r=>{if(r&&r.data)rec.uuid=r.data.id;return rec;});}
+async function _sfLavUnits(ls,n){ls.units=n;if(ls.uuid)await sb.from('lavarion_shipments').update({units:n}).eq('id',ls.uuid);}
+async function _sfLavDrop(ls){const i=lavShipments.indexOf(ls);if(i>=0)lavShipments.splice(i,1);if(ls.uuid)await sb.from('lavarion_shipments').delete().eq('id',ls.uuid);}
+/* move N of a product from one shipment ID to another — whole lines change ID, a part line is split. Stock does not move. */
+async function _sfLavMove(asin,fromId,toId,n){
+  const done=[];let left=n;
+  const lines=_sfLavOn(fromId,asin).sort((x,y)=>(parseInt(y.units)||0)-(parseInt(x.units)||0));
+  const exact=lines.find(x=>(parseInt(x.units)||0)===n);
+  for(const ls of (exact?[exact]:lines)){
+    if(left<=0)break;const u=parseInt(ls.units)||0;
+    if(u<=left){const was=ls.shipId;ls.shipId=toId;if(ls.uuid)await sb.from('lavarion_shipments').update({ship_id:toId}).eq('id',ls.uuid);
+      done.push({k:'id',ls,was});left-=u;}
+    else{await _sfLavUnits(ls,u-left);done.push({k:'units',ls,was:u});
+      const rec={shipId:toId,asin:ls.asin,sku:ls.sku||'',prod:ls.prod||'',units:left,cost:ls.cost||0,date:(typeof shipDateFor==='function'?shipDateFor(toId):'')||ls.date||''};
+      lavShipments.push(rec);await _sfLavRaw(rec);done.push({k:'new',ls:rec});left=0;}
+  }
+  return async()=>{for(const d of done.slice().reverse()){
+    if(d.k==='id'){d.ls.shipId=d.was;if(d.ls.uuid)await sb.from('lavarion_shipments').update({ship_id:d.was}).eq('id',d.ls.uuid);}
+    else if(d.k==='units')await _sfLavUnits(d.ls,d.was);
+    else await _sfLavDrop(d.ls);}};
+}
+async function sfPlubMove(itemId,typed){
+  const it=sfPlubIssues().find(x=>x.id===itemId);
+  if(!it||(it.kind!=='moved'&&it.kind!=='over')){toast('That one has already been dealt with','ok');_sfPlubRepaint();return;}
+  let fromId,toId,n;
+  if(it.kind==='moved'){fromId=it.fromId;toId=it.shipId;n=it.units;}
+  else{
+    const c=_cleanShipId(typed!=null?typed:((document.getElementById('sfMv_'+itemId.replace(/[^A-Za-z0-9]/g,''))||{}).value||''));
+    if(!c.id||!c.ok){toast('Type the FBA shipment ID they went on — FBA15 and 7 letters/numbers','er');return;}
+    if(_sfSameShip(c.id,it.shipId)){toast('That is the shipment they are on now','er');return;}
+    const B=SFRUN.shipments.find(s=>_sfSameShip(s.id,c.id)&&!/cancel/i.test(s.status||''));
+    if(B){const sfB=(B.lines||[]).filter(l=>l.asin===it.asin).reduce((t,l)=>t+(parseInt(l.units)||0),0),
+            phB=_sfLavOn(B.id,it.asin).reduce((t,x)=>t+(parseInt(x.units)||0),0),room=sfB-phB;
+      if(room<it.extra){toast(`Amazon’s plan for ${B.id} has room for ${fmt(Math.max(0,room))} × ${it.name}, not ${fmt(it.extra)} — check the ID in SellerFuse`,'er');return;}}
+    fromId=it.shipId;toId=c.id;n=it.extra;
+  }
+  let undo;
+  try{setSyncStatus('syncing');undo=await _sfLavMove(it.asin,fromId,toId,n);setSyncStatus('synced');}
+  catch(e){setSyncStatus('error');toast('Didn’t save — check the sync badge','er');_sfPlubRepaint();return;}
+  try{logAudit('PLUB send moved (SellerFuse check)',`${it.asin} x${n}: ${fromId} → ${toId} — stock unchanged (${_who()})`);}catch(e){}
+  _sfPlubRepaint();
+  toastUndo(`${fmt(n)} × ${String(it.name).slice(0,40)} moved ${fromId} → ${toId} · stock unchanged`,async()=>{
+    try{await undo();}catch(e){toast('Undo didn’t save','er');return;}
+    try{logAudit('Undone — PLUB send moved',`${it.asin} x${n}: back on ${fromId}`);}catch(e){}
+    _sfPlubRepaint();});
+  return undo;
+}
+/* PLUB has more than the plan and they went nowhere else: down to the plan, the extra parts back on the shelf */
+async function sfPlubTrim(itemId){
+  const it=sfPlubIssues().find(x=>x.id===itemId);
+  if(!it||it.kind!=='over'){toast('That one has already been dealt with','ok');_sfPlubRepaint();return;}
+  const n=it.extra,done=[];let left=n;
+  try{setSyncStatus('syncing');
+    for(const ls of _sfLavOn(it.shipId,it.asin).slice().reverse()){
+      if(left<=0)break;const u=parseInt(ls.units)||0,take=Math.min(u,left);
+      if(take>=u){await _sfLavDrop(ls);done.push({k:'drop',ls});}else{await _sfLavUnits(ls,u-take);done.push({k:'units',ls,was:u});}
+      left-=take;}
+    setSyncStatus('synced');
+  }catch(e){setSyncStatus('error');toast('Didn’t save — check the sync badge','er');_sfPlubRepaint();return;}
+  let back=null;try{back=LV3.shipRestore(it.asin,n-left,it.shipId);}catch(e){}
+  try{if(LV3.flush)await LV3.flush();}catch(e){}
+  try{logAudit('PLUB send set to the shipment plan (SellerFuse check)',`${it.asin} on ${it.shipId}: ${it.ph} → ${it.sf}`+(back?` — ${back.restored} put back on the shelf`:'')+` (${_who()})`);}catch(e){}
+  _sfPlubRepaint();
+  if(back&&back.short>0)toast(`${back.restored} put back; ${back.short} could not be — those batches were already full`,'er');
+  const undo=async()=>{
+    for(const d of done.slice().reverse()){
+      if(d.k==='units')await _sfLavUnits(d.ls,d.was);
+      else{const rec=Object.assign({},d.ls);delete rec.uuid;lavShipments.push(rec);await _sfLavRaw(rec);}}
+    try{if(back&&back.restored>0)LV3.shipConsume(it.asin,back.restored);if(LV3.flush)await LV3.flush();}catch(e){}
+    try{logAudit('Undone — PLUB set to the plan',`${it.asin} on ${it.shipId}: back to ${it.ph}`);}catch(e){}
+    _sfPlubRepaint();};
+  toastUndo(`${it.name}: ${it.shipId} set to the plan (${fmt(it.sf)}) · ${fmt(back?back.restored:0)} back on the shelf`,()=>undo().catch(()=>toast('Undo didn’t save','er')));
+  return undo;
+}
+function _sfPlubLines(items){
+  const sf=s=>`<a class="sfLink" href="https://app.sellerfuse.com/shipment-manager?search=${encodeURIComponent(s)}" target="_blank" rel="noopener">SellerFuse ↗</a>`;
+  return items.map(it=>{
+    const when=it.date?' · '+_dmy(it.date):'',nums=`Plan ${fmt(it.sf)} · PLUB ${fmt(it.ph)}`;
+    if(it.kind==='missing')return _sfLine('MISSED SEND','#f87171',`${fmt(it.miss)} × ${esc(it.name)} went to Amazon on ${esc(it.shipId)} — not recorded in PLUB`,
+      `${esc(it.shipId)}${when} · the plan has ${fmt(it.sf)}, PLUB has ${fmt(it.ph)} · the parts never came off, so PLUB stock reads ${fmt(it.miss)} high`,
+      nums,`<button class="btn sm go csAct good" onclick="LV3.sfShipPreset('${esc(it.asin)}',${it.miss},'${esc(it.shipId)}')" title="Opens the send screen with ${fmt(it.miss)} on ${esc(it.shipId)} — the parts come off when you confirm">Record the send</button>${sf(it.shipId)}`);
+    if(it.kind==='moved')return _sfLine('WRONG SHIPMENT ID','#38bdf8',`${fmt(it.units)} × ${esc(it.name)} is on ${esc(it.fromId)} — it went on ${esc(it.shipId)}`,
+      `PLUB has ${fmt(it.fromPh)} on <b>${esc(it.fromId)}</b>, where the plan has ${fmt(it.fromSf)} · the plan for <b>${esc(it.shipId)}</b>${when} has exactly ${fmt(it.units)} more than PLUB · the stock is right, only the ID is wrong`,
+      `Plan ${fmt(it.sf)} · PLUB ${fmt(it.ph)}`,`<button class="csAct good" onclick="sfPlubMove('${esc(it.id)}')" title="Moves the ${fmt(it.units)} from ${esc(it.fromId)} to ${esc(it.shipId)} — no parts move. Undo for 7 seconds.">Move it</button>${sf(it.shipId)}`);
+    if(it.kind==='over'){const k=it.id.replace(/[^A-Za-z0-9]/g,'');
+      return _sfLine('MORE THAN THE PLAN','#fbbf24',`PLUB has ${fmt(it.ph)} × ${esc(it.name)} on ${esc(it.shipId)} — the plan has ${fmt(it.sf)}`,
+      `${esc(it.shipId)}${when} · ${fmt(it.extra)} too many. Went on another shipment? Type its ID and press Move (no parts move)${it.guess?` — <b>${esc(it.guess)}</b> is a new PLUB shipment the check hasn’t read yet`:''}. Didn’t go at all? Set to the plan puts the ${fmt(it.extra)} back on the shelf.`,
+      nums,`<input id="sfMv_${k}" class="sfMvIn" placeholder="FBA15…" value="${esc(it.guess||'')}" style="width:118px"><button class="csAct go" onclick="sfPlubMove('${esc(it.id)}')" title="Moves the ${fmt(it.extra)} to the shipment typed — stock unchanged. Undo for 7 seconds.">Move</button><button class="csAct good" onclick="sfPlubTrim('${esc(it.id)}')" title="${esc(it.shipId)} goes to the plan's ${fmt(it.sf)}; the ${fmt(it.extra)} parts go back on the shelf. Undo for 7 seconds.">Set to the plan (${fmt(it.sf)})</button>${sf(it.shipId)}`);}
+    return _sfLine('RECORDED TWICE','#fbbf24',`${esc(it.name)} — the same send is in PLUB twice`,
+      `${esc(it.shipId)}${when} · the plan has ${fmt(it.sf)}; PLUB has ${fmt(it.ph)}`,nums,
+      `<button class="csAct good" onclick="delLavShipLine('${esc(it.copy.uuid||'')}')">Remove the copy</button>${sf(it.shipId)}`);
+  }).join('');
+}
+function sfPlubHtml(){
+  if(!SFRUN)return '';
+  const items=sfPlubIssues();
+  if(!items.length)return '';
+  return `<div class="panel sfSec" style="border-left:4px solid #22d3ee;margin-bottom:12px">
+    <div class="ph"><span class="t" style="color:#67e8f9">SellerFuse says · ${fmt(items.length)}</span>
+      <span class="sub">Amazon's shipment plans don't match PLUB · also on Sarah's Admin page · checked by Claude ${esc(sfWhen())}</span></div>${_sfPlubLines(items)}</div>`;
+}
+/* b693: the same list on Sarah's page — the shipment plan is right, so every one is hers to put right */
+function sfPlubSarahHtml(){
+  if(!SFRUN)return '';
+  const items=sfPlubIssues();
+  if(!items.length)return '';
+  return `<div class="vaSec sfSec" style="border-left:4px solid #22d3ee">${_sfHead('PLUB doesn’t match Amazon’s shipment plan · '+fmt(items.length),'#67e8f9',
+    'The plan in SellerFuse is right — put PLUB right · checked by Claude '+esc(sfWhen()))}${_sfPlubLines(items)}</div>`;
 }
 
 /* ── the two lists ──────────────────────────────────────────────────────────── */
@@ -538,24 +674,6 @@ function sfSarahHtml(){
   }).join('');
   return `<div class="vaSec sfSec" style="border-left:4px solid #fbbf24">${_sfHead('SellerFuse doesn’t add up · '+fmt(look.length),'#fcd34d','Not certain enough to fix by itself — you look and decide · checked by Claude '+esc(sfWhen()))}${lines}</div>`;
 }
-function sfPlubHtml(){
-  if(!SFRUN)return '';
-  const items=sfPlubIssues();
-  if(!items.length)return '';
-  const lines=items.map(it=>it.kind==='missing'
-    ?_sfLine('MISSED SEND','#f87171',`${fmt(it.miss)} × ${esc(it.name)} went to Amazon — not recorded in PLUB`,
-      `${esc(it.shipId)}${it.date?' · '+_dmy(it.date):''} · the parts were never taken off, so stock reads high`,
-      `Amazon ${fmt(it.sf)} · PLUB ${fmt(it.ph)}`,
-      `<button class="btn sm go" onclick="LV3.sfShipPreset('${esc(it.asin)}',${it.miss},'${esc(it.shipId)}')">Record the send</button>`)
-    :_sfLine('RECORDED TWICE','#fbbf24',`${esc(it.name)} — the same send is in PLUB twice`,
-      `${esc(it.shipId)}${it.date?' · '+_dmy(it.date):''} · Amazon got ${fmt(it.sf)}; PLUB has ${fmt(it.ph)}`,
-      `Amazon ${fmt(it.sf)} · PLUB ${fmt(it.ph)}`,
-      `<button class="btn sm go" onclick="delLavShipLine('${esc(it.copy.uuid||'')}')">Remove the copy</button>`)).join('');
-  return `<div class="panel sfSec" style="border-left:4px solid #22d3ee;margin-bottom:12px">
-    <div class="ph"><span class="t" style="color:#67e8f9">SellerFuse says · ${fmt(items.length)}</span>
-      <span class="sub">Amazon's shipments don't match PLUB · checked by Claude ${esc(sfWhen())}</span></div>${lines}</div>`;
-}
-
 /* ── 5 · shipment IDs: what people paste is "SHIPMENT ID: FBA15M720K7G" ───── */
 function _cleanShipId(raw){
   const s=String(raw||'').toUpperCase().replace(/\s+/g,'');
@@ -651,5 +769,5 @@ try{setInterval(sfStaleBanner,10*60*1000);}catch(e){}
 window.sfStaleBanner=sfStaleBanner;window._sfLastSlot=_sfLastSlot;window._sfMissed=_sfMissed;
 window.sfLoad=sfLoad;window.sfPlubHtml=sfPlubHtml;window.sfAdminHtml=sfAdminHtml;window.sfRecordRow=sfRecordRow;window.sfNextCheck=sfNextCheck;window.sfRecord=sfRecord;
 window.sfCheckedToBecki=sfCheckedToBecki;window.sfFixAll=sfFixAll;window.sfMoveIt=sfMoveIt;window.sfBookOwed=sfBookOwed;window.sfAskJackLook=sfAskJackLook;window.sfSarahHtml=sfSarahHtml;window.sfFixShipDates=sfFixShipDates;window.sfLateFor=sfLateFor;window.sfFactHtml=sfFactHtml;
-window.sfPrepIssues=sfPrepIssues;window.sfPlubIssues=sfPlubIssues;window._cleanShipId=_cleanShipId;
+window.sfPrepIssues=sfPrepIssues;window.sfPlubIssues=sfPlubIssues;window.sfPlubSarahHtml=sfPlubSarahHtml;window.sfPlubMove=sfPlubMove;window.sfPlubTrim=sfPlubTrim;window._cleanShipId=_cleanShipId;
 window.sfJackHtml=sfJackHtml;window.sfJackText=sfJackText;window._sfSarahOwns=_sfSarahOwns;
