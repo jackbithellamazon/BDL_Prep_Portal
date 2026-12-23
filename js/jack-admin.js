@@ -24,7 +24,7 @@ function moneyOwed(){
     /* the claim is for the units that went missing. Once they are written off
        the row balances, so the live sum reads 0 — falling back to the whole
        order then billed Amazon for stock that actually turned up. */
-    const units=(parseInt(q.refundUnits)||0)||Math.max(0,(r.exp||r.ship||0)-(parseInt(r.rcvd)||0)-(parseInt(r.cancelledQty)||0))||(r.exp||0);
+    const units=(parseInt(q.refundUnits)||0)||Math.max(0,(r.exp||r.ship||0)-(parseInt(r.rcvd)||0)-(parseInt(r.cancelledQty)||0))||(parseInt(r.cancelledQty)||0)||(r.exp||0);   /* b701: the units taken off, never the whole order */
     return{r,q,units,waiting:Math.floor((Date.now()-at)/864e5),
       value:cogs*units};
   }).sort((a,b)=>b.waiting-a.waiting);
@@ -136,6 +136,54 @@ function _ocRepaint(A){
 }
 /* b678: the extra answers on an order that was booked in and sent in full — sheet quantity, part cancelled */
 function ocMoreShow(A,key,btn){_ocMoreOpen.add(A+'|'+key);const s=btn&&btn.previousElementSibling;if(s&&s.classList.contains('ocMoreW'))s.classList.add('on');if(btn)btn.remove();}
+/* 22 Dec 2026 (Jack: "any pain points"). 47 of the 54 things on his page were the same question — look the order up
+   on its Amazon account, say what it shows — each on a card 250px tall, in date order, so he changed account almost
+   every card. The short list: one line each, grouped by the account to be signed in to, the order numbers copied in
+   one press. Its buttons ARE the card's own (same onclick), only with shorter words; More opens the full card. */
+let _jkShort=(()=>{try{return localStorage.getItem('jk_short')==='1';}catch(e){return false;}})();
+const _jkSlOpen=new Set();
+const _jkSlE=s=>String(s).replace(/'/g,"\\'");
+function jkShortTog(){_jkShort=!_jkShort;try{lsSet('jk_short',_jkShort?'1':'0');}catch(e){}_jkSlOpen.clear();renderJack();}
+function jkSlTog(id){id=String(id);if(_jkSlOpen.has(id))_jkSlOpen.delete(id);else _jkSlOpen.add(id);renderJack();}
+function jkSlCopy(btn){
+  const t=String(btn.dataset.oids||'').split(' ').filter(Boolean);
+  navigator.clipboard.writeText(t.join('\n')).then(()=>toast(`${t.length} order number${t.length===1?'':'s'} copied`),()=>toast('Could not copy','er'));
+}
+/* the card's own buttons, shortened — nothing is offered here when the question needs its full words */
+function _jkSlActs(acts){
+  const h=String(acts||'');
+  if(/jackDupAnswer\(|not sent\. What does/.test(h))return '';
+  const W=[[/onclick="ocStartFromJack\(/,'Delivered'],[/onclick="jackAnswered\('[^']*','Arrived/,'Delivered'],[/onclick="jackRestGoneSend\(/,'Cancelled'],
+    [/onclick="amzClaimMine\(/,'Never arrived'],[/onclick="jackAnswered\('[^']*','NOT arrived/,'Never arrived'],[/onclick="jackAmzDate\(/,'Still coming\u2026']];
+  return (h.match(/<button[\s\S]*?<\/button>/g)||[]).map(b=>{const w=W.find(([rx])=>rx.test(b));
+    return w?b.replace(/>[^<>]*<\/button>$/,'>'+w[1]+'</button>'):'';}).join('');
+}
+function _jkSlRow(it){
+  const r=_rowById(it.id)||{},id=_jkSlE(String(it.id)),got=parseInt(r.rcvd)||0,exp=parseInt(r.exp)||0;
+  let sf='';try{const v=typeof sfLateFor==='function'?sfLateFor(r):null;
+    if(v&&(v.state==='shipped'||v.state==='other'))sf='<span class="jkSlSf" title="SellerFuse shows extra units of this product at Amazon — open More before answering">may already be at Amazon</span>';}catch(e){}
+  const L=it.left,cl=L==null?'':L<0?'<span class="jkSlBad">claim window shut</span>':`<span class="${L<=7?'jkSlBad':''}">${_claimWords(L)}</span>`;
+  const acts=_jkSlActs(it.acts);
+  return `<tr class="jkSlTr" data-jk="${esc(String(it.id))}"><td colspan="8"><div class="jkSl">
+    <div class="jkSlP"><b title="${esc(it.prod||'')}">${esc(it.prod||it.sku||'')}</b>
+      <span>${[`${fmt(got)} of ${fmt(exp)} in`,it.odate?`ordered ${esc(it.odate)}${it.age?` (${it.age.days}d)`:''}`:'',cl,sf].filter(Boolean).join(' · ')}</span></div>
+    <button class="jkSlO" title="Copy the order number" onclick="copyVal('${_jkSlE(it.oid||'')}',this)">${esc(it.oid||'no order no.')}</button>
+    <div class="jkSlV"><b>${it.value?fmtGBP2(it.value):'—'}</b><span>${fmt(it.owedU||0)} unit${it.owedU===1?'':'s'}</span></div>
+    <div class="jkSlA">${acts||'<span class="jkSlQ">needs the full card</span>'}<button class="csAct plain" onclick="jkSlTog('${id}')">More</button></div>
+  </div></td></tr>`;
+}
+function _jkSlHtml(needs,full){
+  const chk=needs.filter(it=>it.kind==='check'&&!it.esc),rest=needs.filter(it=>!(it.kind==='check'&&!it.esc));
+  const by={};chk.forEach(it=>{const a=String(it.acct||'').trim()||'No account';(by[a]=by[a]||[]).push(it);});
+  let x=0;const head=(t,n,v,oids)=>`<tr class="jkSlHd"><td colspan="8"><div><b>${esc(t)}</b><span>${n} to answer${v?' · '+fmtGBP2(v):''}</span>${oids&&oids.length?`<button class="csAct plain" data-oids="${esc(oids.join(' '))}" onclick="jkSlCopy(this)">Copy ${oids.length} order number${oids.length===1?'':'s'}</button>`:''}</div></td></tr>`;
+  const card=it=>full(it,x++);
+  const top=rest.filter(it=>it.esc||it.kind==='ordchk'),end=rest.filter(it=>!top.includes(it));
+  return top.map(card).join('')
+    +Object.keys(by).sort((a,b)=>by[b].length-by[a].length||a.localeCompare(b)).map(a=>{const l=by[a];
+      return head(a,l.length,l.reduce((t,i)=>t+(i.value||0),0),[...new Set(l.map(i=>i.oid).filter(Boolean))])
+        +l.map(it=>_jkSlOpen.has(String(it.id))?card(it).replace('<div class="jkHead">',`<div class="jkHead"><button class="stMore jkSlLess" onclick="jkSlTog('${_jkSlE(String(it.id))}')">&#9652; Short</button>`):(x++,_jkSlRow(it))).join('');}).join('')
+    +(end.length?head('Everything else',end.length,end.reduce((t,i)=>t+(i.value||0),0))+end.map(card).join(''):'');
+}
 function renderJack(){
   const w=document.getElementById('jackWrap');if(!w)return;
   /* Same gate as every other page: skip while unseen, note the debt, repaint on
@@ -402,12 +450,12 @@ function renderJack(){
   const _in30=s=>{const d=new Date(s||0).getTime();return d>=_cut30;};
   const _raised30=claims.filter(c=>_in30(c.raisedAt)).length;
   const _res30=claims.filter(c=>c.cst==='Resolved'&&_in30(c.resolvedAt));
-  const _rec30=_res30.filter(c=>c.reimbursed==='Yes').reduce((t,c)=>t+(c.claimValue||0),0);
+  const _rec30=_res30.filter(claimPaid).reduce((t,c)=>t+(c.claimValue||0),0);
   const _stuck30=claims.filter(c=>!c.archived&&c.cst!=='Resolved'&&!/gated/i.test(c.issT||'')&&!_in30(c.raisedAt)).length;
   const _cut7=Date.now()-7*864e5;
   const _in7=s=>{const d=new Date(s||0).getTime();return d>=_cut7;};
   const _res7=claims.filter(c=>c.cst==='Resolved'&&_in7(c.resolvedAt));
-  const _rec7=_res7.filter(c=>c.reimbursed==='Yes').reduce((t,c)=>t+(c.claimValue||0),0);
+  const _rec7=_res7.filter(claimPaid).reduce((t,c)=>t+(c.claimValue||0),0);
   const _new7=claims.filter(c=>_in7(c.raisedAt)).length;
   const _gAsins=new Set(_gatedList.map(c=>c.asin).filter(Boolean)).size;
   const _gUnits=_gatedList.reduce((t,c)=>t+(c.dif||c.exp||0),0);
@@ -583,6 +631,7 @@ function renderJack(){
     </div>
     ${(()=>{try{return typeof sfAdminHtml==='function'?sfAdminHtml():'';}catch(e){return '';}})()}
     ${(()=>{try{return typeof closeMistakesHtml==='function'?closeMistakesHtml():'';}catch(e){return '';}})()}
+    ${(()=>{try{return oldRefundsHtml();}catch(e){return '';}})()}
     ${items.length?`
     <div class="admBar" style="padding:0 2px 10px;">
       <div class="admSearch">
@@ -609,6 +658,7 @@ function renderJack(){
            ['supplier','Sort: supplier A–Z']]
           .map(([k,l])=>`<option value="${k}" ${_jkSort===k?'selected':''}>${l}</option>`).join('')}
       </select>
+      <button class="admChip${_jkShort?' on':''}" onclick="jkShortTog()" title="One line each, grouped by the Amazon account to sign in to">&#9776; Short list</button>
       <div class="admChips">
         ${[['all','All'],['esc','Escalations'],['ordchk','Order checks'],['check','Checks'],['dec','Decisions'],['refund','Refunds to raise'],['claim','Claims'],['lav','Shortages'],['fix','Qty fixes']]
           .filter(([k])=>k==='all'||_jkCounts[k])
@@ -632,7 +682,7 @@ function renderJack(){
     <div class="tfuScroll" style="margin:0;max-height:none;overflow:visible;">
     <table class="tfu">
       <tbody class="jkCards">
-      ${needs.map((it,x)=>{if(it.kind==='ordchk')_jkItemCache[it.id]={it,x};return it.kind==='ordchk'?_ocCardHtml(it,x):_jkRow(it,x);}).join('')}
+      ${(()=>{const full=(it,x)=>{if(it.kind==='ordchk')_jkItemCache[it.id]={it,x};return it.kind==='ordchk'?_ocCardHtml(it,x):_jkRow(it,x);};return _jkShort?_jkSlHtml(needs,full):needs.map(full).join('');})()}
       </tbody>
     </table>
     </div>
@@ -946,12 +996,12 @@ function jackAnsSend(){
    sheet (the sync writes it), so the row shows the new account once Sarah has corrected the sheet. */
 async function jackAcctFix(rid,acct,note){
   const r=_rowById(rid);if(!r||!r.resolution)return;
-  const from=String(r.acct||'').trim()||'no account',now=new Date().toISOString(),snap=JSON.stringify(r.resolution);
+  const from=String(r.acct||'').trim()||'no account',now=new Date().toISOString();
   const q=r.resolution;
   q.acctFix={from,to:acct,by:_who(),at:now,note:note||''};
   if(q.chase)q.chase.log=(q.chase.log||[]).concat([{at:now,by:_who(),what:`Wrong account — the order is on ${acct}, not ${from}${note?' — '+note:''}`}]);
   r._dirty=true;
-  try{await _mustSave(r);}catch(e){r.resolution=JSON.parse(snap);toast('Didn\'t save — nothing was recorded. Check the connection and try again.','er');renderJack();return;}
+  try{await _mustSave(r);}catch(e){toast('Didn\'t save — nothing was recorded. Check the connection and try again.','er');renderJack();return;}
   try{await addVaActions(r,[`Purchase Sheet: change the Account on order ${r.oid||'(no order id)'} to ${acct} (it says ${from})`],
     `Jack checked the Amazon accounts: order ${r.oid||''} is on ${acct}, not ${from}.${note?' “'+note+'”':''}`);}catch(e){}
   try{logAudit('Jack — wrong account',`${r.sku||r.asin||''} — ${from} → ${acct}${note?' — '+note:''}`);}catch(e){}
@@ -1045,14 +1095,17 @@ async function askSend(){
      resolution, so a row with a live case lost every line of its chase the
      moment she handed it over — and came back to her blank. The case rides
      along untouched and picks up exactly where it left off. */
+  const _p0=r.resolution?JSON.parse(JSON.stringify(r.resolution)):null,_prev=_p0&&_p0.state==='asked'?(_p0.askPrev||null):_p0;
+  if(_prev)delete _prev.askPrev;
   const _riding=_caseOf(r);
   if(_riding)_riding.log=(_riding.log||[]).concat([{at:new Date().toISOString(),by:_who(),
     what:'Sent to Jack — '+why}]);
   r.resolution={notDup:(r.resolution&&r.resolution.notDup)||undefined,state:'asked',kind:'check',what:'jack-check',ask:why,note,
     chase:_riding||undefined,query:(r.resolution&&r.resolution.query)||undefined,
     escalation:_askEsc?{why:_askEsc,by:_who(),at:new Date().toISOString()}:undefined,   /* b670 */
+    askPrev:_prev||undefined,                    /* b701: Undo puts this back */
     by:_who(),at:new Date().toISOString()};
-  const _wasEsc=!!_askEsc;_askEsc='';
+  const _wasEsc=!!_askEsc,_esc0=_askEsc,_pick0=picked?picked.value:'';_askEsc='';
   /* Jack, 8 Sep: this line used to land in PACKING NOTES — Becki's column —
      which is where the twelve order references and "refund issued in gift
      card" came from. It is Sarah's finding, so it is a VA note. */
@@ -1067,12 +1120,17 @@ async function askSend(){
   askShut();
   renderAdmin();                 // it leaves her queue immediately
   try{
-    await saveRow(r);
+    await _mustSave(r);
     toast(_wasEsc?'✓ Escalated to Jack — it is at the top of his page':'✓ Sent to Jack — the row is grey at the bottom of your list until he answers');
     logAudit('Asked Jack to check',`${r.sku||r.asin||''} — ${why}`);
     fireWebhook(`${_who()} needs you to check "${r.prod||r.sku||''}" — ${why}${note?'. '+note:''}`,
       {event:'asked_jack',sku:r.sku||'',asin:r.asin||'',by:_who()});
-  }catch(e){toast('Didn\'t save — check the connection','er');}
+  }catch(e){
+    toast('Didn’t save — Jack has NOT got it. Your note is still here, press send again.','er');
+    renderAdmin();
+    try{askJackAsk(rid,undefined,_esc0);document.querySelectorAll('#askModal input[name="askWhy"]').forEach(x=>{x.checked=x.value===_pick0;});
+      const t=document.getElementById('askNote');if(t)t.value=note;askNoteCheck();}catch(x){}
+    return;}
   try{renderDashboard();}catch(e){}
 }
 /* Jack answering. Either he records what he found and it goes back to her with
@@ -1300,6 +1358,7 @@ function jackWriteOff(rid){
   showConfirm('Write it off?',
     `<b>${fmt(owe)} unit${owe===1?'':'s'} · ${fmtGBP2(val)}</b> taken as a loss.\nThe row closes for you, Sarah and Becki — nothing is chased or claimed.\nThe loss stays on the row's story and in the Audit Log.`,
     async()=>{
+      const r=_rowStill(rid,owe);if(!r)return;
       const now=new Date().toISOString();
       const ch=(r.resolution&&r.resolution.chase)||{path:'never-arrived',step:'',due:'',log:[]};
       ch.log=(ch.log||[]).concat([{at:now,by:_who(),what:`Written off — ${fmt(owe)} unit${owe===1?'':'s'} · ${fmtGBP2(val)} taken as a loss`}]);
@@ -1350,6 +1409,8 @@ function jackClaimWriteOff(id){
   showConfirm('Write it off?',
     `<b>${fmt(units)} unit${units===1?'':'s'} · ${fmtGBP2(val)}</b> taken as a loss.\nThe claim closes for you and Sarah — nothing more is chased.\nThe loss stays on the claim's story, on the Claims page as a Write-off, and in the Audit Log.`,
     async()=>{
+      const c=claims.find(x=>String(x.id)===String(id));
+      if(!c||c.cst==='Resolved'||(parseInt(c.dif)||parseInt(c.exp)||0)!==units){toast('This claim has changed since you opened that — nothing was done','er');renderJack();return;}
       const was=JSON.stringify(c);
       if(!c.log)c.log=[];
       c.log.push({t:getNowUK(),msg:`Written off — ${fmt(units)} unit${units===1?'':'s'} · ${fmtGBP2(val)} taken as a loss by ${_who()}`});
@@ -1395,7 +1456,78 @@ function jackRestGoneSend(rid,why){
   const text=why==='sheet'
     ?`Only ${fmt(got)} were ordered — the sheet says ${fmt(exp)}. The other ${fmt(owed)} never existed; fix the sheet and close it.`
     :`Amazon cancelled or refunded the other ${fmt(owed)} — the money is back by itself. Note the sheet and close it.`;
-  jackAnswered(rid,text,{restGone:{why,ordered:got,owed,at:new Date().toISOString()}});
+  return jackAnswered(rid,text,{restGone:{why,ordered:got,owed,at:new Date().toISOString()}});
+}
+/* Jack, 21 Dec: "a button somewhere to send to Sarah if I know it's cancelled … only Jack can press it on
+   the active Prep Sheet." Same road as jackRestGoneSend on his Admin page — his answer is a finding, Sarah
+   notes the sheet and closes. Nothing closes from here. Only shown to Jack, and only on a row with units
+   still owed that he has not already answered. */
+/* the same test the Settings danger zone uses for Jack */
+function _jkIsJack(){return typeof cu!=='undefined'&&!!cu&&(cu.id==='jack'||/^jack/i.test(String(cu.name||'')));}
+function jkCancBtn(r){
+  if(!_jkIsJack()||!r||r.archived)return '';
+  const owed=Math.max(0,(parseInt(r.exp)||0)-(parseInt(r.rcvd)||0)-(parseInt(r.cancelledQty)||0));
+  if(!(owed>0))return '';
+  const rs=r.resolution||{};
+  if(rs.state==='rejected'&&rs.restGone)return '';
+  if(rs.state==='asked'||rs.state==='proposed')return '';   /* already with him */
+  return `<button class="qryAsk jkCanc" onclick="jkMenu('${r.uuid||r.id}',this,event)" title="Only you see this. Bring the row to your Admin to chase it, or tell Sarah it was cancelled.">Jack &#9662;</button>`;
+}
+/* the two choices — a tiny menu hung under the button */
+function jkMenuShut(){const m=document.getElementById('jkRowMenu');if(m)m.remove();document.removeEventListener('mousedown',_jkMenuOut,true);document.removeEventListener('keydown',_jkMenuKey,true);}
+function _jkMenuOut(e){const m=document.getElementById('jkRowMenu');if(m&&!m.contains(e.target))jkMenuShut();}
+function _jkMenuKey(e){if(e.key==='Escape')jkMenuShut();}
+function jkMenu(rid,btn,ev){
+  if(ev)ev.stopPropagation();
+  if(document.getElementById('jkRowMenu')){jkMenuShut();return;}
+  if(!_jkIsJack())return;
+  const m=document.createElement('div');m.id='jkRowMenu';m.className='jkRowMenu';
+  m.innerHTML=`<button onclick="jkMenuShut();jkTakeFromSheet('${rid}')"><b>I’ll chase this</b><span>comes to your Admin</span></button>
+    <button onclick="jkMenuShut();jkCancFromSheet('${rid}')"><b>Cancelled</b><span>goes to Sarah to close</span></button>`;
+  document.body.appendChild(m);
+  const b=btn.getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight;
+  let x=b.left+b.width/2-w/2,y=b.bottom+4;
+  x=Math.max(8,Math.min(x,window.innerWidth-w-8));if(y+h>window.innerHeight-8)y=b.top-h-4;
+  m.style.left=x+'px';m.style.top=y+'px';
+  setTimeout(()=>{document.addEventListener('mousedown',_jkMenuOut,true);document.addEventListener('keydown',_jkMenuKey,true);},0);
+}
+/* "I'll chase this" — the row comes to Jack's Admin exactly as if Sarah had sent it; her page shows With Jack */
+async function jkTakeFromSheet(rid){
+  if(!_jkIsJack()){toast('Only Jack can take a row from the Prep Sheet','er');return;}
+  const r=_rowById(rid);if(!r)return;
+  const rs=r.resolution||{};
+  if(rs.state==='asked'){toast('Already on your Admin');return;}
+  const was=r.expectedDelivery?` (was parked till ${_dmy(r.expectedDelivery)})`:'';
+  const c=rs.chase;
+  if(c){c.log=(c.log||[]).concat([{at:new Date().toISOString(),by:_who(),what:'Jack took it from the Prep Sheet to chase himself'+was}]);
+    if(c.step==='due-date'){c.prevStep=c.prevStep||'';c.step='to-jack';c.due='';}}
+  /* a parked date keeps a row off every list — he is taking it now */
+  r.expectedDelivery='';r.chaseSnoozeUntil='';
+  r.resolution=Object.assign({},rs,{state:'asked',kind:'check',what:'jack-check',ask:'Jack is chasing this himself',note:'Taken from the Prep Sheet'+was,chase:c||undefined,by:_who(),at:new Date().toISOString()});
+  r._dirty=true;
+  try{await _mustSave(r);}catch(e){toast('Didn’t save — the row is as it was','er');try{renderPrep();}catch(e){}return;}
+  try{logAudit('Jack took it to chase (Prep Sheet)',`${r.sku||r.asin||''} · order ${r.oid||''}${was}`);}catch(e){}
+  try{renderPrep();}catch(e){}
+  toast('On your Admin — Sarah sees it as With Jack');
+}
+function jkCancFromSheet(rid){
+  if(!_jkIsJack()){toast('Only Jack can send a cancelled order to Sarah','er');return;}
+  const r=_rowById(rid);if(!r)return;
+  const got=parseInt(r.rcvd)||0,exp=parseInt(r.exp)||0,owed=Math.max(0,exp-got-(parseInt(r.cancelledQty)||0));
+  if(!(owed>0)){toast('Nothing is still owed on this row','er');return;}
+  showConfirm(got>0?`${fmt(got)} arrived — the other ${fmt(owed)} cancelled?`:`All ${fmt(owed)} cancelled?`,
+    `${r.sku||r.asin||''} · order ${r.oid||''}. It goes to Sarah’s Admin as “Jack says cancelled — note the sheet and close”. She closes it; nothing closes from here.`,
+    async()=>{
+      const r=_rowStill(rid,owed);if(!r)return;
+      if(!r.resolution)r.resolution={state:'asked',kind:'check',what:'jack-check',ask:'Jack flagged it from the Prep Sheet',by:_who(),at:new Date().toISOString()};
+      /* a parked date would keep it off her list until that day — he has just said it is not coming */
+      if(r.resolution.chase&&r.resolution.chase.step==='due-date'){r.resolution.chase.step=r.resolution.chase.prevStep||'';r.resolution.chase.due='';}
+      r.expectedDelivery='';r.chaseSnoozeUntil='';
+      if(!(await jackRestGoneSend(rid,'cancelled'))){try{renderPrep();}catch(e){}return;}
+      try{logAudit('Cancelled — sent to Sarah (Prep Sheet)',`${r.sku||r.asin||''} — ${fmt(owed)} cancelled, ${fmt(got)} arrived`);}catch(e){}
+      try{renderPrep();}catch(e){}
+      toast('Sent to Sarah — cancelled, note the sheet and close');
+    },{icon:'✕',ok:'Send to Sarah',cancel:'Not yet'});
 }
 async function jackStillComing(rid,vGiven){
   const el=document.getElementById('jkD_'+rid);const v=vGiven||(el&&el.value);
@@ -1462,7 +1594,7 @@ async function jackAnswered(rid,answer,extra){
     /* b630: what his typed answer means, ticked by him (jackAnsSend) — her card reads this before his words */
     meant:(extra&&extra.meant)||undefined,
     bookedAs:(extra&&extra.bookedAs)||undefined,   /* b667: his order check — Sarah's one tick, booked in as X */
-    rejectedBy:_who(),rejectNote:answer,at:new Date().toISOString()});
+    askPrev:undefined,rejectedBy:_who(),rejectNote:answer,at:new Date().toISOString()});
   /* A YES/NO delivery answer is also a triage FACT — write it to the row so
      Sarah's card moves straight to the next step (wrong SKU?) rather than
      making her re-enter what Jack just said. */
@@ -1496,7 +1628,7 @@ async function jackAnswered(rid,answer,extra){
   r._dirty=true;
   let _saved=true;
   try{
-    if((await saveRow(r))===false)throw new Error('save-failed');   /* b662: saveRow reports a failure by returning false */
+    await _mustSave(r);   /* b701: and the row goes back, so an answer that never saved can't ride out with the next press */
     logAudit('Jack answered a check',`${r.sku||r.asin||''} — ${answer}`);
     fireWebhook(`${_who()} answered "${r.prod||r.sku||''}": ${answer}`,
       {event:'jack_answered',sku:r.sku||'',by:_who()});
@@ -1568,4 +1700,46 @@ async function setTriage(rid,field,val){
   /* Jack, 16 Aug: "why is a pop-up immediately appearing? … nothing else needs
      to pop up yet." Answering a triage question changes the row and NOTHING
      opens. The popup waits for Sorted, where it arrives pre-filled. */
+}
+
+/* b706 (Jack, 22 Dec: "unsure — put them on my admin sheet"): claims closed with nobody saying whether the money came
+   back. They only showed on the old claims page. Same list and same total as the Dashboard's "£ still owed". */
+function oldRefundsHtml(){
+  if(!(typeof _isJack==='function'&&_isJack()))return '';
+  const L=claims.filter(claimOwed).sort((a,b)=>(b.claimValue||0)-(a.claimValue||0));
+  if(!L.length)return '';
+  const line=c=>{const id=esc(String(c.id)),r=rows.find(x=>c.prepRowId&&(x.uuid===c.prepRowId||String(x.id)===String(c.prepRowId)));
+    const n=parseInt(c.dif)||0,lg=(c.log||[]).filter(l=>l&&l.msg&&!/^Status changed/i.test(l.msg)).slice(-1)[0];
+    const said=[c.notes,c.vaNote,c.jackNote,lg&&lg.msg,r&&r.vaNote].map(x=>String(x||'').trim()).filter((x,i,a)=>x&&a.indexOf(x)===i).slice(0,2);
+    const amz=_amazonRow(c);
+    return _sfLine('PAID BACK?','#60a5fa',`${n?fmt(n)+' × ':''}${esc(String(c.prod||c.sku||'Claim').slice(0,70))}`,
+      `${esc(c.sup||'')}${c.oid?' order <b>'+esc(c.oid)+'</b>':''}${r&&r.acct?' · '+esc(r.acct):''} · ${esc(String(c.issT||'issue').toLowerCase())}${c.date?' · raised '+esc(/^\d{4}-/.test(c.date)?_dmy(c.date):c.date):''}${said.length?' · “'+said.map(esc).join('” · “')+'”':''}`,
+      fmtGBP2(c.claimValue||0),
+      `<button class="csAct good" onclick="oldRefundDo('${id}','paid')" title="The money came back — it counts as reimbursed">Money’s back</button>
+       <button class="csAct plain" onclick="oldRefundDo('${id}','none')" title="A typing slip, it turned up, or it was cancelled before you paid">Nothing owed</button>
+       ${amz?'':`<button class="csAct plain" onclick="oldRefundDo('${id}','sarah')" title="Goes back on Sarah’s page as a claim to chase">Ask Sarah to chase</button>`}
+       <button class="csAct plain" onclick="oldRefundDo('${id}','loss')" title="You are not getting it back">Write it off</button>`);};
+  return `<div class="vaSec sfSec orSec" style="border-left:4px solid #60a5fa">${_sfHead('Old refunds — did the money come back? · '+fmt(L.length),'#93c5fd',
+    `Closed, but nobody ticked that you were paid · <b>${fmtGBP2(L.reduce((t,c)=>t+(c.claimValue||0),0))}</b>`)}${L.map(line).join('')}</div>`;
+}
+const _orBusy=new Set();
+async function oldRefundDo(id,how){
+  if(!_isJack()){toast('Jack only','er');return;}
+  const c=claims.find(x=>String(x.id)===String(id));if(!c||!claimOwed(c)||_orBusy.has(String(id)))return;
+  _orBusy.add(String(id));
+  try{
+    const keys=['log','reimbursed','archived','cst','resolvedAt','owner','nextAction'],was=JSON.stringify(keys.map(k=>c[k]===undefined?null:c[k]));
+    const say=m=>{c.log=(c.log||[]).concat({t:getNowUK(),msg:m});};
+    if(!(await _claimDo(c,()=>{
+      if(how==='paid'){c.reimbursed='Yes';c.archived=true;say('Paid back — ticked by '+_who());}
+      else if(how==='loss'){c.reimbursed='Write-off';c.archived=true;say('Written off — '+_who());}
+      else if(how==='sarah'){c.cst='Chasing';c.owner='VA';c.archived=false;c.resolvedAt='';c.nextAction='Did the refund come? Chase it if not';say('Jack isn’t sure this was ever refunded — check, and chase it if not');}
+      else{c.archived=true;say('Nothing owed — sorted outside the app ('+_who()+')');}})))return;
+    try{logAudit('Old refund',`${c.sku||c.sup||''} — ${{paid:'money back',loss:'written off',sarah:'back to Sarah to chase',none:'nothing owed'}[how]}`);}catch(e){}
+    const redraw=()=>{renderJack();try{renderAdmin();renderClaims();}catch(e){}};
+    redraw();
+    toastUndo({paid:'Marked as paid back',loss:'Written off',sarah:'Back on Sarah’s page to chase',none:'Cleared — nothing owed'}[how],async()=>{
+      const w=JSON.parse(was);if(await _claimDo(c,()=>keys.forEach((k,i)=>{c[k]=w[i]===null?(k==='log'?[]:k==='archived'?false:''):w[i];})))toast('Put back','ok');
+      redraw();});
+  }finally{_orBusy.delete(String(id));}
 }

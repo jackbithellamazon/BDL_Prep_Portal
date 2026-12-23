@@ -7,6 +7,8 @@ window.PrepChecks=(function(){
   const R=[];let _n=900000;
   const iso=()=>new Date().toISOString();
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  /* 20 Dec 2026: four checks failed only in slow full runs (fixed 80–250ms waits). Wait for the thing itself, up to a limit. */
+  const until=async(fn,ms)=>{const t=Date.now();ms=ms||3000;for(;;){let v=false;try{v=fn();}catch(e){}if(v)return v;if(Date.now()-t>ms)return false;await wait(50);}};
   function who(n){window.cu={id:n.toLowerCase(),name:n,role:n==='Jack'?'admin':'va'};window.currentUserName=n;}
   function mkRow(f){const id=++_n;const r=Object.assign({uuid:'chk-'+id,id,_chk:true,date:'22/06',oid:'202-CHK-'+id,
     sup:'Amazon UK',acct:'Biz 01',prod:'CHECK ROW '+id,asin:'B0CHK'+id,sku:'Amuk_5.00_22066_0_CHK_'+id,
@@ -564,6 +566,330 @@ window.PrepChecks=(function(){
       seed();await run([row(30,{name:'CHECK Nairn Bites.'})]);
       eq(mine().length,1,'F: a renamed line does not double');eq(q().qty,30,'F: new quantity');
     }finally{clean();}
+  };
+
+  /* b700 · PLUB reads the 2026 and the 2027 purchase sheets together (Jack, 22 Dec) */
+  S['b700: PLUB reads both purchase sheets, one line on both counts once, a filtered tab changes nothing']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const D=LV3.__D(),day=todayISO(),TAB='Lavarion Q3',SUP='CHECK SUP2';
+    const row=(name,qty,x)=>Object.assign({tab:TAB,date:day,name,qty,price:1,sup:SUP,oid:'CHK-'+name,acct:'',invoice:'',notes:'',spend:qty,mismatch:0},x||{});
+    const clean=()=>{const A=LV3.__D().purchases;for(let i=A.length-1;i>=0;i--)if(A[i].sup===SUP)A.splice(i,1);};
+    const mine=()=>LV3.__D().purchases.filter(p=>p.sup===SUP);
+    const run=async(a,b,guard)=>{window.__lavSheetRowsHook=t=>t===TAB?a:null;if(b)window.__lavSheet2RowsHook=t=>t===TAB?b:null;if(guard)window.__lavFilterGuard=1;
+      try{await LV3.syncPurchases();}finally{delete window.__lavSheetRowsHook;delete window.__lavSheet2RowsHook;delete window.__lavFilterGuard;}};
+    try{
+      clean();await run([row('CHK one',5),row('CHK both',7)],[row('CHK both',7),row('CHK two',9)]);
+      eq(mine().length,3,'three real purchases, not four');
+      eq(mine().filter(p=>p.name==='CHK both').length,1,'a line on both sheets is one purchase');
+      eq(mine().find(p=>p.name==='CHK two').tab,'Lavarion Q3 2027','the 2027 line remembers its own sheet');
+      eq(mine().find(p=>p.name==='CHK one').tab,TAB,'the 2026 line is untouched');
+      await run([row('CHK one',5),row('CHK both',7)],[row('CHK both',7),row('CHK two',9)]);
+      eq(mine().length,3,'a second sync adds nothing');
+      await run([row('CHK one',5),row('CHK both',7)],null);
+      eq(mine().length,3,'2027 not read this time: its lines stay');
+      clean();const many=Array.from({length:20},(_,i)=>row('CHK f'+i,i+1));
+      await run(many,null);eq(mine().length,20,'twenty lines in');
+      const others=LV3.__D().purchases.filter(p=>p.tab===TAB&&p.sup!==SUP);others.forEach(p=>p.tab='chk-away');
+      try{await run([row('CHK f0',1),row('CHK new',3)],null,true);
+        eq(mine().length,20,'a filtered tab: nothing added, changed or dropped');}
+      finally{others.forEach(p=>p.tab=TAB);}
+    }finally{clean();}
+  };
+
+  /* b700 · Shipments page: a search finds other days by itself, and each shipment says if Amazon agrees */
+  S['b700: Shipments search looks at every date, and the Amazon check spots a wrong count']=async()=>{
+    const was=(document.querySelector('.page.active')||{}).id||'',keepF=_shipDateFilter,box=document.getElementById('shipSrch'),keepQ=box.value,keepS=SFRUN;
+    const today=todayISO(),d=new Date();d.setDate(d.getDate()-40);
+    const old=d.toISOString().slice(0,10),ID='FBA15CHKSHP1';
+    const r={id:'chk-sh',uuid:'chk-sh',date:'01/11',sku:'Chk_1_1_1_SHP',asin:'B0CHKSHIP1',prod:'Check Kettle',sup:'x',exp:4,rcvd:4,ship:4,shipId:ID,sent:'Yes',sentDate:old,status:'Sent to Amazon',shipSegments:[{shipId:ID,units:4,date:old,type:'Standard'}]};
+    rows.push(r);
+    try{
+      goPage('shipments');_shipDateFilter='today';box.value='Chk_1_1_1_SHP';
+      SFRUN=Object.assign({},keepS||{late:[]},{at:new Date().toISOString(),shipments:[{id:ID,status:'RECEIVING',lines:[{sku:r.sku,asin:r.asin,units:4}]}]});
+      renderShipments();
+      let g=document.getElementById('ship-'+ID);ok(g,'found although it went 40 days ago and the page is on Today');
+      ok(g.classList.contains('open'),'and opened on the line');
+      ok(/all dates/.test(document.getElementById('shipSummary').textContent),'the page says it is showing all dates');
+      ok(/Check Kettle/.test(g.querySelector('.shWhat').textContent),'the closed row names what is in it');
+      ok(g.querySelector('.shOk'),'same units on Amazon: ticked');
+      SFRUN.shipments[0].lines[0].units=3;renderShipments();g=document.getElementById('ship-'+ID);
+      ok(g.querySelector('.shBad')&&/PrepHub 4/.test(g.querySelector('.shDiff').textContent)&&/Amazon 3/.test(g.querySelector('.shDiff').textContent),'one short on Amazon: named with both counts');
+      SFRUN.shipments=[];renderShipments();g=document.getElementById('ship-'+ID);
+      ok(!g.querySelector('.shOk')&&!g.querySelector('.shBad'),'not read by SellerFuse yet: nothing is claimed');
+    }finally{rows.splice(rows.indexOf(r),1);SFRUN=keepS;box.value=keepQ;_shipDateFilter=keepF;if(was)goPage(was.replace('page-',''));renderShipments();}
+  };
+
+  /* b700 · the 22 Dec full audit: a refused save must never look like a saved one */
+  const _refuse=async(table,fn)=>{   /* the database says no to every write on one table */
+    const own=Object.prototype.hasOwnProperty.call(sb,'from'),old=sb.from;
+    const no=()=>{const o={};['eq','select','single','maybeSingle','in'].forEach(k=>o[k]=()=>o);o.then=(a,b)=>Promise.resolve({data:null,error:{message:'CHECK refused'}}).then(a,b);return o;};
+    sb.from=function(t){const q=old.call(sb,t);if(t!==table)return q;return new Proxy(q,{get:(x,k)=>['update','insert','upsert','delete'].includes(k)?no:(typeof x[k]==='function'?x[k].bind(x):x[k])});};
+    try{return await fn();}finally{if(own)sb.from=old;else delete sb.from;}
+  };
+  S['b700: Edit Row keeps a shipment stamped on another laptop while the form was open']=async()=>{
+    goPage('prep');await wait(120);
+    const r=mkRow({sku:'Amuk_5_01106_0_CHK_E1',sup:'Amazn',status:'In Warehouse',sent:'No',exp:10,rcvd:10,ship:0,asin:'B0CHKE0001',prod:'CHECK edit clash',date:'01/10'});
+    const keep=window.saveRow;let got=null;window.saveRow=async x=>{if(x&&x.uuid===r.uuid)got=x;return true;};
+    try{
+      openEdit(r.uuid);await wait(60);
+      Object.assign(r,{ship:10,shipId:'FBA15CHKED01',allShipIds:['FBA15CHKED01'],shipSegments:[{shipId:'FBA15CHKED01',units:10,date:todayISO(),type:'Standard'}],sent:'Yes',status:'Sent to Amazon',sentDate:todayISO()});
+      document.getElementById('f-sup').value='Amazon UK';saveRowForm();await wait(60);
+      eq(got.sup,'Amazon UK','the spelling is fixed');eq(got.sent,'Yes','still sent');eq(segmentsSentTotal(got),10,'all 10 still on the shipment');eq(got.shipId,'FBA15CHKED01','same shipment');
+      got=null;openEdit(r.uuid);await wait(60);document.getElementById('f-exp').value='12';saveRowForm();await wait(60);
+      eq(got.exp,12,'a normal edit still saves');eq(segmentsSentTotal(got),10,'and touches nothing else');
+    }finally{window.saveRow=keep;try{cm('addModal');}catch(e){}}
+  };
+  S['b700: bulk Set Status leaves part-sent rows; held rows are never marked sent with 0 units; count-in skips cancelled']=async()=>{
+    const ps=mkRow({sku:'Amuk_5_01106_0_CHK_B1',status:'Part Sent',sent:'No',exp:10,rcvd:5,ship:5,shipId:'FBA15CHKBS01',shipSegments:[{shipId:'FBA15CHKBS01',units:5,date:todayISO(),type:'Standard'}]});
+    const wh=mkRow({sku:'Amuk_5_01106_0_CHK_B2',status:'In Warehouse',sent:'No',exp:2,rcvd:2,ship:0,shipSegments:[]});
+    const ks=window.saveRow,kc=window.showConfirm,sel=new Set(_selectedIds);window.saveRow=async()=>true;let said='';window.showConfirm=(t,m)=>{said=t+' '+m;};
+    try{
+      _selectedIds.clear();_selectedIds.add(ps.uuid);_selectedIds.add(wh.uuid);
+      const dd=document.getElementById('bulkActionDropdown');dd.value='Issue';doBulkAction();await wait(40);
+      eq(ps.status,'Part Sent','the part-sent row keeps its status');eq(wh.status,'Issue','the other one changes');ok(/CHK_B1/.test(said),'and it is named');
+      Object.assign(wh,{status:'In Warehouse',issueQty:2,issueType:'Damaged'});
+      _bulkStampGo([wh.uuid],'FBA15CHKBS02','Standard');await wait(40);
+      eq(wh.sent,'No','every unit damaged: not marked sent');ok(!wh.shipId,'and no ID stamped on it');
+      Object.assign(wh,{issueQty:0,issueType:'',rcvd:0,exp:5,cancelledQty:2,status:'In-Transit'});
+      countInOpen(wh.uuid,{value:'In Warehouse'},'In Warehouse');eq(document.getElementById('countInQty').value,'3','5 ordered, 2 cancelled: offers 3');countInCancel();
+    }finally{window.saveRow=ks;window.showConfirm=kc;_selectedIds.clear();sel.forEach(x=>_selectedIds.add(x));try{bxAskShut();}catch(e){}}
+  };
+  S['b700: PLUB line edit and remove move stock only when the save goes through']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const D=LV3.__D(),p=D.products.find(x=>!x.archived&&(x.recipe||[]).length&&(x.recipe||[]).every(r=>{const c=D.components.find(k=>k.id===r.c);return c&&(c.layers||[]).some(l=>l.arr&&(l.qty-(l.dmg||0)-l.rem)>=r.q*4);}));
+    if(!p)return;
+    const tot=()=>p.recipe.reduce((t,r)=>t+LV3.__onHand(D.components.find(k=>k.id===r.c)),0),t0=tot();
+    const ls={uuid:'chk-lav-1',shipId:'FBA15CHKLV01',asin:p.asin,sku:p.sku,prod:p.name,units:14,cost:1,date:todayISO()};lavShipments.push(ls);
+    const kc=window.showConfirm;window.showConfirm=(t,m,go)=>go();
+    try{
+      await _refuse('lavarion_shipments',async()=>{
+        editLavShipLine(ls.uuid);document.getElementById('editLavUnits').value='10';await saveEditLavLine();
+        eq(ls.units,14,'refused: still 14');eq(tot(),t0,'refused: stock has not moved');
+        delLavShipLine(ls.uuid);await wait(60);ok(lavShipments.includes(ls),'refused remove: the line is still there');eq(tot(),t0,'and stock has not moved');
+      });
+      document.getElementById('editLavUnits').value='';await saveEditLavLine();eq(ls.units,14,'a blank box changes nothing');
+      document.getElementById('editLavUnits').value='10';await saveEditLavLine();eq(ls.units,10,'saved: now 10');
+      eq(tot()-t0,p.recipe.reduce((t,r)=>t+r.q*4,0),'saved: the parts for 4 are back');
+      LV3.shipConsume(p.asin,4);eq(tot(),t0,'taking them again lands where it began');
+    }finally{window.showConfirm=kc;const i=lavShipments.indexOf(ls);if(i>=0)lavShipments.splice(i,1);try{cm('editLavLineModal');}catch(e){}}
+  };
+  S['b700: rename a shipment — bad ID refused, type kept, joining asks first and adds the boxes; dates move returns too']=async()=>{
+    const A='FBA15CHKRN01',B='FBA15CHKRN02',C='FBA15CHKRN03';
+    const mk=(id,k)=>mkRow({sku:'Amuk_5_01106_0_CHK_'+k,status:'Sent to Amazon',sent:'Yes',exp:3,rcvd:3,ship:3,shipId:id,sentDate:todayISO(),shipSegments:[{shipId:id,units:3,date:todayISO(),type:'Standard'}]});
+    const a=mk(A,'R1'),b=mk(B,'R2'),ret={uuid:'chk-ret-1',shipId:B,sku:'CHKRET',units:1,cost:1,date:todayISO()};returnShipments.push(ret);
+    const ks=window.saveRow,kc=window.showConfirm;window.saveRow=async()=>true;let asked='';window.showConfirm=(t,m,go)=>{asked=t;return go();};
+    shipBoxes[A]=4;shipBoxes[B]=6;_shipTypeCache[A]='DG';
+    try{
+      openEditShipment(A);const box=document.getElementById('editShipNewId');
+      box.value='FBA15CHK';await saveShipmentRename();eq(a.shipId,A,'a cut-off ID is refused');
+      box.value=C;await saveShipmentRename();eq(a.shipId,C,'renamed');eq(_shipTypeCache[C],'DG','still hazmat');eq(shipBoxes[C],4,'boxes came along');ok(!asked,'a new ID does not ask');
+      openEditShipment(C);document.getElementById('editShipNewId').value=B;await saveShipmentRename();await wait(80);
+      ok(/already exists/.test(asked),'an ID in use asks first');eq(shipBoxes[B],10,'4 + 6 boxes');eq(a.shipId,B,'joined');
+      ok(await setShipmentDate(B,'2026-12-02'),'the date saves');eq(ret.date,'2026-12-02','the return moves with it');eq(b.shipSegments[0].date,'2026-12-02','and the prep row');
+    }finally{window.saveRow=ks;window.showConfirm=kc;returnShipments.splice(returnShipments.indexOf(ret),1);[A,B,C].forEach(x=>{delete shipBoxes[x];delete _shipTypeCache[x];});try{cm('editShipModal');}catch(e){}}
+  };
+  S['b700: PLUB — units that never came are not offered for booking in; an old typed count is stopped; bulk archive sticks']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const D=LV3.__D(),c=D.components.find(x=>!x.archived&&x._src),keepL=c.layers;
+    try{
+      c.layers=[{id:'chk-l1',date:'2026-12-01',ord:100,qty:100,rem:0,cost:1,sup:'CHK',oid:'CHK',arr:0,arrivedOn:todayISO(),arrivedBy:'x',src:''}];
+      LV3.receiveRow('component',c.id,'chk-l1',78,'',0,true,{quiet:true});
+      const l=c.layers.find(x=>x.id==='chk-l1');
+      ok(l.short&&!l.arrivedOn,'78 of 100, that is it: the 22 are short, not "arrived"');eq(LV3.__onHand(c),78,'78 on the shelf');
+      LV3.openDeliveries();await wait(80);ok(!window._dlv.some(x=>x.l===l),'and not ticked in Receive several');LV3.cm('lav3Ov1');LV3.cm('lav3Ov2');
+      c.layers=[{id:'chk-a',date:'2026-12-01',qty:10,rem:0,cost:1,arr:1,recvOn:'2026-12-01',src:''},{id:'chk-b',date:'2026-12-05',qty:10,rem:6,cost:2,arr:1,recvOn:'2026-12-05',src:'P:chk-p2'},
+        {id:'chk-c',date:'2026-12-06',qty:7,ord:7,rem:0,cost:2,arr:0,oid:'CHK9',src:''}];
+      LV3.markArrived('component',c.id,'chk-c');const m=c.layers.find(x=>x.id==='chk-c');
+      ok(m.arr&&m.recvOn===todayISO(),'one-click Receive records the day');
+    }finally{c.layers=keepL;try{LV3.cm('lav3Ov1');LV3.cm('lav3Ov2');}catch(e){}}
+  };
+
+  S['b700: arrived tick — one press, Undo puts everything back, still asks before wiping an issue']=async()=>{
+    const ks=window.saveRow,kc=window.showConfirm,ku=window.toastUndo;let asked=0,undo=null,go=null;
+    window.saveRow=async()=>true;window.showConfirm=(t,m,cb)=>{asked++;go=cb;};window.toastUndo=(m,f)=>{undo=f;};
+    try{
+      const a=mkRow({exp:5,cancelledQty:1,rcvd:1});
+      doAllArrived(a.uuid);await wait(40);
+      eq(asked,0,'no Confirm');eq(a.rcvd,4,'5 ordered, 1 cancelled: 4 in');eq(a.status,'In Warehouse','in the warehouse');
+      doAllArrived(a.uuid);await wait(20);eq(asked,0,'a double click is one press');eq(a.rcvd,4,'still 4');
+      await undo();await wait(20);eq(a.rcvd,1,'Undo: back to 1');eq(a.status,'In-Transit','and In-Transit');
+      const b=mkRow({exp:10,rcvd:5,ship:5,status:'Part Sent'});
+      doAllArrived(b.uuid);await wait(40);eq(asked,0,'the rest: no Confirm');eq(b.rcvd,10,'the other 5 are in');eq(b.status,'Part Sent','still part sent');eq(segmentsSentTotal(b),5,'the 5 sent stay sent');
+      b.ship=10;b.shipSegments[0].units=10;await undo();eq(b.rcvd,10,'sent since: Undo refuses');
+      const c=mkRow({exp:3,rcvd:3,status:'Issue',issueType:'Damaged',issueQty:1});
+      doAllArrived(c.uuid);await wait(20);eq(asked,1,'an issue on the row: it asks');eq(c.issueType,'Damaged','nothing wiped yet');
+      await go();await wait(20);eq(c.status,'In Warehouse','yes books it in');
+      await undo();eq(c.issueType+'/'+c.issueQty,'Damaged/1','Undo brings the issue back');
+      const d=mkRow({exp:2});window.saveRow=async()=>false;undo=null;
+      doAllArrived(d.uuid);await wait(60);ok(!undo,'did not save: never says arrived');
+    }finally{window.saveRow=ks;window.showConfirm=kc;window.toastUndo=ku;}
+  };
+
+  /* ── b701: the two reviews (22 Dec) ── */
+  const stub=async(o,fn)=>{const k={};Object.keys(o).forEach(n=>{k[n]=window[n];window[n]=o[n];});try{return await fn();}finally{Object.assign(window,k);}};
+  S['b701: a PLUB refresh that lands under an open popup does not stop later ones']=async()=>{
+    const o=document.getElementById('lav3Ov1');ok(o,'the popup shell is there');const had=o.classList.contains('on');let reads=0;
+    const own=Object.prototype.hasOwnProperty.call(sb,'from'),orig=sb.from;
+    try{o.classList.add('on');eq(await LV3.reloadData(),false,'held while the popup is open');o.classList.remove('on');
+      sb.from=function(t){reads++;return orig.call(sb,t);};await LV3.reloadData();ok(reads>0,'the next refresh really reads again');
+    }finally{if(own)sb.from=orig;else delete sb.from;o.classList.toggle('on',had);}
+  };
+  S['b701: a PLUB settings save that fails at once does not block the next one']=async()=>{
+    const own=Object.prototype.hasOwnProperty.call(sb,'from'),orig=sb.from,keepB=LV3.__prefsBase(),keepS=JSON.stringify(LV3.__D().settings);let wrote=0;
+    try{LV3.__setPrefsBase(JSON.parse(keepS));sb.from=()=>{throw new Error('CHK');};eq(await LV3.__savePrefs(),false,'the first one fails');
+      sb.from=()=>{const q={select:()=>q,eq:()=>q,maybeSingle:()=>Promise.resolve({data:{value:keepS},error:null}),upsert:()=>{wrote++;return Promise.resolve({error:null});}};return q;};
+      eq(await LV3.__savePrefs(),true,'the next one saves');eq(wrote,1,'and really writes');
+    }finally{if(own)sb.from=orig;else delete sb.from;LV3.__setPrefsBase(keepB);}
+  };
+  S['b701: a refunded claim comes off its row once, however often the page redraws']=async()=>{
+    const r=mkRow({exp:10,rcvd:4,resolution:null}),c=mkClaim({prepRowId:r.uuid,cst:'Resolved',outcome:'refunded',dif:3,exp:3,issT:'Missing Items'});
+    ok(_refundedClaims(r).length===1,'the claim is there to settle');
+    await stub({saveRow:()=>new Promise(z=>setTimeout(()=>z(true),200)),saveClaim:async()=>true},async()=>{
+      _claimSettledRow(r);const first=parseInt(r.cancelledQty)||0;_claimSettledRow(r);_claimSettledRow(r);
+      ok(first>0,'units came off');eq(parseInt(r.cancelledQty)||0,first,'and only once');await wait(350);
+      ok(c.settledOnRow,'marked settled once saved');_claimSettledRow(r);eq(parseInt(r.cancelledQty)||0,first,'still once');});
+  };
+  S['b701: a claim press that does not save is put back and says so']=async()=>{
+    const c=mkClaim({cst:'Chasing',owner:'VA',sku:'CHK'});await stub({saveClaim:async()=>false},async()=>{
+      await updateClaimSt(c.id,'Resolved');eq(c.cst,'Chasing','status is back');eq(c.log.length,0,'no history line');
+      await setClaimOwner(c.id);eq(c.owner,'VA','owner is back');});
+    await stub({saveClaim:async()=>true},async()=>{await setClaimOwner(c.id);eq(c.owner,'Jack','and it works when it saves');});
+  };
+  S['b701: asking Jack — a failed save keeps her note; Undo brings back his earlier answer']=async()=>{
+    const old={state:'rejected',rejectNote:'CHK earlier answer',rejectedBy:'Jack',chase:{path:'never-arrived',step:'to-jack',due:'',log:[]}};
+    const r=mkRow({resolution:JSON.parse(JSON.stringify(old))});who('Sarah');askJackAsk(rid(r),'free');setVal('askNote','CHK my question');
+    await stub({saveRow:async()=>false},()=>askSend());
+    const live=_rowById(rid(r));ok(!(live.resolution&&live.resolution.state==='asked'&&live.sentToJack),'not marked as sent');
+    eq(document.getElementById('askNote').value,'CHK my question','her note is still in the box');
+    live.resolution=JSON.parse(JSON.stringify(old));
+    await stub({saveRow:async()=>true},async()=>{await askSend();eq(live.resolution.state,'asked','sent this time');await undoSend('row',rid(r));});
+    eq(live.resolution&&live.resolution.rejectNote,'CHK earlier answer','his earlier answer is back');
+  };
+  S['b701: cancelling the close-off box changes nothing on the case']=async()=>{
+    let hit=null;for(const p of Object.keys(CASE_PATHS))for(const k of Object.keys(CASE_PATHS[p].steps||{}))for(const a of (CASE_PATHS[p].steps[k].acts||[]))if(a.close&&!hit)hit={p,k,a};
+    ok(hit,'a closing step exists');const r=mkRow({resolution:{state:'working',chase:{path:hit.p,step:hit.k,due:'',log:[{at:iso(),by:'Sarah',what:'CHK start'}]}}});
+    let saves=0;who('Sarah');await stub({saveRow:async()=>{saves++;return true;}},async()=>{const was=JSON.stringify(r.resolution);
+      await caseGo(rid(r),hit.a.k,hit.k);await wait(80);ok(document.getElementById('srtNote'),'the box opened');
+      ok(document.getElementById('srtNote').value.includes(hit.a.log),'the step is already written in the note');closeSorted();
+      eq(JSON.stringify(r.resolution),was,'the case is untouched');});
+  };
+  S['b701: a job is ticked once on a double click, and put back if it does not save']=async()=>{
+    const a={id:'chk-j1',rid:'chk-x',task:'CHK job',at:iso(),done:false};VA_ACTIONS.unshift(a);
+    await stub({saveVaActions:()=>new Promise(z=>setTimeout(()=>z(true),80))},async()=>{const p=doneVaAction('chk-j1',true);doneVaAction('chk-j1',true);await p;ok(a.done,'done');await doneVaAction('chk-j1',true);ok(a.done,'a late second click leaves it done');});
+    a.done=false;await stub({saveVaActions:async()=>false},()=>doneVaAction('chk-j1',true));ok(!a.done,'not saved = not done');
+  };
+  S['b701: "book it in" on the issue box adds to what is already in']=async()=>{
+    const r=mkRow({exp:10,rcvd:6,cancelledQty:1});await stub({saveRow:async()=>true},async()=>{openIssueModal(rid(r));
+      eq(document.getElementById('riBookQty').value,'3','offers what is still to come');await riBookIn();eq(r.rcvd,9,'6 in + 3 more');cm('issueModal');});
+  };
+  S['b701: missing + damaged on one row holds back only the damaged']=async()=>{
+    const r=mkRow({exp:10,rcvd:8});let n=0;await stub({_createIssueClaim:async()=>({uuid:'chk-u'+(++n)}),saveRow:async()=>true},async()=>{
+      openIssueModal(rid(r));_deliveryComplete=true;addIssueLine();
+      const T=q=>[...document.getElementById('il-type-0').options].map(o=>o.value).find(v=>q.test(v));
+      setVal('il-type-0',T(/missing/i));setVal('il-qty-0','2');setVal('il-type-1',T(/damag/i));setVal('il-qty-1','3');
+      const p=saveIssueModal();saveIssueModal();await p;});
+    eq(n,2,'two issues, not four');eq(r.issueQty,3,'the 3 damaged are held');eq(sendableQty(r),5,'5 good ones can go');
+  };
+  S['b701: editing an action changes that action, never makes a second']=async()=>{
+    const c=mkClaim({uuid:'chk-act',prepRowId:'chk-row',owner:'Jack',exp:5,rec:3,dif:2,cost:4,claimValue:8,sup:'CHK',issT:'Missing Items',cst:'Open'}),n=claims.length;let sent=null;
+    await stub({saveClaim:async x=>{sent=x;return true;}},async()=>{openEditClaim(c.id);setVal('cl-notes','CHK edited');await saveClaimForm();});
+    eq(claims.length,n,'same number of actions');eq(sent&&sent.uuid,'chk-act','saved over the same record');
+    eq(c.notes,'CHK edited','the edit is there');eq(c.owner,'Jack','owner kept');eq(c.prepRowId,'chk-row','still tied to its row');
+  };
+  S['b701: Recovery not saved = claim stays open, nothing left on Recovery']=async()=>{
+    const c=mkClaim({issT:'Gated',cst:'Open',owner:'Jack',prod:'CHECK ROW gated',sku:'CHK-GATED',dif:2,exp:2}),n=REC.length;
+    await stub({recSave:async()=>false,saveClaim:async()=>true},async()=>{recFromClaimModal(c.id);await wait(120);setVal('rfcQty','2');await recFromClaimGo(c.id);});
+    eq(REC.length,n,'no ghost stock');eq(c.cst,'Open','claim still open');try{recModalClose();}catch(e){}
+  };
+  S['b701: undoing a send that another laptop has changed does nothing']=async()=>{
+    const r=mkRow({exp:10,rcvd:10,ship:4,status:'Part Sent'});const s0=r.shipSegments[0];let saves=0;
+    await stub({saveRow:async x=>{if(x&&x.uuid===r.uuid)saves++;return true;},showConfirm:(t,m,go)=>{r.shipSegments=[Object.assign({},s0,{units:6})];r.ship=6;return go();}},async()=>{undoSegment(rid(r),s0.shipId,s0.date,4);await wait(60);});
+    eq(saves,0,'nothing written');eq(r.ship,6,'the newer send is kept');
+  };
+  S['b701: sheet — a line break in a cell, and a re-order on a new tab']=async()=>{
+    const p=parseCSV('SKU,Product,Qty\nA1,"two\nlines",5\nA2,"say ""hi""",6\n');eq(p.length,2,'two rows');eq(p[0].Qty,'5','nothing cut off');eq(p[1]._csvLine,3,'row numbers still match the sheet');eq(p[1].Product,'say "hi"','quotes read right');
+    const old=mkRow({sku:'Amuk_5.00_22066_0_CHK_REO',oid:'202-CHK-OLD',date:'01/06',exp:10,rcvd:0});
+    const line=(o,d,q)=>'SKU,Order Id,Date,Product Name,ASIN,Quantity,Qty,Added To Prep Portal\nAmuk_5.00_22066_0_CHK_REO,'+o+','+d+',CHECK ROW reorder,B0CHKREO,'+q+','+q+',Yes\n';
+    const src=_ssSources,cfg=window.fetch;let added=[];
+    const run=async csv=>{added=[];window.fetch=async(u,i)=>/sheet-sync\?sheetId/.test(String(u))?{ok:true,json:async()=>({csv})}:cfg(u,i);
+      _ssSources=[{id:'chk',label:'CHK',url:'https://docs.google.com/spreadsheets/d/chk123/edit',tab:'CHK',col:'Added To Prep Portal',active:true}];
+      await stub({saveRow:async x=>{added.push(x);return true;},recordSyncIssues:()=>{},addSyncHistory:()=>{}},()=>runSheetSync(true));};
+    const snap=()=>[old.oid,old.date,old.exp].join('|'),was=snap();
+    try{await run(line('202-CHK-NEW','05/01/2027',7));eq(snap(),was,'the old order is left alone');
+      ok(window._ssLast&&window._ssLast.errors===0,'the sync reports how it went');
+      rows.filter(r=>r.sku===old.sku&&r!==old).forEach(r=>rows.splice(rows.indexOf(r),1));
+      await run(line('202-CHK-FIXED','01/06/2026',10));eq(old.oid,'202-CHK-FIXED','a corrected order number on the same line still updates it');
+    }finally{_ssSources=src;window.fetch=cfg;_ssBusy=false;for(let i=rows.length-1;i>=0;i--)if(rows[i].sku===old.sku)rows.splice(i,1);}
+  };
+  S['b701: changing where an order went moves the stock with it — never twice, never lost']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const D=LV3.__D(),cs=D.components.filter(c=>!c.archived).slice(0,3),keep=cs.map(c=>c.layers);
+    const pu={id:'chk-al',name:'CHECK ALLOC',qty:30,price:2,sup:'CHK',oid:'CHK',date:'2026-12-01',arr:0,alloc:[]};
+    const mine=c=>(c.layers||[]).filter(l=>l.src==='P:chk-al');
+    const rem=c=>mine(c).reduce((t,l)=>t+(l.rem||0),0),inn=c=>mine(c).reduce((t,l)=>t+(l.arr&&!l.closed?l.qty:0),0),owed=c=>mine(c).reduce((t,l)=>t+(l.arr?0:l.qty),0);
+    const [A,B,C]=cs,set=(...a)=>LV3.__setAlloc(pu,a.map(([c,q])=>({to:c.id,qty:q})));
+    const fresh=()=>{cs.forEach(c=>c.layers=[]);pu.alloc=[];pu.arr=0;};
+    const recv=(c,q)=>{const l=mine(c).find(x=>!x.arr);LV3.receiveRow('component',c.id,l.id,q,'',0,false,{quiet:true});};
+    D.purchases.push(pu);
+    /* over a thousand moves: their log lines set off the database alarm (22 Dec) */
+    const own=Object.prototype.hasOwnProperty.call(sb,'from'),old=sb.from,logN=D.log.length;
+    sb.from=function(t){return t==='audit_log'?{insert:()=>Promise.resolve({error:null})}:old.call(sb,t);};
+    try{
+      fresh();set([A,30]);recv(A,20);recv(A,10);eq(rem(A),30,'two boxes in on A');
+      set([B,30]);eq(rem(A)+'/'+rem(B),'0/30','wrong part put right: both boxes move');eq(owed(B),0,'and nothing is owed');
+      set([B,30]);eq(rem(B),30,'saving it again changes nothing');
+      set([B,20],[C,10]);eq(rem(B)+'/'+rem(C),'20/10','split after it came in');eq(owed(B)+owed(C),0,'nothing on order');
+      set([C,30]);eq(rem(A)+'/'+rem(B)+'/'+rem(C),'0/0/30','joined back');
+      fresh();set([A,20],[B,10]);recv(B,10);set([B,10]);eq(rem(B),10,'first part taken off: B keeps its own 10');eq(owed(B),0,'not owed twice');eq(rem(A)+owed(A),0,'A empty');
+      fresh();set([A,30]);recv(A,20);set([B,30]);eq(rem(B)+'/'+owed(B),'20/10','part in: 20 move, 10 still owed on B');eq(owed(A)+rem(A),0,'none on A');
+      fresh();set([A,30]);recv(A,30);mine(A)[0].rem=5;set([A,20],[B,10]);eq(rem(A)+rem(B),5,'25 already used: still 5 left in total');
+      fresh();set([A,30]);recv(A,20);recv(A,12);set([A,30]);eq(rem(A),32,'2 extra came: saved again keeps 32');
+      /* any order of splits, box counts and use: units on the shelf never change */
+      let seed=7;const rnd=k=>{seed=(seed*1103515245+12345)%2147483648;return seed%k;};
+      for(let t=0;t<400;t++){
+        fresh();const a=rnd(31);set(...[[A,a],[B,30-a]].filter(x=>x[1]));
+        for(let k=0;k<rnd(4);k++){const c=[A,B][rnd(2)],l=mine(c).find(x=>!x.arr);if(l&&l.qty)recv(c,1+rnd(l.qty));}
+        cs.forEach(c=>mine(c).forEach(l=>{if(l.rem)l.rem-=rnd(l.rem+1);}));
+        for(let k=0;k<3;k++){
+          const r0=rem(A)+rem(B)+rem(C),i0=inn(A)+inn(B)+inn(C);
+          const x=rnd(31),y=rnd(31-x);const al=[[A,x],[B,y],[C,30-x-y]].filter(z=>z[1]).sort(()=>rnd(3)-1);
+          set(...al);const say=`run ${t}.${k} ${al.map(z=>z[1])}`;
+          eq(rem(A)+rem(B)+rem(C),r0,say+': left on the shelf');eq(inn(A)+inn(B)+inn(C),i0,say+': counted in');
+          eq(owed(A)+owed(B)+owed(C),30-i0,say+': still owed');
+          al.forEach(([c,q])=>eq(inn(c)+owed(c),q,say+': each part has its share'));
+          cs.forEach(c=>mine(c).forEach(l=>ok(l.rem>=0&&l.rem<=l.qty,say+': a batch never holds more than came')));
+        }}
+    }finally{cs.forEach((c,i)=>c.layers=keep[i]);D.purchases.splice(D.purchases.indexOf(pu),1);
+      if(own)sb.from=old;else delete sb.from;D.log.splice(0,Math.max(0,D.log.length-logN));}
+  };
+  S['b701: taking back a send uses the build list from the day it went']=async()=>{
+    let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+    const D=LV3.__D(),cs=D.components.filter(c=>!c.archived).slice(0,2),p=D.products.find(x=>x.type==='bundle'&&!x.archived),keepL=cs.map(c=>c.layers),keepR=p.recipe,keepO=D.settings.oldRecipes;
+    try{
+      cs.forEach((c,i)=>c.layers=[{id:'chk-r'+i,date:'2026-12-01',qty:100,rem:50,cost:1,arr:1,recvOn:'2026-12-01',src:''}]);
+      p.recipe=[{c:cs[1].id,q:2}];D.settings.oldRecipes={[p.asin]:[{until:'2026-12-10T10:00:00.000Z',r:[[String(cs[0].id),3]]}]};
+      LV3.shipRestore(p.asin,4,'FBA15CHKOLD1','2026-12-05T09:00:00Z');
+      eq(cs[0].layers[0].rem+'/'+cs[1].layers[0].rem,'62/50','sent 5 Dec: the old part comes back');
+      LV3.shipRestore(p.asin,4,'FBA15CHKNEW1','2026-12-12T09:00:00Z');
+      eq(cs[0].layers[0].rem+'/'+cs[1].layers[0].rem,'62/58','sent 12 Dec: today’s part comes back');
+      LV3.shipRestore(p.asin,1,'FBA15CHKNONE');eq(cs[1].layers[0].rem,60,'no date known: today’s list, as before');
+    }finally{cs.forEach((c,i)=>c.layers=keepL[i]);p.recipe=keepR;D.settings.oldRecipes=keepO;}
+  };
+  S['b701: bulk All Arrived — leaves rows with something noted, names them, and can be undone']=async()=>{
+    const ks=window.saveRow,kc=window.showConfirm,ku=window.toastUndo,sel=new Set(_selectedIds);let said='',undo=null;
+    window.saveRow=async()=>true;window.showConfirm=(t,m)=>{said=t+' '+m;};window.toastUndo=(m,f)=>{undo=f;};
+    try{
+      const a=mkRow({exp:4,cancelledQty:1}),b=mkRow({exp:10,rcvd:5,ship:5,status:'Part Sent'}),c=mkRow({exp:3,rcvd:3,status:'Issue',issueType:'Damaged',issueQty:1,sku:'Amuk_5_01106_0_CHK_DMG'}),d=mkRow({exp:2,rcvd:2,ship:2,status:'Sent to Amazon',sent:'Yes'});
+      _selectedIds.clear();[a,b,c,d].forEach(r=>_selectedIds.add(r.uuid));
+      await doBulkAllArrived();
+      eq(a.rcvd+a.status,'3In Warehouse','a normal row is in');eq(b.rcvd+b.status,'10Part Sent','the rest of a part-sent row is in');
+      eq(c.issueType+c.issueQty,'Damaged1','the damaged row keeps its note');ok(/CHK_DMG \(Damaged\)/.test(said),'and it is named');ok(_selectedIds.has(c.uuid)&&!_selectedIds.has(a.uuid),'and still ticked');
+      eq(d.status,'Sent to Amazon','a sent row is left alone');
+      b.ship=10;b.shipSegments[0].units=10;await undo();
+      eq(a.rcvd+a.status,'0In-Transit','Undo puts the row back');eq(b.rcvd,10,'but not one that has moved on since');
+      _selectedIds.clear();const e=mkRow({exp:2});_selectedIds.add(e.uuid);window.saveRow=async()=>false;undo=null;
+      await doBulkAllArrived();ok(!undo,'did not save: never says booked in');
+    }finally{window.saveRow=ks;window.showConfirm=kc;window.toastUndo=ku;_selectedIds.clear();sel.forEach(x=>_selectedIds.add(x));try{updateBulkUI();}catch(e){}}
   };
 
   /* 38 · browser storage full (27 Sep 2026: another app on the address filled the shared ~5 MB pot and
@@ -1164,7 +1490,7 @@ window.PrepChecks=(function(){
     try{
       box.value='';setFocus(ri,ci);if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
       document.dispatchEvent(new KeyboardEvent('keydown',{key:'0',bubbles:true}));
-      await wait(80);
+      await until(()=>box.value==='0',1500);
       eq(inp.value,before,'the cell was not touched');eq(box.value,'0','the digit went into the search box');
       eq(document.activeElement,box,'and the cursor is there, so the rest of the barcode types straight in');
     }finally{box.value=was;applyPrepSearch();box.blur();}
@@ -1719,7 +2045,8 @@ window.PrepChecks=(function(){
       /* the send list (Jack, 23 Oct): numbered top-down; lines losing sales every day they wait come before ones that can still wait */
       const sl=[...pg.querySelectorAll('#ac-send .acx')];
       ok(sl.every((r,i)=>(r.querySelector('.acxNum')||{}).textContent===String(i+1)),'the send list is numbered from the top');
-      const kinds=sl.map(r=>/EMPTY AT AMAZON|RUNS OUT BEFORE/.test(r.querySelector('.acxChip').textContent)?0:/COVERED/.test(r.querySelector('.acxChip').textContent)?2:1);
+      /* b700 (Jack, 20 Dec): empty now and the planner still wants more = top of the list, stock on its way or not */
+      const kinds=sl.map(r=>/EMPTY AT AMAZON|RUNS OUT BEFORE|EMPTY · STOCK ON ITS WAY/.test(r.querySelector('.acxChip').textContent)?0:/COVERED/.test(r.querySelector('.acxChip').textContent)?2:1);
       ok(kinds.every((k,i)=>i===0||k>=kinds[i-1]),'losing-sales lines first, then send-by dates, then the covered ones');
       const fake={p,ads:2,sell:4,inb:0,alloc:10,landIso:LV3.__plRow(p).landIso};
       ok(LV3.sendUrgency(fake).losing,'2 days of stock with a 2-week trip to Amazon is losing sales now');
@@ -2458,7 +2785,7 @@ window.PrepChecks=(function(){
       const shipped=PE.linesMonth(ym).filter(l=>l.shipId),ids=[...new Set(shipped.map(l=>l.shipId))];
       ok(Math.abs(ids.reduce((a,id)=>a+PE.priceShip(id).withVat,0)-PE.price(shipped).withVat)<0.01,'Shipments page shipments add up to the month');
       const d0=`${ym}-01`;
-      ok(Math.abs(prepExpMetrics(new Date(+ym.slice(0,4),+ym.slice(5,7)-1,1),new Date(),PE).withVat-PE.priceRange(d0,todayISO()).withVat)<0.01,'Prep Fee Explorer = the engine');
+      openPrepHistory(ym);ok(document.querySelector('#prepHistBody .pcBig').textContent===fmtGBP2(PE.priceMonth(ym).withVat),'the prep cost window = the engine');pcClose();
       ok(Math.abs(calcInsMetrics([],[],{},ym,PE).withVat-PE.priceMonth(ym).withVat)<0.01,'Insights month = the engine');
       eq(unitRateBand(2000),'1,001–3,000','the 45p band label has its comma');
     }finally{
@@ -3391,7 +3718,8 @@ window.PrepChecks=(function(){
       ok([...box2.querySelectorAll('thead th')].some(th=>/Sold on Amazon/.test(th.textContent)),'a Sold on Amazon column once it comes');
       ok(/123/.test([...box2.querySelectorAll('tbody tr')].find(t=>t.querySelector('td.q4N b').textContent===r0.name).textContent),'…with SellerFuse\'s figure on its line');
       ok(!/NaN|undefined/.test(box2.innerHTML),'no NaN');
-      ok(/a working day|a day/.test(([...pg.querySelectorAll('.q4Kpis .kpi')].find(k=>/Realistic finish/.test(k.textContent))||{}).textContent||''),'the tile counts working days (b687, Jack: Mon–Fri working days, weekends a bonus)');
+      /* b700: once every Q4 target is sent the tile reads "Done ✓" — there is no pace left to state */
+      ok(/a working day|a day|Done/.test(([...pg.querySelectorAll('.q4Kpis .kpi')].find(k=>/Realistic finish/.test(k.textContent))||{}).textContent||''),'the tile counts working days — or says Done once every target is sent (b687, Jack: Mon–Fri working days, weekends a bonus)');
       {const all=[...pg.querySelectorAll('.q4 > *')],iRec=all.indexOf(box2),iPri=all.findIndex(e=>e.classList&&e.classList.contains('q4PriPanel'));
         ok(iRec>iPri&&iRec===all.length-1,'the record is the last thing on the page — under the build tables (prep hub first)');}
     }finally{if(keepQ===undefined)delete D.settings.sfQ4;else D.settings.sfQ4=keepQ;
@@ -3452,7 +3780,7 @@ window.PrepChecks=(function(){
         const cells=[...tot.querySelectorAll('th.q4H b')];eq(cells.reduce((a,b)=>a+num(b),0),T.done,m+': its lines add up to it');
         R.progress.pri.forEach((p,i)=>{const r=R.bundles.find(x=>x.id===p.id);eq(num(cells[i]),r.done,m+': '+p.name+' = its Sent in Priority bundles');});
         eq(t.querySelectorAll('tbody .q4Hb').length?getComputedStyle(t.querySelector('tbody .q4Hb')).overflow:'visible','visible',m+': the bars do not clip (Safari painted them over the frozen heads)');});
-      const ch=box.querySelector('.q4Chart');ok(ch&&ch.querySelectorAll('.q4ChartK .k').length>=2,'the chart figures sit in a key above the plot');
+      const ch=box.querySelector('.q4Chart'),_q4done=/Done/.test(([...document.getElementById('page-lavarion').querySelectorAll('.q4Kpis .kpi')].find(k=>/Realistic finish/.test(k.textContent))||{}).textContent||'');ok(ch&&ch.querySelectorAll('.q4ChartK .k').length>=(_q4done?1:2),'the chart figures sit in a key above the plot'+(_q4done?' (every target sent: just Sent so far)':''));
       ok(!ch.querySelector('svg text.vl.n')&&![...ch.querySelectorAll('svg text')].some(t=>/working day/.test(t.textContent)),'nothing written across the plot');
       const now=[...ch.querySelectorAll('svg text.vl')].find(t=>/now$/.test(t.textContent));
       if(now&&now.getBBox().width){const a=now.getBBox();
@@ -3494,7 +3822,7 @@ window.PrepChecks=(function(){
         if(r.target>r.done)ok(c&&c.textContent.replace(/\s+/g,' ').trim()===`${w.sent} of ${w.need}`.replace(/\B(?=(\d{3})+(?!\d))/g,','),r.name+': this week '+w.sent+' of '+w.need);});
       ok(!/a working day|\/day| a day\b/.test(pg.querySelector('table.q4P').textContent),'no per-day figures left in Priority bundles');
       ok([...pg.querySelectorAll('.q4Kpis .kpi .k')].some(k=>/Realistic finish/.test(k.textContent)),'the finish tile is the realistic finish (b687)');
-      const ch=pg.querySelector('.q4Prog .q4Chart');ok(ch&&/realistic pace/.test(ch.querySelector('.q4ChartK').textContent),'the chart key says the realistic pace (b687)');
+      const ch=pg.querySelector('.q4Prog .q4Chart'),_q4done=/Done/.test(([...pg.querySelectorAll('.q4Kpis .kpi')].find(k=>/Realistic finish/.test(k.textContent))||{}).textContent||'');ok(ch&&(_q4done?/Sent so far/:/realistic pace/).test(ch.querySelector('.q4ChartK').textContent),'the chart key says the realistic pace — or just Sent so far once every target is sent (b687)');
       const ceil=100*R.bundles.concat(R.singles).reduce((t,r)=>t+Math.min(r.max,r.done+r.left),0)/T.max;
       if(ceil<100&&ch)ok(!ch.querySelector('svg line.cl')&&!/parts in hand/i.test(ch.textContent),'the chart has no parts in hand line (b651: '+Math.floor(ceil)+'% — parts are bought as needed)');
     }finally{if(keepBy===undefined)delete D.settings.q4SendBy;else D.settings.q4SendBy=keepBy;
@@ -3593,7 +3921,7 @@ window.PrepChecks=(function(){
     eq(PREP_FEE_DEFAULTS.plubCostPerUnit,0.5,'the PLUB rate starts at 50p');
     ok(prepFees.plubCostPerUnit!=null&&prepFees.plubCostPerUnit>=0,'and is in the saved rates');
     ok(document.getElementById('pf-plubCostPerUnit'),'Settings → Prep fees has the PLUB rate');
-    eq(PREP_STD_LABEL,'Standard units (incl. DG; PLUB and oversize priced separately)','the label');
+    eq(PREP_STD_LABEL,'Standard units (incl. DG; PLUB, bundles and oversize priced separately)','the label');
     /* the live engine: every month's band leaves PLUB out, PLUB is at its flat rate, and it is in the bill */
     const PE=prepEngine();
     PE.months().forEach(ym=>{const b=_peBucket(PE.linesMonth(ym)),M=PE.priceMonth(ym);
@@ -3610,69 +3938,107 @@ window.PrepChecks=(function(){
     ok(Math.abs(X.subtotal-(4446*prepFees.tier3p+2260*prepFees.plubCostPerUnit))<1e-9,'the two add up');
     /* the month-by-month popup: PLUB has its own line; the standard line no longer counts it */
     const ym=PE.months().filter(k=>_peBucket(PE.linesMonth(k)).lav>0).pop();
-    if(ym){const keep=_pcmOpen;
-      try{openPrepHistory();_pcmOpen=ym;renderInsMonthly(document.getElementById('prepHistBody'));
-        const det=document.querySelector('#prepHistBody .pcmDet');ok(det,'a month opens');
-        const t=det?det.textContent:'';
-        ok(/PLUB bundles/.test(t)&&t.includes(fmtGBP2(PE.priceMonth(ym).lavCost)),ym+': a PLUB bundles line with its cost');
-        ok(!/PLUB \d/.test([...det.querySelectorAll('.pcmLine')].find(x=>/Standard units/.test(x.textContent)).textContent),'the standard line no longer counts PLUB');}
-      finally{_pcmOpen=keep;const m=document.getElementById('prepHistModal');if(m)m.style.display='none';}}
+    if(ym){
+      try{openPrepHistory(ym);const r=[...document.querySelectorAll('#prepHistBody .pcBr')],pl=r.find(x=>/^PLUB/.test(x.querySelector('b')?x.querySelector('b').textContent:''));
+        ok(pl&&pl.textContent.includes(fmtGBP2(PE.priceMonth(ym).lavCost)),ym+': a PLUB line with its cost');
+        ok(r.some(x=>/^Stock/.test(x.querySelector('b')?x.querySelector('b').textContent:'')&&x.textContent.includes(fmt(PE.priceMonth(ym).tieredUnits)))||!PE.priceMonth(ym).tieredUnits,'the stock line does not count PLUB');}
+      finally{pcClose();}}
   };
 
-  /* 135 · b648: the Prep cost popup — split bars, the running month pro-rated, the rate in each row, each shipment's
-     prep, and every click does what it looks like it does */
-  S['b648: Prep cost popup — split bars, pro-rated month, priced at, shipment prep, every click works']=async()=>{
-    const was=(document.querySelector('.page.active')||{}).id||'';
+  /* 137 · b706: old refunds on Jack's Admin — same list as the Dashboard's £ still owed, each button does what it says, Undo puts it back */
+  S['b706: Old refunds on Jack’s Admin — list, four buttons, undo']=async()=>{
+    const was=(document.querySelector('.page.active')||{}).id||'',keep=claims.slice();
+    const mk=(n,sup,oid)=>({id:'orT'+n,uuid:'orT'+n,prod:'Refund test '+n,sku:'ORT_'+n,sup,oid,issT:'Damaged',dif:2,claimValue:10+n,cst:'Resolved',reimbursed:'No',archived:false,log:[],owner:'VA',date:'2026-05-15'});
+    const sv=saveClaim;
     try{
-      openPrepHistory();const B=document.getElementById('prepHistBody'),PE=prepEngine(),vr=prepFees.vatRate;
-      const ms=PE.months().filter(k=>PE.linesMonth(k).some(l=>l.kind!=='return')),ym=todayISO().slice(0,7),run=ms.includes(ym);
-      eq(_pcmOpen,ms[ms.length-1],'it opens on the newest month');
-      /* 8: the first tile */
-      const k1=B.querySelector('.pcmKpi');ok(/This month so far/.test(k1.textContent),'the first tile is This month so far');
-      if(run){const so=PE.priceMonth(ym).withVat,d=+todayISO().slice(8,10),dim=new Date(+ym.slice(0,4),+ym.slice(5,7),0).getDate();
-        ok(k1.textContent.includes(fmtGBP2(so)),'…at what this month has cost so far');
-        ok(k1.textContent.includes('~£'+Math.round(so*dim/d).toLocaleString('en-GB')),'…and its pace, pro-rated');}
-      const fin=ms.filter(k=>k!==ym),avg=fin.reduce((a,k)=>a+PE.priceMonth(k).withVat,0)/fin.length;
-      ok([...B.querySelectorAll('.pcmKpi')][2].textContent.includes(fmtGBP2(avg)),'Average a month is the finished months');
-      /* 2: the bars — one per month, the pieces add up to the bill */
-      const bars=[...B.querySelectorAll('.pcmB')];eq(bars.length,ms.length,'one bar a month');
-      bars.forEach(b=>{const k=b.dataset.k,sum=[...b.querySelectorAll('.pcmStk i')].reduce((a,i)=>a+(+i.dataset.v),0);
-        ok(Math.abs(sum-PE.priceMonth(k).withVat)<0.05*[...b.querySelectorAll('.pcmStk i')].length+0.01,k+': the pieces add up to the bill inc. VAT');});
-      ok([...B.querySelectorAll('.pcmLeg span')].some(s=>/PLUB/.test(s.textContent)),'the legend names PLUB');
-      const big=bars.reduce((a,b)=>(+b.querySelector('.pcmStk').style.height.replace('%',''))>(+a.querySelector('.pcmStk').style.height.replace('%',''))?b:a);
-      const named=[...big.querySelectorAll('.pcmStk i b')].map(x=>x.textContent);
-      ok(named.includes('Stock')&&named.length>=2,'the tallest bar says in its colours what each piece is ('+named.join(', ')+')');
-      ok(B.querySelector('.pcmAvgL'),'an average line');
-      if(run)ok(B.querySelector(`.pcmB[data-k="${ym}"] .pcmGhost`)||PE.priceMonth(ym).withVat>0,'the running month shows its pace');
-      const oct=fin.length?fin[fin.length-1]:ms[0];                         /* the last finished month */
-      const bar=B.querySelector(`.pcmB[data-k="${oct}"]`);bar.dispatchEvent(new MouseEvent('mouseenter'));
-      const tip=B.querySelector('.pcmTip');ok(tip.style.display==='block'&&tip.textContent.includes(fmtGBP2(PE.priceMonth(oct).withVat)),'hovering a bar shows what made it up');
-      bar.dispatchEvent(new MouseEvent('mouseleave'));ok(tip.style.display==='none','and goes away');
-      bar.click();eq(_pcmOpen,oct,'clicking a bar opens its month');ok(B.querySelector(`.pcmRow[data-k="${oct}"].open`)&&B.querySelector('.pcmDet'),'…below');
-      /* 4: what each month was priced at */
-      ms.forEach(k=>{const M=PE.priceMonth(k),at=B.querySelector(`.pcmRow[data-k="${k}"] .pcmAt`).textContent;
-        if(M.tieredUnits>0)ok(at.includes(_peP(M.unitRate)),k+': priced at '+_peP(M.unitRate));
-        if(M.lavUnits)ok(at.includes(fmt(M.lavUnits)+' PLUB'),k+': its PLUB');});
-      /* 3: the running month on pace in the row */
-      if(run){const r=B.querySelector(`.pcmRow[data-k="${ym}"]`).textContent;ok(/on pace/.test(r),'the running month says on pace');}
-      /* every click: open another month keeps the row where it was; clicking the open month closes it */
-      const target=ms.find(k=>k<oct)||ms.find(k=>k!==oct);                     /* an older month, below it */
-      const rowT=()=>B.querySelector(`.pcmRow[data-k="${target}"]`);
-      rowT().scrollIntoView({block:'center'});const y0=rowT().getBoundingClientRect().top;
-      rowT().click();eq(_pcmOpen,target,'a row opens its month');
-      ok(Math.abs(rowT().getBoundingClientRect().top-y0)<3,'the row you clicked stays where it was ('+Math.round(y0)+' → '+Math.round(rowT().getBoundingClientRect().top)+')');
-      rowT().click();eq(_pcmOpen,null,'clicking the open month closes it — nothing opens in its place');
-      ok(!B.querySelector('.pcmDet'),'every month closed');
-      /* 6: each shipment's prep, and a shipment opens on the Shipments page with the popup out of the way */
-      _pcmOpen=oct;renderInsMonthly(B);
-      const sh=[...B.querySelectorAll('.pcmShip')];ok(sh.length,'the month lists its shipments');
-      sh.slice(0,6).forEach(s=>{const id=s.querySelector('.pcmSid').firstChild.textContent;
-        ok(s.querySelector('.pcmSp').textContent===fmtGBP2(PE.priceShip(id).withVat),id+': its prep inc. VAT');});
-      sh[0].click();
-      ok(document.getElementById('prepHistModal').style.display==='none','opening a shipment closes the popup');
-      eq((document.querySelector('.page.active')||{}).id,'page-shipments','…and goes to the Shipments page');
-    }finally{const m=document.getElementById('prepHistModal');if(m)m.style.display='none';
-      if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
+      saveClaim=async()=>true;
+      const A=[mk(1,'Iherb','T1'),mk(2,'Amazon UK','111-1111111-1111111'),mk(3,'Iherb','T3'),mk(4,'Iherb','T4')];claims.push(...A);
+      who('Sarah');goPage('jack');renderJack();const el=()=>document.querySelector('#jackWrap .orSec');ok(!el(),'only Jack sees it');who('Jack');renderJack();
+      ok(el(),'the list shows');eq(el().querySelectorAll('.sfLine').length,claims.filter(claimOwed).length,'one line for each claim still owed');
+      const ln=n=>[...el().querySelectorAll('.sfLine')].find(x=>x.textContent.includes('Refund test '+n));
+      ok(/Ask Sarah/.test(ln(1).textContent),'a shop one can go to Sarah');ok(!/Ask Sarah/.test(ln(2).textContent),'an Amazon one stays with Jack');
+      await oldRefundDo('orT1','paid');ok(claimPaid(A[0])&&!claimOwed(A[0]),'money back counts as paid');
+      const u=[...document.querySelectorAll('#toasts button')].filter(b=>b.textContent==='Undo').pop();ok(u,'there is an Undo');u.click();await new Promise(z=>setTimeout(z,120));
+      ok(claimOwed(A[0])&&!A[0].archived&&!A[0].log.length,'Undo puts it back');
+      await oldRefundDo('orT2','none');ok(!claimOwed(A[1])&&!claimPaid(A[1]),'nothing owed: neither owed nor paid');
+      await oldRefundDo('orT3','loss');ok(!claimOwed(A[2])&&!claimPaid(A[2]),'written off: neither');
+      await oldRefundDo('orT4','sarah');ok(A[3].cst==='Chasing'&&A[3].owner==='VA'&&!claimOwed(A[3]),'Sarah has it to chase');
+    }finally{saveClaim=sv;claims.length=0;claims.push(...keep);if(was)goPage(was.replace('page-',''));}
+  };
+  /* 136 · b705: the Dashboard's Sent Mix, Stuck and £ reimbursed say what the rest of the app says */
+  S['b705: Dashboard — Sent Mix, Stuck and reimbursed agree with the rest of the app']=async()=>{
+    const was=(document.querySelector('.page.active')||{}).id||'',mp=_mixPeriod;
+    try{
+      goPage('dashboard');const pg=document.getElementById('page-dashboard'),W=getWeekRange(0),M=getMonthRange();
+      [['week',W],['month',M]].forEach(([k,x])=>{setMixPeriod(k);const u=sentRollup(x.s||x.start||x[0],x.e||x.end||x[1]).units;
+        const m=(pg.textContent.match(/Sent Mix · ([0-9,]+|—)/)||[])[1];eq(+(String(m).replace(/[^0-9]/g,'')||0),u,k+': the mix adds up to what was sent');});
+      const sv=pg.textContent.slice(pg.textContent.indexOf('Stock vs PLUB')),rw=[...sv.slice(0,900).matchAll(/([0-9,]+)\s*£([0-9,]+\.[0-9]{2})/g)].map(m=>[+m[1].replace(/,/g,''),+m[2].replace(/,/g,'')]),R0=sentRollup(W.s,W.e);
+      if(R0.units){const k=rw.findIndex((x,n)=>n>0&&x[0]===R0.units&&Math.abs(x[1]-R0.value)<0.01);ok(k>0,'Stock vs PLUB shows the week total');
+        ok(Math.abs(rw.slice(0,k).reduce((a,x)=>a+x[1],0)-R0.value)<0.02,'and its rows add up to it');}
+      const L=_lateTotals(),i=pg.textContent.indexOf('Stuck In Transit');ok(i>0,'the Stuck card is there');
+      if(L.units)ok(pg.textContent.slice(i,i+260).includes(fmt(L.units)),'Stuck shows the same units as Late — not sorted');
+      const c=(o)=>claimPaid(Object.assign({cst:'Resolved',reimbursed:'No',log:[]},o));
+      eq([c({}),c({reimbursed:'Yes'}),c({log:[{msg:'Refund received — closed by Sarah'}]}),c({reimbursed:'Write-off',outcome:'refunded'}),c({cst:'Open',reimbursed:'Yes'})].join(),'false,true,true,false,false','what counts as paid back');
+      eq(claims.filter(x=>claimPaid(x)&&claimOwed(x)).length,0,'no claim is both paid and owed');
+    }finally{setMixPeriod(mp);if(was)goPage(was.replace('page-',''));}
+  };
+  /* 135 · b704: ONE prep cost window (it was three popups) — every figure is the engine's, every press does what it looks like */
+  S['b704: Prep cost window — the bill adds up every month, bars, measures, tabs, keys, shipments']=async()=>{
+    const was=(document.querySelector('.page.active')||{}).id||'',q=x=>document.querySelector('#prepHistBody '+x),qa=x=>[...document.querySelectorAll('#prepHistBody '+x)],num=t=>+String(t).replace(/[^0-9.]/g,'');
+    try{
+      const PE=prepEngine(),vr=prepFees.vatRate,ms=PE.months().filter(k=>PE.linesMonth(k).some(l=>l.kind!=='return')),ym=todayISO().slice(0,7);
+      openPrepHistory();const el=document.getElementById('prepHistModal');
+      eq(getComputedStyle(el).display,'flex','it opens');eq(_pc.key,ms[ms.length-1],'on the newest month');
+      eq(qa('.pcB').length,ms.length,'one bar a month');
+      ms.forEach(k=>{pcPick(k);const M=PE.priceMonth(k),L=pcLines(M);
+        eq(q('.pcBig').textContent,fmtGBP2(M.withVat),k+': the headline');
+        ok(Math.abs(L.reduce((a,l)=>a+l.ex,0)-M.subtotal)<0.005,k+': the lines add up before VAT');ok(Math.abs(L.reduce((a,l)=>a+l.q*l.r,0)-M.subtotal)<0.005,k+': how many × each = the bill');
+        eq(L.filter(l=>!l.box).reduce((a,l)=>a+l.q,0),M.totalUnits,k+': every unit on one line');
+        eq(q('.pcBt .pcBv').textContent,fmtGBP2(M.withVat),k+': the total');
+        const seg=[...q(`.pcB[data-k="${k}"]`).querySelectorAll('.pcStk i')].reduce((a,x)=>a+(+x.dataset.v),0);ok(Math.abs(seg-M.withVat)<0.05,k+': the bar’s pieces add up');});
+      /* the month before, on pace for the running one */
+      const last=ms[ms.length-1],prev=ms[ms.length-2];
+      if(prev){pcPick(last);const P=_pcmPace(last),a=PE.priceMonth(last).withVat*(P?P.k:1),b=PE.priceMonth(prev).withVat,t=q('.pcPc').textContent;
+        ok(t.includes(Math.round(Math.abs(a-b)/b*100)+'%')||/same/.test(t),'against the month before'+(P?', on pace':''));if(P)ok(/On pace/.test(t),'says on pace');}
+      /* a press on a bar, the arrows, the keys */
+      if(prev){q(`.pcB[data-k="${prev}"]`).click();eq(_pc.key,prev,'a bar opens its month');
+        document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));eq(_pc.key,last,'right arrow key');
+        document.querySelector('#pcNav button').click();eq(_pc.key,prev,'the ‹ button');}
+      q('.pcSeg [data-m="unit"]').click();ok(/per unit/i.test(q('.pcChH').textContent)&&q('.pcStk .one'),'per unit');q('.pcSeg [data-m="cost"]').click();
+      const bar=q(`.pcB[data-k="${last}"]`);bar.dispatchEvent(new MouseEvent('mouseenter'));ok(q('.pcTip').style.display==='block'&&q('.pcTip').textContent.includes(fmtGBP2(PE.priceMonth(last).withVat)),'hovering a bar shows what made it up');
+      /* the other two tabs */
+      q('[data-t="all"]').click();eq(qa('.pcRow').length,ms.length,'every month in the table');
+      ok(qa('.pcTa .t span')[1].textContent===fmtGBP2(ms.reduce((a,k)=>a+PE.priceMonth(k).withVat,0)),'and the total');
+      q(`.pcRow[data-k="${prev||last}"]`).click();eq(_pc.tab+_pc.key,'bill'+(prev||last),'a month opens its bill');
+      q('[data-t="ships"]').click();const sh=qa('.pcShip');ok(sh.length,'its shipments');
+      ok(Math.abs(_pcmShipments(PE,_pc.key).reduce((a,x)=>a+x.prep,0)-PE.price(PE.linesMonth(_pc.key).filter(l=>l.shipId)).withVat)<0.01,'which add up to the bill');
+      q('[data-s="cost"]').click();const v=qa('.pcShip .pcSp').map(x=>num(x.textContent));ok(v.every((x,i)=>!i||x<=v[i-1]),'dearest first');
+      /* Esc closes; a shipment goes to the Shipments page with the window out of the way */
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));eq(el.style.display,'none','Esc closes it');
+      openPrepHistory(prev||last,'ships');q('.pcShip').click();eq(el.style.display,'none','opening a shipment closes it');eq((document.querySelector('.page.active')||{}).id,'page-shipments','…and goes to Shipments');
+    }finally{pcClose();if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
+  };
+  S['b704: Dashboard card and Insights panel show the same bill as the window']=async()=>{
+    const was=(document.querySelector('.page.active')||{}).id||'',keep=insightRange;
+    try{const PE=prepEngine(),ym=todayISO().slice(0,7),M=PE.priceMonth(ym);
+      goPage('dashboard');await wait(150);const c=document.querySelector('.pcDash');ok(c&&c.querySelector('.pcBig').textContent===fmtGBP2(M.withVat),'the card');
+      c.querySelector('.pcDh').click();ok(document.getElementById('prepHistModal').style.display==='flex','and opens the window');pcClose();
+      insightRange='mtd';goPage('insights');await wait(150);const p=document.querySelectorAll('.pcIns');eq(p.length,1,'one prep panel on Insights, not two');
+      ok(p[0].textContent.includes(fmtGBP2(M.withVat)),'the same total');
+    }finally{pcClose();insightRange=keep;if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
+  };
+  S['b704: Shipments opens on a page with something on it; one sort on Sarah’s page; Undo clears the ignore']=async()=>{
+    const was=(document.querySelector('.page.active')||{}).id||'',kf=_shipDateFilter,box=document.getElementById('shipSrch'),kq=box.value;
+    try{box.value='';_shipDateFilter='today';const t=todayISO(),sent=allSentRows().some(l=>l.shipId&&String(l.isoDate||'').slice(0,10)===t);
+      eq(shipOpenOn()==='today',sent,'today only when something went today');_shipDateFilter='mtd';eq(shipOpenOn(),'mtd','a filter somebody chose stays');
+      _shipDateFilter='today';box.value='x';eq(shipOpenOn(),'today','a search is left alone');box.value='';
+      goPage('admin');await wait(200);eq(document.querySelectorAll('.tcSortBar').length,0,'no second sort bar');ok(document.querySelector('.admSort'),'the drop-down is there');
+      let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
+      const K=()=>(LV3.__D().settings||{}).purchKilled||{},k0=Object.keys(K()).sort().join('|'),L=LV3.__purch(),pick=L.find(x=>x.name&&x.qty>0),n0=L.length;
+      if(pick){goPage('lavarion');await wait(300);LV3.killPurch(pick.id);document.getElementById('cfOk').click();
+        eq(LV3.__purch().length,n0-1,'ignored — it is off the list');ok(Object.keys(K()).sort().join('|')!==k0,'…and on the ignore list');
+        LV3.doUndo();eq(LV3.__purch().length,n0,'Undo brings it back');eq(Object.keys(K()).sort().join('|'),k0,'and takes it off the ignore list');}
+    }finally{box.value=kq;_shipDateFilter=kf;if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
   };
 
   /* 136 · b649: Jack's timed hours → what he builds in an hour → hours of building left, per priority line and in all */
@@ -3696,7 +4062,7 @@ window.PrepChecks=(function(){
         else if(rt){const h=left/rt.avg,shown=h<10?(Math.round(h*10)/10).toFixed(1).replace(/\.0$/,''):Math.round(h).toLocaleString('en-GB');
           ok(cell.textContent.includes('~'+shown+' h'),r.name+': '+left+' ÷ '+rt.avg+' = ~'+shown+' h ('+cell.textContent+')');}
         else ok(/not timed/.test(cell.textContent),r.name+': not timed yet');});
-      const sum=pg.querySelector('.q4HrSum');ok(sum&&/Hours of building left/.test(sum.textContent),'the total under the table');
+      const sum=pg.querySelector('.q4HrSum'),_q4done=/Done/.test(([...pg.querySelectorAll('.q4Kpis .kpi')].find(k=>/Realistic finish/.test(k.textContent))||{}).textContent||'');ok(_q4done?/None/.test(([...pg.querySelectorAll('.q4Kpis .kpi')].find(k=>/Hours of prep left/.test(k.textContent))||{}).textContent||''):(sum&&/Hours of building left/.test(sum.textContent)),'the total under the table — or Hours of prep left: None once every target is sent');
       ok(tb.querySelector('.q4RateIn'),'each line has a timing box in its drop-down');
       /* a timing saves through the PLUB settings, the same way a target does */
       const p=R.bundles.filter(r=>r.priority)[0];
@@ -3750,7 +4116,7 @@ window.PrepChecks=(function(){
   S['b651: Complete chart — thicker lines, no parts in hand line or key']=async()=>{
     let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
     const was=(document.querySelector('.page.active')||{}).id||'';
-    try{goPage('lavarion');LV3.go('q4');await wait(250);
+    try{goPage('lavarion');LV3.go('q4');await wait(250);await until(()=>document.querySelector('#page-lavarion .q4Prog .q4Chart'),4000);
       const ch=document.querySelector('#page-lavarion .q4Prog .q4Chart');ok(ch,'the Complete chart');if(!ch)return;
       const sw=sel=>{const e=ch.querySelector(sel);return e?parseFloat(getComputedStyle(e).strokeWidth)||0:null;};
       ok(sw('polyline.ln')>=3.5,'Sent so far: 3.5 or more ('+sw('polyline.ln')+')');
@@ -3832,7 +4198,7 @@ window.PrepChecks=(function(){
     const own=Object.prototype.hasOwnProperty.call(sb,'from'),orig=sb.from;let wrote=null;
     try{
       if(D.settings.q4HoursDay==null)eq(LV3.q4HoursDay(),8,'nothing set: 8 hours a day');
-      goPage('lavarion');LV3.go('q4');await wait(250);
+      goPage('lavarion');LV3.go('q4');await wait(250);await until(()=>document.querySelector('#page-lavarion .q4Prog'),4000);
       const pg=document.getElementById('page-lavarion'),R=LV3.q4Calc(),TR=LV3.q4Track(R),hpd=LV3.q4HoursDay();
       const fmtH=h=>h<10?(Math.round(h*10)/10).toFixed(1).replace(/\.0$/,''):Math.round(h).toLocaleString('en-GB');
       const P=R.bundles.filter(r=>r.priority),timed=P.filter(r=>LV3.q4RateOf(r.id)&&TR.line(r).left>0);
@@ -4030,7 +4396,7 @@ window.PrepChecks=(function(){
       const x1=mkRow({asin:B1,prod:'CHECK ROW older ask',date:dm(8),oid:'203-'+k1+'-0000001',acct:'Biz 01',exp:1,rcvd:0,resolution:jk()});
       const x2=mkRow({asin:B2,prod:'CHECK ROW newer ask',date:dm(8),oid:'203-'+k1+'-0000002',acct:'Biz 01',exp:1,rcvd:0,resolution:jk()});
       who('Sarah');await amzToBecki(x1.uuid);await amzToBecki(x2.uuid);who('Becki');await ocAsk(x1.uuid);await wait(15);await ocAsk(x2.uuid);
-      who('Jack');renderJack();await wait(150);
+      who('Jack');renderJack();await wait(150);await until(()=>{const t=document.querySelector('#jackWrap tbody.jkCards > tr');return t&&t.textContent.includes(B2);},3000);
       {const trs=[...document.querySelectorAll('#jackWrap tbody.jkCards > tr')];
         ok(trs[0]&&trs[0].querySelector('.ocCard')&&trs[0].textContent.includes(B2),'the newest order check is the first card on his Admin');
         ok(trs[1]&&trs[1].querySelector('.ocCard')&&trs[1].textContent.includes(B1),'the older one right under it');}
@@ -4302,7 +4668,7 @@ window.PrepChecks=(function(){
         ok(LV3.q4FirstMap().map[box.id]&&!LV3.q4FirstMap().saved,'nothing saved yet: the Christmas Eve Box goes first');
         const t=+((D.settings.q4Targets||{})[box.id]);
         if(t>0){const h=LV3.q4Holds().find(x=>x.p.id===box.id);
-          ok(h&&h.need===Math.max(0,t-LV3.q4SentOf(box.asin)),'the Action centre holds parts for target − sent ('+(h&&h.need)+')');
+          {const _need=Math.max(0,t-LV3.q4SentOf(box.asin));ok(_need===0?(!h||h.need===0):(h&&h.need===_need),'the Action centre holds parts for target − sent ('+(h&&h.need)+' / '+_need+') — nothing held once the target is sent');}
           const rb2=LV3.q4Calc().bundles.find(r=>r.id===String(box.id));ok(rb2&&rb2.first&&rb2.order===1,'on the Q4 page it is first in the queue');}
         sb.from=t2=>{const qq={select:()=>qq,eq:()=>qq,in:()=>qq,maybeSingle:()=>Promise.resolve({data:{value:keepS},error:null}),
           upsert:v=>{wrote=JSON.parse(v.value);return Promise.resolve({error:null});}};return qq;};
@@ -5293,6 +5659,7 @@ window.PrepChecks=(function(){
       ok(!$('rcvCq'),'C: a part with a case size is not asked again');
       LV3.cm('lav3Ov2');
       /* D · Receive several says the cases under the count */
+      ok(!lay.arrivedOn,'D: after a part delivery the rest needs its own "It\'s here"');lay.arrivedOn=todayISO();
       LV3.openDeliveries();await wait(150);
       const i=(window._dlv||[]).findIndex(x=>String(x.l.id)==='chk-case-l');
       ok(i>=0,'D: the arrived line is in Receive several');
@@ -5448,7 +5815,7 @@ window.PrepChecks=(function(){
       ok(d.querySelector('.ndHave').textContent.includes(N.have.toLocaleString('en-GB')),'what you hold beside it');
       ok(N.short>0?/short/.test(d.querySelector('.ndV.bad').textContent):!!d.querySelector('.ndV.ok'),'short or spare, said once');
       eq(d.querySelectorAll('.ndBar i:not(.gap)').length,[N.amz,N.inb,N.build].filter(x=>x>0).length,'the bar has a part for each place the stock is');
-      ok(/until a send lands \+/.test(d.querySelector('.ndWhy').textContent),'the reason is on the page, not in a hover');
+      ok(/sells before a send lands .*\+/.test(d.querySelector('.ndWhy').textContent),'the reason is on the page, not in a hover');   // b698 wording
       const Q=X.q4LineOf(pn);eq(!!d.querySelector('.ndQ4'),!!Q,'the Q4 target line only for a Q4 line');
       if(Q)eq(Q.left,Math.max(0,Q.target-Q.sent),'Q4 to go = target − sent');
       const pp=D0.products.find(x=>!x.archived&&X.profitDayOf(x)!=null);
@@ -5590,7 +5957,7 @@ window.PrepChecks=(function(){
         const t=pg.querySelector('table.prodT'),pan=t.parentElement,nm=t.querySelector('thead th.pNmTh');
         ok(nm&&nm.getBoundingClientRect().width>=230,W+'px: the Product column keeps its width ('+Math.round(nm.getBoundingClientRect().width)+'px)');
         const td=t.querySelector('tbody td.l');if(td)ok(td.getBoundingClientRect().width>=230,W+'px: names show in the rows');
-        if(pan.classList.contains('pfScroll')){ok(W<1500,W+'px: only a narrow screen scrolls sideways');
+        if(pan.classList.contains('pfScroll')){ok(W<1700,W+'px: only a narrow screen scrolls sideways');   /* b698: higher floors — a 1512px Mac scrolls rather than clips */
           ok(getComputedStyle(pan).overflowX==='clip'&&pan.querySelector(':scope>.pfBar'),'…by the bottom scrollbar, the panel clipping (b691)');}
         else ok(t.getBoundingClientRect().width<=pan.clientWidth+2,W+'px: the whole table fits ('+Math.round(t.getBoundingClientRect().width)+' in '+pan.clientWidth+')');}
       pg.style.width='';LV3.prodFit();await wait(120);
@@ -5599,6 +5966,36 @@ window.PrepChecks=(function(){
   };
 
   /* b697: a gated product that has since gone out in a shipment is spotted, and one click closes it (nothing goes back to Sarah) */
+  S['b699: a remembered link the sheet name argues with is only a suggestion; fixing a link teaches it (Clipper Everday)']=async()=>{
+    const D0=LV3.__D(),cs=D0.components.filter(c=>!c.archived);
+    const eb=cs.find(c=>/clippers english breakfast/i.test(c.name)),ev=cs.find(c=>/clippers everyday/i.test(c.name));
+    ok(eb&&ev,'both Clipper teas are parts');
+    ok(LV3.__nameScore('Clipper Everday Teabag',ev.name)>LV3.__nameScore('Clipper Everday Teabag',eb.name)+0.15,'"Everday" reads as Everyday, not English Breakfast');
+    const keepAl=Object.assign({},D0.settings.aliases||{});
+    try{
+      D0.settings.aliases=Object.assign({},keepAl,{'clipper everday teabag':eb.id});
+      const s1=LV3.__suggestFor({id:'__t1',name:'Clipper Everday Teabag',qty:500});
+      ok(s1&&!s1.sure&&s1.alt===ev.id,'the old wrong link is offered as a check, never linked by itself');
+      D0.settings.aliases=Object.assign({},keepAl,{'clipper english breakfast teabag':eb.id});
+      const s2=LV3.__suggestFor({id:'__t2',name:'Clipper English Breakfast Teabag',qty:250});
+      ok(s2&&s2.sure&&s2.id===eb.id,'a link the name agrees with stays automatic');
+    }finally{D0.settings.aliases=keepAl;}
+  };
+  S['b698: Products — Ideal is judged when a send lands (same as Next step); Christmas-only lines say so; nothing clipped']=async()=>{
+    LV3.go('products');await new Promise(r=>setTimeout(r,400));
+    const D0=LV3.__D(),X=LV3.__b686;
+    const rows=[...document.querySelectorAll('#lav3View table.prodT tbody tr:not(.sub-row)')];
+    ok(rows.length>0,'the Products table has rows');
+    /* every product with a Planner row: the Ideal cell's short/over matches want − what is there when a send lands */
+    let seen=0,xm=0;
+    D0.products.filter(p=>!p.archived).forEach(p=>{const I=X.idealOf(p);if(!I)return;seen++;
+      if(I.xmas){xm++;ok(/Christmas only/.test(X.idealCell(p,null)),p.name+': Christmas only said');return;}
+      eq(I.gap,I.want-I.atLand,p.name+': the gap is the aim less what is there when a send lands');});
+    ok(seen>0,'some products have an aim');
+    /* no cell content wider than its cell (the Mac clipping, 14 Dec) */
+    const bad=[];rows.slice(0,12).forEach(tr=>[...tr.cells].forEach((c,i)=>{const k=c.firstElementChild;if(k&&k.scrollWidth>c.clientWidth+2&&!c.classList.contains('acts'))bad.push(i);}));
+    ok(bad.length===0,'nothing is wider than its cell ('+bad.slice(0,6).join(',')+')');
+  };
   S['b697: gated — sent after it was gated is spotted; "Ungated & sent" closes the claim, not sent back to Sarah']=async()=>{
     const r={uuid:'chk-g-row',id:'chk-g-row',asin:'B0CHKGATE1',sku:'CHK-GATE-1',ship:6,shipSegments:[{shipId:'FBA-CHK-OLD',units:2,date:'2026-01-02'},{shipId:'FBA-CHK-NEW',units:6,date:'2099-01-05'}]};
     const c={id:'chk-g-claim',uuid:'chk-g-claim',issT:'Gated',cst:'Open',owner:'Jack',asin:'B0CHKGATE1',sku:'CHK-GATE-1',prepRowId:'chk-g-row',raisedAt:'2099-01-01T10:00:00Z',dif:6,log:[],_chk:true};
@@ -5630,7 +6027,7 @@ window.PrepChecks=(function(){
   /* b696: send-to-sellable is the 90th percentile (open sends counted as at least their age), not the one slowest send; parts count hampers already at Amazon */
   S['b696: one slow send no longer sets the plan; a stuck send does; Planner parts count hampers already at Amazon']=async()=>{
     let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
-    const D=LV3.__D(),keep={r:D.settings.sfRecv,f:D.settings.sfRecvFirst,p:D.settings.primeDays,a:Object.assign({},D.settings.atAmz||{}),i:Object.assign({},D.settings.atAmzIn||{})};
+    const D=LV3.__D(),keep={r:D.settings.sfRecv,f:D.settings.sfRecvFirst,p:D.settings.primeDays,a:Object.assign({},D.settings.atAmz||{}),i:Object.assign({},D.settings.atAmzIn||{}),t:Object.assign({},D.settings.atAmzAt||{})};
     try{
       const t=todayISO(),day=k=>{const d=new Date(t+'T00:00:00');d.setDate(d.getDate()-k);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');},sh=(id,c,r,st,rc)=>({id,created:day(c),shipped:100,received:rc==null?100:rc,lastReceived:r==null?null:day(r),status:st||'RECEIVING',lines:[]});
       /* nine sends checked in 3 working days or so, one with a straggler a month late */
@@ -5647,11 +6044,12 @@ window.PrepChecks=(function(){
       /* Planner: hampers at Amazon are parts already built */
       const b=D.products.find(x=>x.type==='bundle'&&!x.archived&&(x.recipe||[]).length&&x.asin);
       if(b){const rc=b.recipe[0];D.settings.atAmz[b.asin]=0;D.settings.atAmzIn[b.asin]=0;
+        (D.settings.atAmzAt=D.settings.atAmzAt||{})[b.asin]=new Date().toISOString();   /* counted just now: nothing sold or sent since */
         const r0=(LV3.__planComponents().find(x=>x.o&&x.o.id===rc.c)||{}).built||0;
         D.settings.atAmz[b.asin]=50;D.settings.atAmzIn[b.asin]=10;
         const r1=(LV3.__planComponents().find(x=>x.o&&x.o.id===rc.c)||{}).built||0;
         eq(r1-r0,60*(rc.q||1),'60 hampers at / on the way to Amazon = '+(60*(rc.q||1))+' of the part already built');}
-    }finally{D.settings.sfRecv=keep.r;D.settings.sfRecvFirst=keep.f;D.settings.primeDays=keep.p;D.settings.atAmz=keep.a;D.settings.atAmzIn=keep.i;}
+    }finally{D.settings.sfRecv=keep.r;D.settings.sfRecvFirst=keep.f;D.settings.primeDays=keep.p;D.settings.atAmz=keep.a;D.settings.atAmzIn=keep.i;D.settings.atAmzAt=keep.t;}
   };
   /* b695: stock count — one part at a time, cases + loose add up, a big gap needs a second press, nothing saves in a check */
   S['b695: stock count — Start counting opens one part, cases + loose add up, best sellers first, a big gap asks twice']=async()=>{
@@ -5712,8 +6110,11 @@ window.PrepChecks=(function(){
   S['b691: Products — narrow screen: heading and filters freeze under the tab bar, the table slides sideways, names and Ship pinned']=async()=>{
     let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
     const was=(document.querySelector('.page.active')||{}).id||'',pg=document.getElementById('page-lavarion');
-    const sc=(/auto|scroll/.test(getComputedStyle(pg).overflowY)&&pg.scrollHeight>pg.clientHeight+2)?pg:document.scrollingElement;
+    let sc=null;
     try{goPage('lavarion');LV3.go('products');await wait(350);pg.style.width='1000px';LV3.prodFit();await wait(150);
+      /* b700: the scroll box is read once the PLUB page is showing — read from another page it has no height, the check
+         fell back to the document and scrolled nothing */
+      sc=(/auto|scroll/.test(getComputedStyle(pg).overflowY)&&pg.scrollHeight>pg.clientHeight+2)?pg:document.scrollingElement;
       const t=pg.querySelector('table.prodT'),pan=t.parentElement,bar=pan.querySelector(':scope>.pfBar');
       ok(pan.classList.contains('pfScroll')&&bar,'1000px: sideways mode with the bottom scrollbar');if(!bar)return;
       ok(getComputedStyle(pan).overflowX==='clip','the panel clips (not a scroll box), so frozen rows stick to the page');
@@ -5772,6 +6173,127 @@ window.PrepChecks=(function(){
       await u2();eq(_sfLavOn('FBA15CHKPB04',Y).reduce((t,x)=>t+x.units,0),7,'Undo puts the 7 back');
       if(avY!=null)eq((LV3.shipCheck(Y,1)||{}).available,avY,'…and takes the parts off again');
     }finally{SFRUN=keep.run;window.SFRUN=keep.run;lavShipments.length=0;keep.ls.forEach(x=>lavShipments.push(x));}
+  };
+
+  S['b700: January — a December order keeps its age, a sent row is dated before its send']=async()=>{
+    const iso=d=>d&&d.toISOString().slice(0,10);
+    eq(iso(orderDay('05/12','2027-01-10')),'2026-12-05','5 Dec seen on 10 Jan is last month');
+    eq(iso(orderDay('05/12','2026-12-22')),'2026-12-05','…and this month before New Year');
+    eq(iso(orderDay('05/01','2026-12-28')),'2027-01-05','a line dated a few days ahead is not a year old');
+    eq(iso(orderDay('28/12','2027-01-03',0)),'2026-12-28','order-to-sent days cross New Year');
+    ok(orderDay('')===null&&orderDay('x/y')===null,'no date, no guess');
+  };
+  S['b700: Stamp ID — 0-arrived rows are asked about first; part-sent reads Part Sent; cancelled units never count']=async()=>{
+    const keep=new Set(_selectedIds),sid='FBA15CHKZ700',bx=shipBoxes[sid];
+    try{
+      const a=mkRow({exp:3,rcvd:0}),b=mkRow({exp:10,rcvd:5,status:'In Warehouse'}),c=mkRow({exp:5,rcvd:0,cancelledQty:2});
+      _selectedIds.clear();[a,b,c].forEach(r=>_selectedIds.add(r.uuid));
+      document.getElementById('bulkShipId').value=sid;doBulkShipId();await wait(40);
+      ok(/2 rows show 0 arrived/.test(document.getElementById('confirmTitle').textContent),'asks, naming the 2');
+      eq(segmentsSentTotal(a)+segmentsSentTotal(b),0,'nothing stamped until answered');
+      confirmOk();await wait(400);bxAskShut();
+      eq(segmentsSentTotal(a),3,'3 stamped');eq(b.status,'Part Sent','5 of 10 sent = Part Sent straight away');
+      eq(segmentsSentTotal(c),3,'5 less 2 cancelled = 3');eq(c.rcvd,3,'…and 3 arrived, not 5');
+    }finally{_selectedIds.clear();keep.forEach(x=>_selectedIds.add(x));if(bx===undefined)delete shipBoxes[sid];else shipBoxes[sid]=bx;updateBulkUI();}
+  };
+  S['b700: backing out of All Shipped leaves received alone; Tick from list takes the oldest order']=async()=>{
+    const r=mkRow({exp:4,rcvd:0});doAllShipped(r.uuid);confirmOk();await wait(40);
+    eq(r.rcvd,0,'the ID box is open and nothing is booked in yet');
+    delete r._sendOk;
+    const n=mkRow({exp:2,rcvd:2,date:'02/12',asin:'B0CHKTICK1',status:'In Warehouse'}),o=mkRow({exp:2,rcvd:2,date:'15/11',asin:'B0CHKTICK1',status:'In Warehouse'});
+    pklOpen();document.getElementById('pklIn').value='B0CHKTICK1 2';pklRead();
+    ok(_pkl.pick.has(o.uuid)&&!_pkl.pick.has(n.uuid),'15 Nov is ticked, not 2 Dec');pklShut();
+  };
+  S['b700: a bulk save that fails is named and put back']=async()=>{
+    const r=mkRow({exp:2,rcvd:2,status:'In Warehouse'}),w=window._saveOk;
+    try{window._saveOk=async()=>false;eq(await _bulkSave([r],'Shipping'),1,'one failed');
+      ok(/1 row did not save/.test(document.getElementById('confirmTitle').textContent),'said on screen');ok(_selectedIds.has(r.uuid),'still ticked');
+    }finally{window._saveOk=w;_selectedIds.delete(r.uuid);updateBulkUI();}
+  };
+  S['b700: Jack’s short list — the card’s own buttons, grouped by account']=async()=>{
+    const was=_jkShort,pg=(document.querySelector('.page.active')||{}).id;
+    const h=_jkSlActs(_jkCheckActs(mkRow({exp:2,oid:'202-1111111-2222222'}),'chk-x'));
+    ok(/ocStartFromJack\(/.test(h)&&/jackRestGoneSend\(/.test(h)&&/amzClaimMine\(/.test(h)&&/jackAmzDate\(/.test(h),'all four answers keep their own action');
+    ok(/>Delivered</.test(h)&&/>Cancelled</.test(h)&&!/openQtyFix|jackWriteOff/.test(h),'short words; the rest stay behind More');
+  };
+
+  S['b700: Already sent on a part-sent row — only the units SellerFuse shows there, never a blank stamp']=async()=>{
+    const keepRun=SFRUN,ticks=()=>{document.querySelectorAll('#sortedModal input[data-k], .srtMod input[data-k]').forEach(c=>{c.checked=true;try{srtTick(c);}catch(e){}});srtSync();};
+    try{
+      who('Sarah');
+      const s=mkRow({asin:'B0CHK700P1',sku:'Amuk_5_20106_0_CHK_700P',exp:10,rcvd:5,ship:5,status:'Part Sent'}),first=s.shipSegments[0].shipId;
+      const line=n=>({sku:s.sku,asin:s.asin,units:n});
+      SFRUN={id:'chk-ps',at:new Date().toISOString(),stock:[],sold:[],excluded:[],summary:{},late:[],shipments:[{id:'FBA15CHK700P',created:'2026-12-10',status:'IN_TRANSIT',lines:[line(3)]}]};
+      SFRUN.late=[{rowId:s.uuid,sku:s.sku,own:[],asinSkus:[]}];window.SFRUN=SFRUN;
+      openSorted(s.uuid,'sent-not-stamped');await wait(40);setVal('srtShipId','FBA15CHK700P');srtSync();ticks();await submitSorted();await wait(60);
+      eq(_sentOut(s),5,'no spare units known: nothing changes');ok(!(s.allShipIds||[]).includes('FBA15CHK700P'),'…and no blank stamp');
+      try{closeSorted();}catch(e){}
+      SFRUN.late[0].own=[{id:'FBA15CHK700P',units:3,sent:3,got:3}];
+      openSorted(s.uuid,'sent-not-stamped');await wait(40);setVal('srtShipId','FBA15CHK700P');srtSync();ticks();await submitSorted();await wait(60);
+      eq(_sentOut(s),8,'3 found there: 5 + 3 sent');eq((s.shipSegments.find(x=>x.shipId===first)||{}).units,5,'the first 5 stay where they went');
+      eq(s.status,'Part Sent','2 still owed');
+    }finally{SFRUN=keepRun;window.SFRUN=keepRun;try{closeSorted();}catch(e){}}
+  };
+  S['b700: the Amazon file asks for what is left to send, not what was booked in']=async()=>{
+    const keep=[..._selectedIds],oB=window.Blob,oC=HTMLAnchorElement.prototype.click;let got='';
+    try{const a=mkRow({exp:10,rcvd:10,ship:5,status:'Part Sent'}),b=mkRow({exp:4,rcvd:4,ship:4,status:'Sent to Amazon'});
+      window.Blob=function(p,o){got=p.join('');return new oB(p,o);};HTMLAnchorElement.prototype.click=function(){};
+      _selectedIds.clear();_selectedIds.add(a.uuid);_selectedIds.add(b.uuid);doBulkAmazonFile();
+      ok(got.includes(a.sku+'\t5\n'),'5, not 10');ok(!got.includes(b.sku),'nothing left = not in the file');
+    }finally{window.Blob=oB;HTMLAnchorElement.prototype.click=oC;_selectedIds.clear();keep.forEach(x=>_selectedIds.add(x));updateBulkUI();}
+  };
+
+  /* ── b702: the visual pass (22 Dec) ── */
+  S['b702: money owed leaves out gated, eBay and refunds already received']=async()=>{
+    const c=(o)=>Object.assign({cst:'Resolved',reimbursed:'No',issT:'Missing',claimValue:10,log:[]},o);
+    ok(claimOwed(c({})),'a plain unpaid one counts');
+    ok(!claimOwed(c({cst:'Open'})),'open is not owed yet');ok(!claimOwed(c({reimbursed:'Yes'})),'paid');
+    ok(!claimOwed(c({issT:'Gated'})),'gated');ok(!claimOwed(c({issT:'eBay stock'})),'eBay');ok(!claimOwed(c({outcome:'ebay'})),'eBay outcome');
+    ok(!claimOwed(c({log:[{msg:'Refund received — closed by Sarah'}]})),'refund received');
+    ok(claimOwed(c({log:[{msg:'Refund received — closed by Sarah'},{msg:'Status changed to: Resolved'}]})),'only the last line decides');
+    ok(claimOwed(c({log:null})),'no log is fine');
+  };
+  S['b702: History Lookup finds by product name, words in any order, and opens the story']=async()=>{
+    const r=mkRow({asin:'B0CHK702L1',sku:'Amuk_5_20106_0_CHK_702L',exp:3});r.prod='Zebra Lampshade Deluxe';
+    lkFind('deluxe zebra');const o=document.getElementById('lkOut');
+    eq(o.querySelectorAll('.lkRow').length,1,'one match');o.querySelector('.lkRow').click();ok(/Copy the story/.test(o.textContent),'opens');
+    lkFind('zebra kettle');eq(o.querySelectorAll('.lkRow').length,0,'every word must match');
+    lkFind('ze');ok(/at least 4/.test(o.textContent),'too short');document.getElementById('lkQ').value='';lkFind('');
+  };
+  S['b702: the PLUB top bar fits the screen']=async()=>{
+    const pg=(document.querySelector('.page.active')||{}).id;
+    try{goPage('lavarion');await wait(400);const b=document.querySelector('#page-lavarion .lav3bar').getBoundingClientRect();
+      const last=[...document.querySelectorAll('#page-lavarion .lav3acts > *')].pop().getBoundingClientRect();
+      ok(last.right<=b.right+1,'Data is inside the bar ('+Math.round(last.right)+' of '+Math.round(b.right)+')');
+      const dl=document.getElementById('dlvBtn').getBoundingClientRect(),hit=document.elementFromPoint(dl.left+dl.width/2,dl.top+dl.height/2);
+      ok(hit&&hit.closest('#dlvBtn'),'Deliveries can be seen and pressed');
+    }finally{if(pg)goPage(pg.replace('page-',''));}
+  };
+  S['b702: "being lost now" is one figure on PLUB and the Dashboard']=async()=>{
+    const pg=(document.querySelector('.page.active')||{}).id;
+    try{goPage('lavarion');LV3.go('overview');await wait(500);const n=LV3.lostNow(),t=(document.querySelector('.acLost b')||{}).textContent||'';
+      if(n>=0.5){const p=parseFloat(t.replace(/[^0-9.]/g,''));ok(Math.abs(p-n)<=1,'page '+p+' vs '+n);}else ok(!t,'nothing lost, nothing said');
+    }finally{if(pg)goPage(pg.replace('page-',''));}
+  };
+
+  S['b703: bundles — 50p + VAT, once each, outside the band; every month adds up']=async()=>{
+    const L=(o)=>prepLinesFrom([Object.assign({kind:'oa',isoDate:'2026-09-10',units:100,shipType:'Standard'},o)],{})[0];
+    ok(L({bun:'Yes',bqty:5}).bundle,'marked Bundle, 5 in a pack');ok(!L({bun:'Yes',bqty:'N/A'}).bundle,'no pack size is not a bundle');
+    ok(!L({bun:'No',bqty:5}).bundle,'not marked');ok(!L({bun:'Yes',bqty:2,shipType:'Oversize'}).bundle,'oversize stays oversize');
+    const M=prepEngineFrom([L({bun:'Yes',bqty:5,shipType:'DG'}),L({bun:'Yes',bqty:2}),L({}),L({kind:'lav'})],{fees:PREP_FEE_DEFAULTS,today:'2026-12-01'}).priceMonth('2026-09');
+    eq(M.bundleUnits,200,'200 in bundles');eq(M.dgUnits,0,'the DG bundle is not charged again as DG');eq(M.tieredUnits,100,'only the 100 set the band');eq(M.totalUnits,400,'every unit once');
+    ok(Math.abs(M.withVat-(200*.5+100*.5+100*.5)*1.2)<1e-9,'200 × 60p + 100 × 60p + 100 × 60p = £240');
+    const PE=prepEngine();PE.months().forEach(ym=>{const X=PE.priceMonth(ym),n=PE.linesMonth(ym).filter(l=>l.kind!=='return').reduce((t,l)=>t+l.units,0);eq(X.totalUnits,n,ym+': every unit priced once');});
+    ok(!document.getElementById('pf-bundleCostPerUnit'),'one bundle rate in Settings');eq(_peV(.5,PREP_FEE_DEFAULTS),'50p + VAT = 60p','said both ways');eq(_peV(1.5,PREP_FEE_DEFAULTS),'£1.50 + VAT = £1.80','and over a pound');
+  };
+  S['b704: every Insights and Dashboard popup opens with something in it']=async()=>{
+    const shut=()=>['insDetailModal','insCompareModal','monthHistModal','supplierModal'].forEach(i=>{try{cm(i);}catch(e){}});
+    const up=(f,id,body)=>{f();const m=document.getElementById(id);ok(m&&m.classList.contains('open'),id+' opens');ok(document.getElementById(body).textContent.trim().length>20,id+' is not empty');shut();};
+    try{up(openUnitsExplorer,'insDetailModal','insDetailBody');up(openCogExplorer,'insDetailModal','insDetailBody');up(openInsCompare,'insCompareModal','insCompareBody');
+      up(openMonthHistory,'monthHistModal','monthHistBody');}finally{shut();}
+  };
+  S['b703: this month vs the same days last month']=async()=>{
+    try{openInsCompare();ok(/same days last month/.test(document.getElementById('insCompareBody').textContent),'the same days');}finally{try{cm('insCompareModal');}catch(e){}}
   };
 
   async function run(only){

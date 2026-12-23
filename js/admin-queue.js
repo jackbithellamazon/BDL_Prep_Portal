@@ -167,6 +167,7 @@ function queryNoneComing(rid){
   showConfirm(`Nothing more is coming — raise Missing ${short}?`,
     `${r.prod||r.sku||''}\n\nThe order shows fully delivered but only ${got} of ${exp} were booked in. This raises a Missing issue for ${short} unit${short===1?'':'s'} (${fmtGBP2(cog*short)} at cost) against the row — the same as the warehouse pressing Raise Issue — ${amz?'and puts the refund claim on Jack\'s list, because only he can raise it in the Amazon account.':'and puts the claim on your list to chase.'}\n\nThe Prep Sheet row is updated so the warehouse can see the answer.`,
     async()=>{
+      const r=_rowStill(rid,short,_qryOwed);if(!r)return;
       const who=_who();
       /* b665 (review): a press whose row save failed already raised the claim — a second press must not raise another */
       const _had=claims.find(c=>(c.prepRowId===(r.uuid||r.id)||c.prepRowId===r.id||c.prepRowId===r.uuid)&&c.issT==='Missing'
@@ -200,6 +201,7 @@ function queryBalance(rid,how){
   showConfirm(refunded?`Already refunded for the ${short} short?`:`Supplier cancelled the other ${short}?`,
     `${r.prod||r.sku||''}\n\n${short} unit${short===1?'':'s'} recorded as cancelled so the row balances — nothing is missing and no claim is raised.${refunded?' The refund is noted on the row.':''}\n\nThe Prep Sheet row is updated so the warehouse can see the answer.`,
     async()=>{
+      const r=_rowStill(rid,short,_qryOwed);if(!r)return;
       r.cancelledQty=(parseInt(r.cancelledQty)||0)+short;
       if(r.transitAction==='Late — Needs Chasing')r.transitAction='';
       try{_statusFollowsStock(r);}catch(e){}
@@ -287,6 +289,24 @@ function _amazonRow(r){
    try/catch around it is dead code and the caller sails on to a green toast
    and a log line that never reached the database. Every case action goes
    through this instead, so a failed write actually stops the step. */
+/* b701: one road for every press on a claim — change it, save it, and put it back if the database says no. "Closed",
+   the audit line and Jack's message only follow a save that went through. */
+async function _claimDo(c,change){
+  const was=JSON.stringify(c);change(c);
+  let ok=false;try{ok=await saveClaim(c);}catch(e){}
+  if(ok===false){Object.keys(c).forEach(k=>delete c[k]);Object.assign(c,JSON.parse(was));
+    toast('Didn’t save — nothing was recorded. Check the connection and try again.','er');
+    try{renderAdmin();renderClaims();if(document.getElementById('page-jack'))renderJack();}catch(e){}
+    return false;}
+  return true;
+}
+/* the row as it is NOW — a box left open while Becki books units in must not act on the old count */
+function _rowStill(rid,owe,of){
+  const x=_rowById(rid);
+  if(!x||(of||_owedUnits)(x)!==owe){toast('This row has changed since you opened that — nothing was done. Have another look.','er');
+    try{renderAdmin();renderJack();}catch(e){}return null;}
+  return x;
+}
 async function _mustSave(r){
   const ok=await saveRow(r);
   /* b665: and the row goes back to what the database holds — the step, date, log line or units this press put on
@@ -336,26 +356,15 @@ async function caseGo(rid,actKey,stepKey){
   const act=(step.acts||[]).find(a=>a.k===actKey);if(!act)return;
   /* The hand-off writes its own line, carrying the reason he was asked — this
      one would only say the same thing twice. */
-  if(act.k!=='_jack')c.log=(c.log||[]).concat([{at:new Date().toISOString(),by:_who(),what:act.log}]);
-  if(act.k==='_jack'){
-    /* Straight into the existing handover — same issue, other side of it. */
-    _caseSet(r,c);
-    try{await _mustSave(r);}catch(e){toast('Didn\'t save — nothing was recorded. Check the connection and try again.','er');return;}
-    renderAdmin();
-    return askJackAsk(rid);
-  }
+  /* b701: neither of these changes the case yet. Opening the box and cancelling it used to leave "Arrived as promised"
+     in the history and take Jack's answer off the row. */
+  if(act.k==='_jack')return askJackAsk(rid);
   if(act.close){
-    /* An ending. The close-off popup still runs — it carries the approval
-       rules, the Purchase Sheet note and the audit trail — but it opens on the
-       right outcome with the whole history already written into the note, so
-       it is one press to confirm rather than a form to fill in. */
-    _caseSet(r,c);
-    try{await _mustSave(r);}catch(e){toast('Didn\'t save — nothing was recorded. Check the connection and try again.','er');return;}
-    logAudit('Case step',`${r.sku||r.asin||''} — ${act.log}`);
-    renderAdmin();
+    _srtCaseNext={rid:String(rid),what:act.log};    /* the close-off writes this line when it is submitted */
     /* a cancellation on a row that partly arrived is a PART cancellation */
     return openSorted(rid,(act.close==='cancelled'&&(parseInt(r.rcvd)||0)>0)?'part-cancelled':act.close);
   }
+  c.log=(c.log||[]).concat([{at:new Date().toISOString(),by:_who(),what:act.log}]);
   if(act.k==='due-date'&&c.step!=='due-date'){c.prevStep=c.step;c.parkedAt=new Date().toISOString();}
   c.step=act.k;
   /* Jack, 5 Sep: Sarah works this page every Monday — a 2-working-day clock
@@ -500,51 +509,45 @@ function paintClaimCase(){
       <button class="srtGhost" onclick="closeClaimCase()">Close</button>
     </div></div>`;
 }
-function claimSetLink(id,val){
+async function claimSetLink(id,val){
   const c=claims.find(x=>String(x.id)===String(id));if(!c)return;
-  c.discordLink=(val||'').trim();
-  saveClaim(c);toast(c.discordLink?'Photos link saved':'Link cleared','ok');
+  if(!(await _claimDo(c,()=>{c.discordLink=(val||'').trim();})))return;
+  toast(c.discordLink?'Photos link saved':'Link cleared','ok');
   paintClaimCase();renderAdmin();
 }
-function claimLog(preset){
+async function claimLog(preset){
   const c=claims.find(x=>String(x.id)===String(_claimCaseId));if(!c)return;
   const box=document.getElementById('claimNote');
   const msg=preset||(box?box.value.trim():'');
   if(!msg)return;
-  if(!c.log)c.log=[];
-  c.log.push({t:getNowUK(),msg:msg+' — '+_who()});
-  c.lastChase=todayISO();
-  if(c.cst==='Needs Attention'||c.cst==='Open')c.cst='Chasing';
+  if(!(await _claimDo(c,()=>{
+    c.log=(c.log||[]).concat({t:getNowUK(),msg:msg+' — '+_who()});
+    c.lastChase=todayISO();
+    if(c.cst==='Needs Attention'||c.cst==='Open')c.cst='Chasing';})))return;
   if(box&&!preset)box.value='';
-  saveClaim(c);try{updateCB();}catch(e){}
+  try{updateCB();}catch(e){}
   logAudit('Claim progress',`${c.sku||c.sup||''} — ${msg}`);
   paintClaimCase();renderAdmin();
 }
-function claimEnd(how){
+async function claimEnd(how){
   const c=claims.find(x=>String(x.id)===String(_claimCaseId));if(!c)return;
-  if(!c.log)c.log=[];
-  if(how==='refunded'){
-    c.log.push({t:getNowUK(),msg:'Refund received — closed by '+_who()});
-    c.cst='Resolved';c.resolvedAt=todayISO();c.outcome='refunded';   /* the row reads this and settles itself */
-    toast('Closed — money back','ok');
-  }else if(how==='replacement'){
-    c.log.push({t:getNowUK(),msg:'Replacement agreed — waiting for it to arrive ('+_who()+')'});
-    c.cst='Chasing';c.nextAction='Waiting for the replacement to arrive';
-    toast('Recorded — waiting on the replacement','ok');
-  }else{
-    c.log.push({t:getNowUK(),msg:'Still chasing ('+_who()+')'});
-    c.cst='Chasing';
-    toast('Still chasing','ok');
-  }
-  c.lastChase=todayISO();
-  saveClaim(c);try{updateCB();}catch(e){}
+  const say=m=>{c.log=(c.log||[]).concat({t:getNowUK(),msg:m});};
+  if(!(await _claimDo(c,()=>{
+    if(how==='refunded'){say('Refund received — closed by '+_who());
+      c.cst='Resolved';c.resolvedAt=todayISO();c.outcome='refunded';}   /* the row reads this and settles itself */
+    else if(how==='replacement'){say('Replacement agreed — waiting for it to arrive ('+_who()+')');
+      c.cst='Chasing';c.nextAction='Waiting for the replacement to arrive';}
+    else{say('Still chasing ('+_who()+')');c.cst='Chasing';}
+    c.lastChase=todayISO();})))return;
+  toast(how==='refunded'?'Closed — money back':how==='replacement'?'Recorded — waiting on the replacement':'Still chasing','ok');
+  try{updateCB();}catch(e){}
   logAudit('Claim outcome',`${c.sku||c.sup||''} — ${how}`);
   if(how==='refunded'){closeClaimCase();}else{paintClaimCase();}
   renderAdmin();try{renderClaims();}catch(e){}
 }
 /* One-press claim moves straight off the row — the same actions the modal
    offers, without opening it. */
-function claimQuick(id,act){
+async function claimQuick(id,act){
   _claimCaseId=id;
   if(act==='refunded')return claimEnd('refunded');
   if(act==='contacted')return claimLog('opened a case with the supplier');
@@ -555,9 +558,9 @@ function claimQuick(id,act){
     /* Jack, 5 Sep: "if the company says they're processing the refund, that's
        sorted — close it and move on." No reconciliation admin; he watches the
        bank himself. */
-    (c.log=c.log||[]).push({t:getNowUK(),msg:'Refund confirmed by the supplier — closed by '+_who()});
-    c.cst='Resolved';c.resolvedAt=todayISO();c.outcome='refunded';   /* the row reads this and settles itself (13 Oct 2026) */
-    saveClaim(c);logAudit('Refund confirmed',c.sku||c.sup||'');
+    if(!(await _claimDo(c,()=>{c.log=(c.log||[]).concat({t:getNowUK(),msg:'Refund confirmed by the supplier — closed by '+_who()});
+      c.cst='Resolved';c.resolvedAt=todayISO();c.outcome='refunded';})))return;   /* the row reads this and settles itself (13 Oct 2026) */
+    logAudit('Refund confirmed',c.sku||c.sup||'');
     toast('Closed — refund confirmed, nothing more to do','ok');
     renderAdmin();try{renderJack();}catch(e){}
     return;
@@ -565,10 +568,9 @@ function claimQuick(id,act){
   if(act==='invoices')return claimLog('submitted invoices for ungating');
   if(act==='ungated'){
     const c=claims.find(x=>String(x.id)===String(id));if(!c)return;
-    if(!c.log)c.log=[];
-    c.log.push({t:getNowUK(),msg:'Ungated — resolved by '+_who()});
-    c.cst='Resolved';c.resolvedAt=todayISO();
-    saveClaim(c);logAudit('Gated resolved',c.sku||c.sup||'');
+    if(!(await _claimDo(c,()=>{c.log=(c.log||[]).concat({t:getNowUK(),msg:'Ungated — resolved by '+_who()});
+      c.cst='Resolved';c.resolvedAt=todayISO();})))return;
+    logAudit('Gated resolved',c.sku||c.sup||'');
     toast('Ungated — done','ok');renderAdmin();return;
   }
 }
@@ -628,9 +630,9 @@ function atGo(){const v=((document.getElementById('atBox')||{}).value||'').trim(
 async function undoSend(kind,id){
   if(kind==='claim'){
     const c=claims.find(x=>String(x.id)===String(id));if(!c)return;
-    c.owner='VA';c.sentToJack=null;
-    (c.log=c.log||[]).push({t:getNowUK(),msg:'Pulled back from Jack by '+_who()});
-    saveClaim(c);logAudit('Claim pulled back',c.sku||c.sup||'');
+    if(!(await _claimDo(c,()=>{c.owner='VA';c.sentToJack=null;
+      c.log=(c.log||[]).concat({t:getNowUK(),msg:'Pulled back from Jack by '+_who()});})))return;
+    logAudit('Claim pulled back',c.sku||c.sup||'');
     toast('Back with you','ok');renderAdmin();try{renderJack();paintJackBadge();}catch(e){}
     return;
   }
@@ -644,8 +646,10 @@ async function undoSend(kind,id){
   if(r.resolution.state!=='asked'){toast('This one is a proposed closure — undo it from the popup','er');return;}
   const keep=r.resolution.chase||null;
   if(keep)keep.log=(keep.log||[]).concat([{at:new Date().toISOString(),by:_who(),what:'Pulled back from Jack'}]);
-  const _kq=r.resolution.query||null;
-  r.resolution=(keep||_kq)?Object.assign({state:'working'},keep?{chase:keep}:{},_kq?{query:_kq,kind:'query',what:'uk-query'}:{}):null;
+  const _kq=r.resolution.query||null,_pv=r.resolution.askPrev||null;
+  /* b701: back exactly as it was before she asked — his earlier answer with it */
+  if(_pv)r.resolution=Object.assign({},_pv,keep?{chase:keep}:{},_kq?{query:_kq}:{});
+  else r.resolution=(keep||_kq)?Object.assign({state:'working'},keep?{chase:keep}:{},_kq?{query:_kq,kind:'query',what:'uk-query'}:{}):null;
   r._dirty=true;
   try{await _mustSave(r);}catch(e){toast('Didn\'t save — nothing was recorded','er');return;}
   logAudit('Ask withdrawn',r.sku||r.asin||'');
@@ -829,12 +833,10 @@ function claimBackFromJack(id){
   askText('Answer & hand back','Your answer goes on the claim and it returns to Sarah\u2019s queue.',
     'What did you find? What should she do?','Hand back',note=>_claimBackGo(id,note));
 }
-function _claimBackGo(id,note){
+async function _claimBackGo(id,note){
   const c=claims.find(x=>String(x.id)===String(id));if(!c)return;
-  c.owner='VA';c.sentToJack=null;
-  if(!c.log)c.log=[];
-  c.log.push({t:getNowUK(),msg:'Jack answered — '+(note||'handed back')});
-  saveClaim(c);
+  if(!(await _claimDo(c,()=>{c.owner='VA';c.sentToJack=null;
+    c.log=(c.log||[]).concat({t:getNowUK(),msg:'Jack answered — '+(note||'handed back')});})))return;
   logAudit('Claim answered',c.sku||c.sup||'');
   toast('Back with Sarah','ok');
   renderJack();try{renderAdmin();paintJackBadge();}catch(e){}
@@ -850,17 +852,14 @@ function claimToJack(id){
     ask=>{if(!ask){toast('Say what you need from Jack — one line is enough','er');setTimeout(()=>claimToJack(cid),50);return;}
       _claimToJackGo(cid,ask);});
 }
-function _claimToJackGo(id,ask){
+async function _claimToJackGo(id,ask){
   const c=claims.find(x=>String(x.id)===String(id||_claimCaseId));if(!c)return;
-  c.owner='Jack';
-  /* Jack, 16 Aug: "the issue still needs to show on Sarah's side… light grey,
-     waiting on me. It should NOT just disappear." This stamp is what keeps it
-     on her page — and it also separates a claim she SENT from one that simply
-     defaults to Jack (gated), which was never hers to watch. */
-  c.sentToJack={by:_who(),at:new Date().toISOString(),ask:ask||''};
-  if(!c.log)c.log=[];
-  c.log.push({t:getNowUK(),msg:'Sent to Jack by '+_who()+(ask?' — '+ask:'')});
-  saveClaim(c);try{updateCB();}catch(e){}
+  /* Jack, 16 Aug: "the issue still needs to show on Sarah's side… light grey, waiting on me. It should NOT just
+     disappear." This stamp keeps it on her page, and separates a claim she SENT from one that simply defaults to
+     Jack (gated), which was never hers to watch. */
+  if(!(await _claimDo(c,()=>{c.owner='Jack';c.sentToJack={by:_who(),at:new Date().toISOString(),ask:ask||''};
+    c.log=(c.log||[]).concat({t:getNowUK(),msg:'Sent to Jack by '+_who()+(ask?' — '+ask:'')});})))return;
+  try{updateCB();}catch(e){}
   logAudit('Claim sent to Jack',c.sku||c.sup||'');
   try{fireWebhook(`${_who()} sent the "${c.prod||c.sku||''}" claim to Jack`,{event:'claim_to_jack'});}catch(e){}
   toast('Sent to Jack — the row is grey at the bottom of your list until he answers','ok');
@@ -920,6 +919,7 @@ function jackAmzDate(rid,btn){
   box.querySelector('[data-go]').onclick=async()=>{
     const v=inp.value;
     if(!v||!saneDate(v)){toast(dateBoxMsg(inp,'Pick a date first'),'er');return;}
+    const r=_rowById(rid);if(!r){toast('Row not found','er');return;}
     box.remove();
     /* Answering through jackAnswered marks the case REJECTED, which is the
        "here you go, carry on" route and puts the row straight back on her chase
@@ -1036,12 +1036,13 @@ async function setDueDate(rid,val){
      straight back the moment the date slips. */
   if(val&&r.transitAction==='Late — Needs Chasing')r.transitAction='';
   r._dirty=true;
-  try{await _mustSave(r);}catch(e){toast('Didn\'t save — nothing was recorded. Check the connection and try again.','er');return;}
+  try{await _mustSave(r);}catch(e){toast('Didn\'t save — nothing was recorded. Check the connection and try again.','er');return false;}
   logAudit('Due date set',`${r.sku||r.asin||''} — ${was||'none'} → ${val||'cleared'}`);
   toast(val?('Off the list until '+new Date(val).toLocaleDateString('en-GB',{day:'2-digit',month:'short'})+' — back if it slips'):'Date cleared','ok');
   renderAdmin();
   try{renderPrep();}catch(e){}
   try{renderDashboard();}catch(e){}
+  return true;
 }
 function bumpDue(rid,days){
   setDueDate(rid,ukAddDays(todayISO(),days));
@@ -2221,7 +2222,7 @@ async function amzAskJackAll(ids){
   for(const r of list){
     const snap=JSON.stringify(r.resolution==null?null:r.resolution);
     const at=_amzAskApply(r);
-    try{await _mustSave(r);done.push([r,snap,at]);}catch(e){r.resolution=JSON.parse(snap);}
+    try{await _mustSave(r);done.push([r,snap,at]);}catch(e){}   /* _mustSave has put the row back — never our older copy over a newer answer */
   }
   renderAdmin();try{renderJack();renderPrep();}catch(e){}
   if(!done.length){toast('Didn’t save — nothing was sent','er');return;}
@@ -2479,7 +2480,10 @@ function renderAdmin(){
 `;
 
   if(allClear){
-    html+=`<div class="empty" style="margin-top:30px;"><div class="empty-ico">✅</div><div class="empty-t">All clear — nothing needs chasing right now.</div></div>`;
+    /* 20 Dec: the SellerFuse cards (missed PLUB sends among them) used to be hidden on an all-clear day */
+    let _sfTop='';try{if(typeof sfPlubSarahHtml==='function')_sfTop+=sfPlubSarahHtml();}catch(e){}
+    try{if(typeof sfSarahHtml==='function')_sfTop+=sfSarahHtml();}catch(e){}
+    html+=_sfTop+`<div class="empty" style="margin-top:30px;"><div class="empty-ico">✅</div><div class="empty-t">${_sfTop?'Nothing else needs chasing right now.':'All clear — nothing needs chasing right now.'}</div></div>`;
     wrap.innerHTML=html;
     return;
   }
@@ -2554,16 +2558,7 @@ function renderAdmin(){
           <button class="csAct go" onclick="amzAskJackAll()" title="Each goes to Jack exactly as its own Send to Jack button would. Undo for 7 seconds.">Send these ${fmt(L.length)} to Jack</button></div>`:'';})()}
       <div class="tfuScroll">
       <table class="tfu cards">
-        ${/* Jack, 26 Oct: "bug on Sarah's page" — the sort pills sat in a flex header row inside a table,
-             which the browser squeezed into the first column (166px) and stacked over the first card.
-             Now: the column widths in a colgroup, the pills in one header cell across the table. */''}
         <colgroup>${['2%','19%','10%','6%','11%','15%','28%','9%'].map(w=>`<col style="width:${w}">`).join('')}</colgroup>
-        <thead><tr><th colspan="8" class="tcSortBar"><span class="tcSortL">Sort</span>${
-          [['priority','#','Priority order — 1 is the most important thing on the page'],['product','Product'],['supplier','Supplier / order'],['units','Units'],
-           ['kind','What\'s wrong','The issue type and what put this row on the page — click to sort by type']]
-          .map(([k,label,tip])=>{const on=_tfuSort===k;
-            return `<span class="tfuSortable${on?' on':''}" onclick="tfuSort('${k}')" title="${tip||('Sort by '+label.toLowerCase())}">${label}${on?`<span class="tfuArrow">${_tfuDir===1?'▲':'▼'}</span>`:''}</span>`;}).join('')
-        }</th></tr></thead>
         <tbody>
         ${(()=>{
         const _cardMode=true;   /* 23 Oct: Sarah's triage as cards (Jack: "yes love it") */
@@ -3207,7 +3202,7 @@ function renderAdmin(){
                   <button class="tfuAsk" onclick="lavToJack('${esc1(i.lavKey)}')" title="Hand it to Jack — the row goes grey until he answers">Send to Jack</button>`;
                 if(i.kind==='job')return (i.jobList&&i.jobList.length>1)
                   ? `<button class="tfuWork" onclick="if(confirm('Tick off all ${i.jobList.length}?'))doneVaActions(${JSON.stringify(i.jobList.flatMap(j=>j.ids||[j.id])).replace(/"/g,'&quot;')})" title="All of them are done">All done</button>`
-                  : `<button class="tfuWork" onclick="doneVaAction('${i.jobId}')" title="Tell Jack it is done">Mark done</button>`;
+                  : `<button class="tfuWork" onclick="doneVaAction('${i.jobId}',true)" title="Tell Jack it is done">Mark done</button>`;
                 return `<button class="tfuWork" onclick="openWork('${i.rid}')">Details</button>`;
               })()}`;
           if(_cardMode)return _tcCard(i,n,_C,{edgeCol,edgeTitle,sentBack,waiting});
@@ -3479,8 +3474,8 @@ function renderClaims(){
   // Reimbursed-aware recovery: a resolved claim only counts as recovered when
   // it was actually reimbursed. The rest is still owed.
   const resolvedClaimsD=d.filter(c=>c.cst==='Resolved');
-  const reimbursedVal=resolvedClaimsD.filter(c=>c.reimbursed==='Yes').reduce((a,c)=>a+(c.claimValue||0),0);
-  const owedVal=resolvedClaimsD.filter(c=>(c.reimbursed||'No')==='No').reduce((a,c)=>a+(c.claimValue||0),0);
+  const reimbursedVal=resolvedClaimsD.filter(claimPaid).reduce((a,c)=>a+(c.claimValue||0),0);
+  const owedVal=resolvedClaimsD.filter(claimOwed).reduce((a,c)=>a+(c.claimValue||0),0);
   const partialCount=resolvedClaimsD.filter(c=>c.reimbursed==='Partial').length;
   const recSub=owedVal>0?(fmtGBP2(owedVal)+' still owed'+(partialCount?` · ${partialCount} partial`:'')):(reimbursedVal>0?'All recovered ✓':'—');
 
@@ -3495,7 +3490,7 @@ function renderClaims(){
   const _atRisk=_live.reduce((a,c)=>a+(c.claimValue||0),0);
   const _oldest=_live.reduce((mx,c)=>{if(!c.raisedAt)return mx;const dd=Math.floor((new Date()-new Date(c.raisedAt))/864e5);return Math.max(mx,dd);},0);
   const _resA=A.filter(c=>c.cst==='Resolved');
-  const _owedA=_resA.filter(c=>(c.reimbursed||'No')==='No').reduce((a,c)=>a+(c.claimValue||0),0);
+  const _owedA=_resA.filter(claimOwed).reduce((a,c)=>a+(c.claimValue||0),0);
   el.innerHTML=`
     ${/* the money strip said what the owner boxes below now say, twice over */''}
     ${(()=>{
@@ -3508,7 +3503,7 @@ function renderClaims(){
       const gated=live.filter(c=>c.issT==='Gated');
       const jackOther=live.filter(c=>own(c)==='Jack'&&c.issT!=='Gated');
       const sarah=live.filter(c=>own(c)!=='Jack');
-      const unpaid=A.filter(c=>c.cst==='Resolved'&&(c.reimbursed||'No')==='No');
+      const unpaid=A.filter(claimOwed);
       const unpaidVal=unpaid.reduce((a,c)=>a+(c.claimValue||0),0);
       const money=l=>l.reduce((a,c)=>a+(c.claimValue||0),0);
       const oldest=l=>l.reduce((m,c)=>{if(!c.raisedAt)return m;
@@ -3568,7 +3563,7 @@ function renderClaims(){
              not tell you what to do, which is the only reason anyone opens this
              page. The next action leads the row now; status is a colour bar. */
           const act=c.cst==='Resolved'
-              ? ((c.reimbursed||'No')==='No'?'Chase the money — resolved, never paid':'Done')
+              ? (claimOwed(c)?'Chase the money — not paid back':'Done')
             : fGated ? 'Decide: eBay it or get ungated'
             : c.cst==='Needs Attention' ? 'Read it and decide what happens'
             : !c.nextAction ? 'Set what happens next'
@@ -3576,7 +3571,7 @@ function renderClaims(){
             : fChase ? 'Chase again — '+chInfo.txt.toLowerCase()
             : c.nextAction;
           const col=c.cst==='Resolved'
-              ? ((c.reimbursed||'No')==='No'?'#34d399':'#64748b')
+              ? (claimOwed(c)?'#34d399':'#64748b')
             : (fGated?'#c084fc':(fDue||fChase||c.cst==='Needs Attention')?'#f87171':'#fbbf24');
           return`<span class="iqAct" style="color:${col};" title="${esc(act)}">${esc(act)}</span>`;
         })()}
@@ -3789,7 +3784,7 @@ function renderClaims(){
         </div>
         ${list.map(_row).join('')}
       </div>`:'';
-      const owed=d.filter(c=>c.cst==='Resolved'&&(c.reimbursed||'No')==='No');
+      const owed=d.filter(claimOwed);
       const done=d.filter(c=>c.cst==='Resolved'&&(c.reimbursed||'No')!=='No');
       return sec('Sarah — investigate &amp; chase','Work these, then send what needs a decision to Jack',
               live.filter(c=>_own(c)!=='Jack'),'#fbbf24')
@@ -3832,8 +3827,7 @@ async function resolveIssue(id){
   if(histGate())return;
   const c=claims.find(x=>String(x.id)===String(id));
   if(!c)return;
-  c.cst='Resolved';
-  await saveClaim(c);
+  if(!(await _claimDo(c,()=>{c.cst='Resolved';})))return;
   // Clear issue flag on prep row if no more open issues
   if(c.prepRowId){
     const r=rows.find(x=>x.uuid===c.prepRowId||String(x.id)===String(c.prepRowId));
@@ -3849,7 +3843,7 @@ async function removeIssue(id){
   const c=claims.find(x=>String(x.id)===String(id));
   if(!c)return;
   showConfirm('Remove this issue?','This will delete the issue from the Actions page and clear the red flag on the prep row.',async()=>{
-    await deleteClaim_db(c);
+    if((await deleteClaim_db(c))===false){toast('Didn’t save — nothing was recorded. Check the connection and try again.','er');return;}
     claims=claims.filter(x=>x.id!==id);
     if(c.prepRowId){
       const r=rows.find(x=>x.uuid===c.prepRowId||String(x.id)===String(c.prepRowId));
@@ -3862,16 +3856,16 @@ async function removeIssue(id){
 }
 
 function openEditAction(id){const c=claims.find(x=>String(x.id)===String(id));if(!c)return;openEditClaim(c.id);}
-function setClaimOwner(id){
+async function setClaimOwner(id){
   const c=claims.find(x=>String(x.id)===String(id));if(!c)return;
-  c.owner=(c.owner||'VA')==='Jack'?'VA':'Jack';
-  if(!c.log)c.log=[];
-  c.log.push({t:getNowUK(),msg:'Reassigned to '+c.owner});
-  saveClaim(c);renderClaims();if(typeof renderAdmin==='function')renderAdmin();
+  if(!(await _claimDo(c,()=>{c.owner=(c.owner||'VA')==='Jack'?'VA':'Jack';
+    c.log=(c.log||[]).concat({t:getNowUK(),msg:'Reassigned to '+c.owner});})))return;
+  renderClaims();if(typeof renderAdmin==='function')renderAdmin();
   toast('Assigned to '+c.owner);
 }
-function setGatedDecision(id,dec){
+async function setGatedDecision(id,dec){
   const c=claims.find(x=>String(x.id)===String(id));if(!c)return;
+  if(!(await _claimDo(c,()=>{
   c.gatedDecision=dec;
   c.nextAction=dec==='eBay'?'List on eBay — remove from Amazon prep flow':'Source ungating invoice / buy extra units, then submit ungate';
   if(!c.log)c.log=[];
@@ -3887,7 +3881,8 @@ function setGatedDecision(id,dec){
       ?'eBay it: list it on eBay and take it out of the prep flow'
       :'Get it ungated: submit the invoices, buy extra units if needed')});
   }
-  saveClaim(c);renderClaims();if(typeof renderAdmin==='function')renderAdmin();
+  })))return;
+  renderClaims();if(typeof renderAdmin==='function')renderAdmin();
   try{renderJack();paintJackBadge();}catch(e){}
   logAudit('Gated decision',(c.sku||'')+' → '+dec);
   if(dec!=='eBay'){toast('Decision: ungate — back with Sarah with the instruction');return;}
@@ -3904,13 +3899,10 @@ function setClaimNext(id,field,val){
   c[field]=val;saveClaim(c);
   logAudit('Next action '+(field==='nextDue'?'due date':'set'),`${c.sup||c.sku}: ${val||'cleared'}`);
 }
-function updateClaimSt(id,v){
+async function updateClaimSt(id,v){
   const c=claims.find(x=>String(x.id)===String(id));
   if(c){
-    c.cst=v;
-    if(!c.log)c.log=[];
-    c.log.push({t:getNowUK(),msg:`Status changed to: ${v}`});
-    saveClaim(c);
+    if(!(await _claimDo(c,()=>{c.cst=v;c.log=(c.log||[]).concat({t:getNowUK(),msg:`Status changed to: ${v}`});})))return;
     updateCB();logAudit('Action status',`${c.sup} → ${v}`);
     renderClaims();toast('Action updated');
   }
@@ -3934,6 +3926,7 @@ function editClaimNote(id){
   document.getElementById('shipIdModalInput').value=r.notes||'';
   document.getElementById('shipIdModalInput').placeholder='Enter note…';
   document.getElementById('shipIdModalType').closest('.fi').style.display='none';
+  {const _b=document.getElementById('shipIdBoxesRow');if(_b)_b.style.display='none';}
   document.getElementById('shipIdModalInput').oninput=function(){this.value=this.value;};// override uppercase
   // restore after close
   const orig=_shipIdCallback;
@@ -3962,8 +3955,8 @@ function updateCB(){
     if(r.expectedDelivery&&new Date()<=new Date(r.expectedDelivery))return false;
     const[dd,mm]=(r.date||'').split('/');
     if(!dd||!mm)return false;
-    const d=new Date(`${new Date().getFullYear()}-${mm.padStart(2,'0')}-${dd.padStart(2,'0')}`);
-    return!isNaN(d)&&Math.floor((new Date()-d)/864e5)>20;
+    const d=orderDay(r.date);
+    return!!d&&Math.floor((new Date()-d)/864e5)>20;
   }).length;
   const sb=document.getElementById('stuckBadge');
   if(sb){sb.textContent=stuck;sb.style.display=stuck>0?'inline-flex':'none';}

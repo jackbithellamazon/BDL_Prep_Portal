@@ -49,7 +49,7 @@ function renderPrepRows(data){
     let rowAgeDate=null;
     if(r.date){
       const[dd,mm]=r.date.split('/');
-      if(dd&&mm)rowAgeDate=new Date(`${new Date().getFullYear()}-${mm.padStart(2,'0')}-${dd.padStart(2,'0')}`);
+      if(dd&&mm)rowAgeDate=orderDay(r.date);
     }
     const daysSinceCreate=rowAgeDate&&!isNaN(rowAgeDate)?Math.floor((new Date()-rowAgeDate)/(1000*60*60*24)):0;
     const isOld=daysSinceCreate>=20;
@@ -145,9 +145,9 @@ function renderPrepRows(data){
           : `<div style="font-size:10px;color:var(--text3);font-style:italic;" title="No Purchase Sheet line recorded — set it in Edit Row">—</div>`}
       </td>
       <td style="text-align:center;"><input type="checkbox" class="bulk-check" data-rk="${r.uuid||r.id}" ${_selectedIds.has(r.uuid||r.id)?'checked':''} onchange="if(this.checked)_selectedIds.add('${r.uuid||r.id}');else _selectedIds.delete('${r.uuid||r.id}');updateBulkUI();"></td>
-      <td style="text-align:center;white-space:nowrap;"><button onclick="doAllArrived('${r.uuid||r.id}')" title="All Arrived — sets Qty Received = Expected Units, Status = In Warehouse. Can be overridden by editing Qty Received directly." style="background:var(--btn-blue-bg);border:1px solid var(--btn-blue-border);color:var(--btn-blue-text);border-radius:3px;width:18px;height:18px;font-size:11px;cursor:pointer;padding:0;line-height:1;">✈</button> <button onclick="doAllShipped('${r.uuid||r.id}')" title="All Shipped — sets Shipped = Received, prompts for Shipment ID" style="background:var(--btn-green-bg);border:1px solid var(--btn-green-border);color:var(--btn-green-text);border-radius:3px;width:18px;height:18px;font-size:11px;cursor:pointer;padding:0;line-height:1;">✓</button></td>
+      <td style="text-align:center;white-space:nowrap;"><button onclick="doAllArrived('${r.uuid||r.id}')" title="All arrived — one press books the full order in. Undo shows for 8 seconds." style="background:var(--btn-blue-bg);border:1px solid var(--btn-blue-border);color:var(--btn-blue-text);border-radius:3px;width:18px;height:18px;font-size:11px;cursor:pointer;padding:0;line-height:1;">✈</button> <button onclick="doAllShipped('${r.uuid||r.id}')" title="All Shipped — sets Shipped = Received, prompts for Shipment ID" style="background:var(--btn-green-bg);border:1px solid var(--btn-green-border);color:var(--btn-green-text);border-radius:3px;width:18px;height:18px;font-size:11px;cursor:pointer;padding:0;line-height:1;">✓</button></td>
 
-      <td class="sasCell">${r.issueType&&r.issueType!=='—'?`<span data-issue="1" class="sasFlag" title="Issue: ${r.issueType}${r.issueQty?' — '+r.issueQty+' unit'+(r.issueQty===1?'':'s'):''}">⚑</span>`:''}<a class="sas-btn" href="${r.sas}" target="_blank" style="font-size:10px;padding:2px 5px;">SAS</a></td>
+      <td class="sasCell">${r.issueType&&r.issueType!=='—'?`<span data-issue="1" class="sasFlag" title="Issue: ${r.issueType}${r.issueQty?' — '+r.issueQty+' unit'+(r.issueQty===1?'':'s'):''}">⚑</span>`:''}<a class="sas-btn" href="${r.sas}" target="_blank">SAS</a></td>
       <td class="td-left">
         <div class="stack-date" style="gap:1px;">
           <div class="s-date" style="font-size:12px;"${r.dateFromSku?' title="No date on the Purchase Sheet — this is the order date in the SKU"':''}>${r.date}${r.dateFromSku?'<span style="font-size:9.5px;font-weight:700;color:var(--text3);margin-left:4px;">SKU</span>':''}</div>
@@ -218,7 +218,7 @@ function renderPrepRows(data){
           if(!_seen.length)return '';
           return _seen.map(x=>`<div class="issTag" onclick="openIssueModal('${r.uuid||r.id}')" title="Open the issue — ${esc(x.t)}${x.q?' · '+x.q+' unit'+(x.q===1?'':'s'):''}. Click to change or close it.">&#9873; ${esc(x.t)}${x.q?` &middot; ${x.q}`:''}</div>`).join('');})()}
         <button onclick="openIssueModal('${r.uuid||r.id}')" id="ib-${r.id}"
-          style="padding:4px 10px;background:transparent;border:1px dashed var(--border2);color:var(--text3);border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;min-width:32px;"
+          class="pIssB"
           title="Raise an issue against this row">+ issue</button>
         ${(()=>{const _tg=(typeof _rowStateTag==='function'&&!_ocAsked(r))?_rowStateTag(r):null;   /* b657: an order check's own chip says With Jack */   /* Jack, 15 Sep: "where are all of these?" — the row says whose it is */
           return _tg?`<div class="ownTag" style="color:${_tg.col};border-color:${_tg.col}55;" title="${esc(_tg.tip||'')}">${esc(_tg.t)}</div>`:'';})()}
@@ -239,7 +239,7 @@ function renderPrepRows(data){
           if(_q)return `<div class="qryTag" onclick="openQuery('${r.uuid||r.id}')" title="${esc(_q.ask||'')}${_q.note?' — “'+esc(_q.note)+'”':''} — asked by ${esc(_q.by||'')} ${_qryWhen(_q.at)} · with ${_rs.state==='asked'?'Jack':'the admin team'}. The answer comes back in the VA Note.">&#10148; Admin team</div>`;
           const _aq=_rs.query;
           if(_aq&&_aq.answer==='more-coming'&&r.expectedDelivery&&String(r.expectedDelivery).slice(0,10)>=todayISO())return `<div class="qryTag ok" title="${esc(_aq.answeredBy||'')} answered ${_qryWhen(_aq.answeredAt)}: more is still coming${_aq.reply?' — “'+esc(_aq.reply)+'”':''}. See the VA Note.">&#10003; Due ${new Date(r.expectedDelivery).toLocaleDateString('en-GB',{day:'2-digit',month:'short'})}</div>`;
-          if(_qryOwed(r)>0&&!['Delivered','In Warehouse','Returned'].includes(r.status)&&!/missing|not arrived/i.test(String(r.issueType||'')))return `<button class="qryAsk" onclick="openQuery('${r.uuid||r.id}')" title="Not an issue — a question for Sarah: is more of this still on the way?">? ask</button>`;
+          if(_qryOwed(r)>0&&!['Delivered','In Warehouse','Returned'].includes(r.status)&&!/missing|not arrived/i.test(String(r.issueType||'')))return `<button class="qryAsk" onclick="openQuery('${r.uuid||r.id}')" title="Not an issue — a question for Sarah: is more of this still on the way?">? ask</button>${(typeof jkCancBtn==='function')?jkCancBtn(r):''}`;
           return '';})()}${asinChkTile(r,'sheet')}
       </td>
       <td><input class="ci ci-num" type="number" value="${r.ship}" onchange="uf('${r.uuid||r.id}','ship',+this.value);debounce('stats',renderStats);" tabindex="-1"></td>
@@ -599,10 +599,9 @@ async function ocJoin(A,auto){
   const ans=Object.assign({},_ocAnsAll(A,P.stuck));
   let n=0,bad=false;
   for(const o of P.lone)for(const x of o.rows.filter(y=>!y.archived&&_owedUnits(y)>0&&!_ocAsked(y)&&!_pcHold(y))){
-    const keepR=JSON.parse(JSON.stringify(x.resolution||null)),keepN={n:x.vaNote,b:x.vaNoteBy,a:x.vaNoteAt};
     _ocIntoJack(x,who,now,from,true,_ocSortAt(P.stuck));
     x.resolution.ordChk=Object.assign({},x.resolution.ordChk,{ans:Object.assign({},ans,x.resolution.ordChk.ans||{}),joined:true});
-    try{await _mustSave(x);n++;}catch(e){x.resolution=keepR;x.vaNote=keepN.n;x.vaNoteBy=keepN.b;x.vaNoteAt=keepN.a;bad=true;break;}
+    try{await _mustSave(x);n++;}catch(e){bad=true;break;}
   }
   try{logAudit('Order check — orders added',`${A} — ${n} order line${n===1?'':'s'} ticked delivered with nothing booked in`);}catch(e){}
   toast(bad?`Stopped after ${n} — a save didn’t go through. Press it again.`:auto?`Nothing of that order is booked in either — it’s on this check now`:`Added to the check — the card adds it up again`,bad?'er':'ok');
@@ -622,7 +621,7 @@ async function ocSarahToBecki(rid){
     amzDelivered:{by:q.rejectedBy||'Jack',at:now,sentBy:who,how:'order-check',need:b.need,ocAt:d.at||''}});
   r.vaNote=((r.vaNote||'').trim()?(r.vaNote.trim()+'\n'):'')+`${who} ${dd}: Jack checked every order — ${fmt(b.need)} really missing. Becki: check the shelves for ${fmt(b.need)}`;
   r.vaNoteBy=who;r.vaNoteAt=now;r._dirty=true;
-  try{await _mustSave(r);}catch(e){r.resolution=keep;r.vaNote=keepN.n;r.vaNoteBy=keepN.b;r.vaNoteAt=keepN.a;toast('Didn’t save — nothing was recorded','er');return;}
+  try{await _mustSave(r);}catch(e){toast('Didn’t save — nothing was recorded','er');return;}
   try{logAudit('Sent to the warehouse to check',`${r.sku||r.asin||''} — ${b.need} really missing (Jack’s order check)`);}catch(e){}
   toast(`Sent to Becki — she checks the shelves for ${fmt(b.need)}`,'ok');
   renderAdmin();try{renderPrep();renderJack();}catch(e){}
@@ -1530,7 +1529,7 @@ function _blockRcvdBelowSent(r,want){
   const out=_sentOut(r);
   if((parseInt(want)||0)>=out||out<=0)return false;
   const ids=(r.allShipIds&&r.allShipIds.length?r.allShipIds:[r.shipId]).filter(Boolean).join(', ');
-  toast(`${out} unit${out===1?'':'s'} are already on ${ids||'a shipment'} — undo the send first, then change what arrived`,'er');
+  toast(`${out} already went on ${ids||'a shipment'}, so received cannot be less than ${out}. More arrived? Type the new total, or +2 to add 2. Sent the wrong amount? Undo the send (↺) first.`,'er');
   return true;
 }
 /* Jack, 5 Sep: "8 arrive today, 2 tomorrow — she types +2, it becomes 10."
@@ -2110,8 +2109,17 @@ function openEdit(id){
   const srEl=document.getElementById('f-sheetRow');if(srEl)srEl.value=r.sheetRow||'';
   _selKeep('f-prepStatus',r.prepStatus||'Pending');
   tbq();
+  _editSnap={id:String(id),sent:_sentOut(r),v:{}};
+  Object.values(_EDIT_F).forEach(f=>{const el=document.getElementById(f);if(el)_editSnap.v[f]=el.value;});
   om('addModal');
 }
+/* b700: what the form showed when it opened. Another laptop can stamp or book in the row while it is open; the form used to
+   write its old figures back over that and wipe the shipment. Only what was changed in the form is saved now. */
+let _editSnap=null;
+const _EDIT_F={date:'f-date',oid:'f-oid',sup:'f-sup',acct:'f-acct',prod:'f-prod',asin:'f-asin',ean:'f-ean',dg:'f-dg',sku:'f-sku',vat:'f-vat',
+  exp:'f-exp',aqty:'f-aqty',bun:'f-bun',bqty:'f-bqty',subSave:'f-subSave',status:'f-status',rcvd:'f-rcvd',issueType:'f-issueType',issueQty:'f-issueQty',
+  ship:'f-ship',shipId:'f-shipId',sent:'f-sent',reimb:'f-reimb',pri:'f-pri',notes:'f-notes',vaNote:'f-vaNotes',expectedDelivery:'f-expectedDelivery',
+  sheetRow:'f-sheetRow',prepStatus:'f-prepStatus'};
 function clearForm(){
   document.querySelectorAll('#addModal option[data-extra]').forEach(o=>o.remove());
   /* f-ean was never cleared: Add New Row after editing a row saved the last
@@ -2789,6 +2797,15 @@ function saveRowForm(){
     allShipIds:existing?.allShipIds?existing.allShipIds.slice():[],
   };
   if(!r.sku||!r.sup){toast('SKU and Supplier required','er');return;}
+  if(existing&&_editSnap&&_editSnap.id===String(editId)){
+    const moved=_sentOut(existing)!==_editSnap.sent;   /* sent (or taken back) on another laptop since this opened */
+    const live=['status','rcvd','ship','shipId','sent'];
+    Object.entries(_EDIT_F).forEach(([k,f])=>{const el=document.getElementById(f);
+      if(!el||existing[k]===undefined)return;
+      if(el.value===_editSnap.v[f]||(moved&&live.includes(k)))r[k]=existing[k];});
+    r.sentDate=r.sent==='Yes'?(existing.sentDate||todayISO()):(existing.sent==='Yes'?'':(existing.sentDate||''));
+    if(moved)toast('Someone changed what was sent on this row while it was open. Their shipment is kept, and your other edits are saved.');
+  }
   // Reconcile segments with any manual ship/shipId changes made in the form.
   (function reconcileSegs(){
     const segs=normaliseSegments(r);
@@ -2844,7 +2861,9 @@ function saveRowForm(){
   if(editId){const i=rows.findIndex(x=>(r.uuid&&x.uuid===r.uuid)||String(x.id)===String(editId)||x.uuid===String(editId));if(i>=0)rows[i]=r;else{toast('Row not found','er');return;}}
   else rows.push(r);
   editId=null;
-  r._dirty=true;saveRow(r);
+  _editSnap=null;
+  r._dirty=true;
+  (wasEdit?_saveOk(r):saveRow(r)).then(ok=>{if(ok===false)renderPrep();else toast(wasEdit?'Row updated ✓':'Row added ✓');});
   if(!wasEdit)ensureRowEan(r);   // new row → auto-fetch its EAN (cached per ASIN)
-  cm('addModal');renderPrep();toast(wasEdit?'Row updated ✓':'Row added ✓');
+  cm('addModal');renderPrep();
 }

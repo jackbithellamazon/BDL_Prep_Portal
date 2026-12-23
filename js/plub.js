@@ -15,7 +15,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 window.LV3=(function(){
 'use strict';
-const BUILD='v56.8 · lav3 · 2026-12-13 · b697';
+const BUILD='v57.7 · lav3 · 2026-12-22 · b706';
 console.log('[PLUB] build',BUILD);
 
 let READY=false;          // true once the new tables are confirmed to exist
@@ -137,6 +137,8 @@ function adoptId(kind,oldId,newId){
     if(D.settings.scoop&&D.settings.scoop[o]!==undefined){D.settings.scoop[nu]=D.settings.scoop[o];delete D.settings.scoop[o];savePrefs();}
     if(D.settings.aliases){Object.keys(D.settings.aliases).forEach(k=>{
       if(String(D.settings.aliases[k])===o)D.settings.aliases[k]=nu;});}
+    if(D.settings.aliasOk){Object.keys(D.settings.aliasOk).forEach(k=>{
+      if(String(D.settings.aliasOk[k])===o)D.settings.aliasOk[k]=nu;});}
   }
   D.purchases.forEach(p=>(p.alloc||[]).forEach(a=>{if(String(a.to)===o)a.to=nu;}));
   const model=kind==='component'?D.components:D.products;
@@ -151,6 +153,19 @@ function adoptId(kind,oldId,newId){
    deleted here (an explicit Delete does that, see deleteComponent_db); and a
    build list is rewritten only for the products whose list changed HERE. */
 let _crPushing=null,_crAgain=false;
+/* b701: when a build list changes, the old one is kept with the time it stopped. Taking back a send made before then puts
+   back the parts that send used, not the parts on today's list. */
+function _oldRecipe(asin,sig){
+  if(!sig)return;
+  const m=D.settings.oldRecipes=Object.assign({},D.settings.oldRecipes||{});
+  m[asin]=(m[asin]||[]).concat({until:new Date().toISOString(),r:JSON.parse(sig)}).slice(-30);
+  savePrefs();
+}
+function recipeAt(p,at){
+  const now=p.recipe||[],t=Date.parse(at||'');if(!t)return now;
+  const o=((D.settings.oldRecipes||{})[p.asin]||[]).find(x=>Date.parse(x.until)>t);
+  return o?o.r.map(([c,q])=>({c,q})):now;
+}
 async function pushCompsRecipes(){
   if(!_crLoadedOK){_saveFailed('products & parts (they never loaded — reload the page)');return;}
   if(_crPushing){_crAgain=true;return _crPushing;}
@@ -188,6 +203,7 @@ async function pushCompsRecipes(){
         const old=(ex.data||[]).map(x=>x.id);let delOk=true;
         for(let i=0;i<old.length;i+=60){const d=await sb.from('lavarion_recipes').delete().in('id',old.slice(i,i+60));if(d.error){delOk=false;failed=true;break;}}
         if(!delOk)continue;
+        _oldRecipe(asin,_recipeSig[asin]);
         if(sig===null)delete _recipeSig[asin];else _recipeSig[asin]=sig;
       }
     }catch(e){failed=true;console.warn('[lav3] components/recipes save failed',e);}
@@ -222,8 +238,10 @@ async function reloadData(){
   if(!_booted||!READY)return false;
   if(_reloading)return _reloading;
   _reloading=(async()=>{
+    await null;   /* b701: the return below ran before _reloading was set, so it was never cleared — one change arriving while
+                     a popup was open and this laptop stopped picking up anybody else's PLUB changes until a refresh */
     try{
-      if(document.querySelector('#lav3Ov1.on,#lav3Ov2.on'))return false;          // never under an open window
+      if(document.querySelector('#lav3Ov1.on,#lav3Ov2.on')){clearTimeout(_rtT);_rtT=setTimeout(()=>{reloadData();},8000);return false;}   // never under an open window — once it shuts
       if(_pushing)await _pushing;
       if(_dirty||LAYERS.some(l=>!l.uuid&&!l._failed)||PURCH.some(p=>!p.uuid&&!p._failed))await pushNow();
       if(window._lv2HasUnsaved())return false;
@@ -237,8 +255,13 @@ async function reloadData(){
         const was=new Map(lavShipments.filter(x=>x&&x.uuid).map(x=>[x.uuid,x])),seen=new Set();
         rows.forEach(d=>{const n=dbToLavShip(d);seen.add(n.uuid);const x=was.get(n.uuid);if(x)Object.assign(x,n);else lavShipments.push(n);});
         for(let i=lavShipments.length-1;i>=0;i--){const x=lavShipments[i];if(x&&x.uuid&&!seen.has(x.uuid))lavShipments.splice(i,1);}}}catch(e){console.warn('[lav3] shipments',e);}
+      /* b700: somebody pressed something while those last reads ran — keep it (this used to swap the older copy over it,
+         before it was saved) and refresh again shortly */
+      if(window._lv2HasUnsaved()){hydrate();try{paint();}catch(e){}clearTimeout(_rtT);_rtT=setTimeout(()=>{reloadData();},4000);return false;}
       await loadCloud({layers,purch});
       hydrate();try{paint();}catch(e){}
+      /* the Undo on screen remembers stock from BEFORE this refresh; pressing it would delete what the other person just did */
+      if(_undoState){_undoState=null;try{const t=$('lav3Toast'),b=t&&t.querySelector('.tundo');if(b)b.remove();}catch(e){}}
       return true;
     }catch(e){console.warn('[lav3] reload',e);return false;}
     finally{_reloading=null;}
@@ -567,6 +590,8 @@ async function _pushOnce(){
           }
         }
         if(delta){
+          /* b700: units sent or received while this save is on its way must not be overwritten by its answer */
+          const _sent0=parseInt(row.remaining)||0,_since=()=>(parseInt(l.rem)||0)-_sent0;
           const rr=await sb.rpc('lav_add_remaining',{p_id:l.uuid,p_delta:delta});
           if(rr.error&&(_noRpc(rr.error)||rr.error.code==='42501')){
             if(_noRpc(rr.error))_remRpc=false;                               // not installed yet (or no permission) — the old way
@@ -579,20 +604,20 @@ async function _pushOnce(){
             let done=false;
             try{const chk=await sb.from('lavarion_stock_layers').select('remaining').eq('id',l.uuid).maybeSingle();
               const want=(parseInt(l._pushedRow.remaining)||0)+delta;
-              if(!chk.error&&chk.data&&(parseInt(chk.data.remaining)||0)===want){done=true;l.rem=want;row.remaining=want;}}catch(e){}
+              if(!chk.error&&chk.data&&(parseInt(chk.data.remaining)||0)===want){done=true;l.rem=want+_since();row.remaining=want;}}catch(e){}
             if(!done){l._failed=Date.now();fails.push(rr.error);continue;}
           }
           else{
             _remRpc=true;
             const v=Array.isArray(rr.data)?(rr.data[0]&&typeof rr.data[0]==='object'?rr.data[0].lav_add_remaining:rr.data[0]):rr.data;
             if(v===null){continue;}                                          // the batch is gone from the database
-            if(v!==undefined&&Number.isFinite(+v)){l.rem=+v;row.remaining=+v;} // the database's answer includes everyone's sends
+            if(v!==undefined&&Number.isFinite(+v)){l.rem=+v+_since();row.remaining=+v;} // the database's answer includes everyone's sends
             /* b697: a batch can never hold more than ever came in. If the database answers above that, a send was
                counted twice — take the excess straight back off and say so in the log. */
             const cap=parseInt(row.qty)||0;
             if(cap>0&&(+v)>cap){const over=(+v)-cap;
               const fx=await sb.rpc('lav_add_remaining',{p_id:l.uuid,p_delta:-over});
-              if(!fx.error){l.rem=cap;row.remaining=cap;
+              if(!fx.error){l.rem=(parseInt(l.rem)||0)-over;row.remaining=cap;
                 try{const o=targetOf(l.tid);logIt('adj',`Stock safety: ${o?o.name:'a batch'} (${dshort(l.date)}) came back with ${fmt(+v)} left of ${fmt(cap)} — a save counted twice; set back to ${fmt(cap)}`);}catch(e){}}}
           }
         }
@@ -768,6 +793,15 @@ const onHand=o=>arrLayers(o).reduce((s,l)=>s+l.rem,0);
    "on order" figures treat the missing units as not coming; Short deliveries still shows them owed. */
 /* a line still coming: not arrived, not closed, and not a short being chased — unless the supplier has
    promised a replacement ("Replacement is coming"), which really is on its way */
+/* 20 Dec 2026 (Jack: "order 10 cases of X ... 168 units"; the list is a MINIMUM; show why): the buy card
+   says cases first, units after, and one line of working per part so the number can be checked. */
+function _buyQtyTxt(Ln){const cq=Ln.caseQty,n=Ln.buyQty||0;
+  return (cq>1&&Ln.cases)?`<b>${fmt(Ln.cases)} case${Ln.cases===1?'':'s'}</b> of ${fmt(cq)} (${fmt(n)} units) ×`:`<b>${fmt(n)}</b> ×`;}
+function _buyWork(lines){try{
+  const out=(lines||[]).slice(0,4).map(Ln=>{const nm=esc(Ln.o.name);
+    if(Ln.raised)return `${nm}: ${fmt(Ln.sendUnits||0)} needed for sends held up right now${(Ln.sendFor&&Ln.sendFor.length)?' ('+esc([...new Set(Ln.sendFor)].slice(0,3).join(', '))+')':''}`;
+    return `${nm}: need ${fmt(Ln.want||0)} for cover + safety − ${fmt(Ln.projAtArrival||0)} here, in hampers or coming = ${fmt(Ln.needRaw||0)}`;});
+  return out.length?'<br><span class="acxSrc">Minimum to order. '+out.join(' · ')+'</span>':'';}catch(e){return '';}}
 const _lnComing=l=>!l.arr&&!l.writtenOff&&(!l.short||!!(l.repl&&(+l.repl.qty||0)>0));
 const onOrder=o=>(o.layers||[]).filter(l=>_lnComing(l)).reduce((s,l)=>s+l.qty,0);
 /* 22 Oct 2026: a written-off remainder is closed, not coming — Dove MD ×2 (Superdrug,
@@ -1117,6 +1151,23 @@ function amzSfLast(){
   let t=0;Object.values(D.settings.sfSold||{}).forEach(v=>{const ms=v&&v.at?new Date(v.at).getTime():0;if(ms>t)t=ms;});
   if(!t){const l=(D.log||[]).find(x=>/^Stock at Amazon from SellerFuse/.test(String(x.txt||'')));t=l&&l.t?new Date(l.t).getTime():0;}
   return t>0?{at:new Date(t).toISOString(),days:(Date.now()-t)/864e5}:null;
+}
+/* b700 (Jack, 20 Dec — "add in last SF update … so I know how up to date it is"): when SellerFuse last
+   brought in sales + Stock at Amazon, how long ago, and when it runs next (Sun, Tue, Thu evenings). Amber past 3 days. */
+function acSfTxt(){
+  /* two clocks (b700): SellerFuse brings SALES in on one run and the STOCK COUNT (at Amazon + on the way) on another —
+     the count is the one every Send figure stands on, so it leads */
+  const s=amzSfLast();let ct=0;Object.values(D.settings.atAmzAt||{}).forEach(v=>{const x=String(v||'');if(!x)return;
+    const ms=new Date(hasZone(x)?x:ukStamp(x.length>10?x.slice(0,16):x.slice(0,10)+'T12:00')).getTime();if(ms>ct)ct=ms;});
+  if(!s&&!ct)return '<b style="color:#fbbf24">SellerFuse: no update yet</b>';
+  const agoOf=d=>d<1/24?'just now':d<1?Math.round(d*24)+'h ago':Math.floor(d)===1?'1 day ago':Math.floor(d)+' days ago';
+  const o=ukParts(new Date()),wd=new Date(Date.UTC(+o.year,+o.month-1,+o.day)).getUTCDay(),late=+o.hour>=21;
+  let k=0;for(;k<7;k++){const w=(wd+k)%7;if([0,2,4].includes(w)&&!(k===0&&late))break;}
+  const nxt=k===0?'tonight':k===1?'tomorrow evening':['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][(wd+k)%7]+' evening';
+  const cd=ct?(Date.now()-ct)/864e5:null,old=cd!=null&&cd>3,warm=cd!=null&&cd>=2,c=old?'#f87171':warm?'#fbbf24':'var(--text2)';
+  const cnt=ct?`Stock at Amazon counted: <b style="color:${c}">${esc(whenTxt(new Date(ct).toISOString()))} UK</b> <span style="color:${c}">(${agoOf(cd)})</span>`:'<b style="color:#fbbf24">Stock at Amazon: never counted</b>';
+  const sal=s?` · sales up to: <b>${esc(whenTxt(s.at))} UK</b> (${agoOf(s.days)})`:'';
+  return `<span title="SellerFuse counts Stock at Amazon and on the way every Sunday, Tuesday and Thursday evening — every Send figure on this page is built on that count, less what has sold since at the planned pace. Sales (7 and 30 days) come in on their own run.">${cnt}${sal} · next count ${nxt}${warm?` · <b style="color:${c}">the count is ${old?'over 3':Math.floor(cd)} days old — what was on its way then may have landed and sold</b>`:''}</span>`;
 }
 function amzLocked(){const s=amzSfLast();return !_amzUnlocked&&!!s&&s.days<=3;}
 function amzUnlock(){
@@ -2814,18 +2865,38 @@ function plAmazonRow(p){
   /* when does the inbound become sellable? Worked from the latest real
      shipment date (spec §32) plus the FBA pipeline — never taken on faith
      as already-sellable, never discounted either (spec §9.2). */
-  let shipEta=null;
+  /* b700 (audit 20 Dec): each shipment SellerFuse still has open is dated from ITS OWN created day (+ the send
+     setting), not all in one lump from the last send recorded in PLUB — an unrecorded send read "landed 3 Dec"
+     (Autosol) and one small new send dragged older stock later. What its list does not explain keeps the old
+     rule. A date already gone is never "on the shelf today": Amazon has it and is checking it in (nothing to
+     chase — Jack), so it counts from the next working day and is marked late. Moving stock is dated from the
+     day it was first seen moving, not from today every day. */
+  const _today=dayISO(),_next=workDaysAfter(_today,1);
+  const _lateFix=t=>{if(t.eta<_today){t.lateSince=t.eta;t.late=true;t.eta=_next;}return t;};
+  const tranches=[];
+  if(movQ>0){const ms=String((D.settings.atAmzMovSince||{})[p.asin]||_cAt||_today).slice(0,10);
+    let e=addCalDays(ms,MOV_DAYS);if(e<_today)e=_today;
+    tranches.push({q:movQ,eta:e,mov:true,since:ms});}
   if(shipQ>0){
     const ships=(typeof lavShipments!=='undefined'?lavShipments:[])
       .filter(x=>x.asin===p.asin&&x.date)
       .sort((a,b)=>String(b.date).localeCompare(String(a.date)));
     const base=ships.length?String(ships[0].date).slice(0,10)
-      :String((D.settings.atAmzAt||{})[p.asin]||dayISO()).slice(0,10);
-    shipEta=workDaysAfter(base,primeDays());
+      :String((D.settings.atAmzAt||{})[p.asin]||_today).slice(0,10);
+    let left=Math.max(0,(amzIn(p)||0)-movQ);const extra=shipQ-left;   /* extra = our own sends Amazon's figure has not caught up with */
+    try{const RN=window.SFRUN;
+      if(left>0&&_cMs&&RN&&RN.at&&Array.isArray(RN.shipments)&&Math.abs(new Date(RN.at).getTime()-_cMs)<=3*60e3){
+        const A=String(p.asin||'').toUpperCase(),dead=/^(CLOSED|CANCELLED|CANCELED|DELETED|ERROR)$/i,atAmzn=/^(DELIVERED|CHECKED_IN|RECEIVING)$/i;
+        const open=[];
+        RN.shipments.forEach(sh=>{const st=String(sh.status||'');if(dead.test(st))return;const c=String(sh.created||'').slice(0,10);if(!/^\d{4}-\d\d-\d\d$/.test(c))return;
+          let q=0;(sh.lines||[]).forEach(l=>{if(String(l.asin||'').toUpperCase()===A)q+=Math.max(0,(parseInt(l.units)||0)-(parseInt(l.received)||0));});
+          if(q>0)open.push({q,c,id:String(sh.id||''),chk:atAmzn.test(st)});});
+        open.sort((x,y)=>y.c.localeCompare(x.c));          /* newest first — the older ones are the likeliest already counted */
+        open.forEach(o=>{if(left<=0)return;const q=Math.min(left,o.q);left-=q;
+          tranches.push(_lateFix({q,eta:workDaysAfter(o.c,primeDays()),ship:o.id,chk:o.chk}));});}}catch(e){}
+    const rest=left+Math.max(0,extra);
+    if(rest>0)tranches.push(_lateFix({q:rest,eta:workDaysAfter(base,primeDays())}));
   }
-  const tranches=[];
-  if(movQ>0)tranches.push({q:movQ,eta:addCalDays(dayISO(),MOV_DAYS),mov:true});
-  if(shipQ>0&&shipEta)tranches.push({q:shipQ,eta:shipEta});
   tranches.sort((a,b)=>String(a.eta).localeCompare(String(b.eta)));
   out.tranches=tranches;
   /* each tranche that lands before the shelf (plus the earlier tranches) dries out counts as
@@ -2968,14 +3039,23 @@ function planComponents(){
      long ago — a part is only needed once they have sold. Each part counts them (× the recipe) as stock it
      already has, so Q4 parts are not bought twice over for hampers sitting in Amazon's warehouse. */
   const builtC={},_aA=D.settings.atAmz||{},_aI=D.settings.atAmzIn||{};
+  /* b700: the same figure the send list uses — a send since the last count is on its way, sales since it are gone. On the bare
+     count, 200 hampers sent this morning were on nobody's list and their parts were asked for again. */
+  const _fin={},_finOf=p=>{if(_fin[p.id]==null){let n=Math.max(0,+_aA[p.asin]||0)+Math.max(0,+_aI[p.asin]||0);
+    try{const a=plAmazonRow(p);if(a&&a.counted!=null)n=Math.max(0,+a.sell||0)+Math.max(0,+a.inb||0);}catch(e){}_fin[p.id]=n;}return _fin[p.id];};
   live.forEach(p=>{
     const d=planDemandOf(p);if(!d||!d.m)return;
+    /* b700 (audit 20 Dec — 161 Reindeer Bird Seeds on the buy list): a line that sells nothing after Christmas, once a
+       send made today can no longer land inside its window, asks for no parts */
+    {const _u=upliftOf(p);if(_u&&_u.quiet&&upTodayIn(_u)){const _q=quietOf(p);if(_q&&_q.src==='zero'){
+      const _ld=new Date(workDaysAfter(dayISO(),primeDays())+'T00:00:00Z'),_md=(_ld.getUTCMonth()+1)*100+_ld.getUTCDate();
+      if(!_upIn(_u,_md))return;}}}
     const ads=(d.mSize!=null?d.mSize:d.m)/30;
     const pu=(_upMeasured(d)&&upliftOf(p))?p:null;   /* Q4 uplift — only the gift / hamper share of a part */
     if(p.type!=='bundle'){selfLines.push({o:p,isProd:true,daily:ads,drivers:[p.name],cycDays:coverOverride(p)||null,mix:[{p:pu,r:ads,cov:coverOverride(p)||cycleDaysN()}]});return;}
     (p.recipe||[]).forEach(rc=>{const c=comp(rc.c);if(!c||c.untracked)return;
       cd[c.id]=(cd[c.id]||0)+ads*rc.q;
-      {const fin=Math.max(0,+_aA[p.asin]||0)+Math.max(0,+_aI[p.asin]||0);if(fin>0)builtC[c.id]=(builtC[c.id]||0)+fin*rc.q;}
+      {const fin=_finOf(p);if(fin>0)builtC[c.id]=(builtC[c.id]||0)+fin*rc.q;}
       cyc[c.id]=(cyc[c.id]||0)+ads*rc.q*(coverOverride(p)||cycleDaysN());
       (drv[c.id]=drv[c.id]||[]).push(p.name+(rc.q>1?' ×'+rc.q:''));
       (mix[c.id]=mix[c.id]||[]).push({p:pu,r:ads*rc.q,cov:coverOverride(p)||cycleDaysN()});});
@@ -2999,7 +3079,12 @@ function planComponents(){
     if(!route){L.state='noroute';return;}
     L.route=route;
     L.lead=route.hi+L.prodDays;
-    const pend=(o.layers||[]).filter(l=>_lnComing(l));
+    /* 20 Dec 2026 (Jack: "late orders still carried as on its way — we will put a fix in"): an order more
+       than 14 days past its due date stops counting as cover (258 Dove LM200, due 21 Aug, still offset the
+       buy on 20 Dec). It stays on the Receive list; the buy card says how many were left out. */
+    const pendAll=(o.layers||[]).filter(l=>_lnComing(l)),_staleCut=addCalDays(today,-14);
+    const pend=pendAll.filter(l=>{const e=String(l.eta2||l.eta1||'').slice(0,10);return !(e&&e<_staleCut);});
+    L.staleQty=pendAll.reduce((t,l)=>t+(l.qty||0),0)-pend.reduce((t,l)=>t+(l.qty||0),0);
     L.pendQty=pend.reduce((t,l)=>t+(l.qty||0),0);
     L.pendNoEta=pend.filter(l=>!(l.eta1||l.eta2)).reduce((t,l)=>t+(l.qty||0),0);
     L.overdue=pend.some(l=>{const e=String(l.eta2||'').slice(0,10);return e&&e<today;});
@@ -3025,7 +3110,15 @@ function planComponents(){
     L.buyQty=need>0?(cq?L.cases*cq:Math.ceil(need)):0;
     L.cost=L.buyQty>0?L.buyQty*(avgCost(o)||0):0;
     const runoutDays=dly?daysCovered(_upL,dly,_eff+inTime,today):Infinity;L.runDays=runoutDays;
-    L.buyByDays=Math.floor(runoutDays-(L.lead+safetyDays()));
+    /* 20 Dec 2026: the run-out now counts hampers already at Amazon, so the part has to arrive, be built
+       AND travel before Amazon empties — take prep days and the trip off too (the send-driven date did). */
+    let _pt=0;try{_pt=(prepDaysN()||0)+(fbaCalDays()||0);}catch(e){}
+    L.ptDays=_pt;
+    /* SWITCHED ON 20 Dec (Jack: "what do you think"): order-by = run-out − (supplier lead + build days + trip
+       to Amazon + 14 safety). Build + trip come from Jack's own settings (Prep days; Amazon check-in, which also
+       learns from real sends and never goes under his figure). Measured 20 Dec: parts go out 1 day after arrival
+       (slow 5), Dec trips 3 days typical (slow 5–7) — the 14 safety days cover a send held back by priorities. */
+    L.buyByDays=Math.floor(runoutDays-(L.lead+safetyDays()+_pt));
     L.buyBy=addCalDays(today,Math.max(0,L.buyByDays));
     if(L.buyQty<=0)L.state=(L.pendQty>0)?'waiting':'safe';
     else if(L.buyByDays<=0)L.state='buy';
@@ -3072,7 +3165,7 @@ function partDatesFromSends(az,byComp){
     if(Lp.lead==null||Lp.state==='noroute'||Lp.state==='nosup')return;
     if(Lp.sendNeed!=null&&!((Lp.inTime||0)>=(Lp.sendUnits||0))){
       if(Lp.buyByDays==null||Lp.sendNeed<Lp.buyByDays){Lp.ownByDays=Lp.buyByDays;Lp.buyByDays=Lp.sendNeed;Lp.buyBy=addCalDays(today,Math.max(0,Lp.sendNeed));Lp.sendDriven=true;}
-      if((Lp.buyQty||0)<(Lp.sendUnits||0)){const cq=Lp.caseQty;Lp.cases=cq?Math.ceil(Lp.sendUnits/cq):null;Lp.buyQty=cq?Lp.cases*cq:Lp.sendUnits;Lp.cost=Lp.buyQty*(avgCost(Lp.o)||0);}
+      if((Lp.buyQty||0)<(Lp.sendUnits||0)){Lp.raised=true;const cq=Lp.caseQty;Lp.cases=cq?Math.ceil(Lp.sendUnits/cq):null;Lp.buyQty=cq?Lp.cases*cq:Lp.sendUnits;Lp.cost=Lp.buyQty*(avgCost(Lp.o)||0);}
     }
     if((Lp.buyQty||0)>0&&!Lp.skip){const head=Lp.lead>=30?30:(Lp.gating?14:7);
       Lp.state=Lp.buyByDays<=0?'buy':Lp.buyByDays<=head?'soon':'upcoming';}
@@ -5190,6 +5283,9 @@ function lossLine(r,u){
   const gap=Math.max(0,((u&&u.gap!=null)?((empty||losing)?Math.max(0,u.gap):0):(empty?land:(losing?Math.max(0,land-Math.max(0,u.end)):0)))-movLead);   /* b635: the empty days before a send lands */
   return{land,empty,emptyDays,emptySince,approx,lostSoFar,capped,toLose:gap*ads*pu,gapDays:Math.round(gap),pu,movSell:!!r.movSell};
 }
+/* b702: one figure for "being lost now" — the Action centre and the Dashboard both read it */
+const _lostRows=az=>((az&&az.rows)||[]).filter(r=>!['waiting','safe','paused','nodata','nocount'].includes(r.state));
+function lostNow(){return _lostRows(plData().az).reduce((t,r)=>t+lossOfRows([r]).lost,0);}
 function lossOfRows(rows,lead,afterSend){
   /* lost = £ a day now; stake = £ lost before a fix lands (the part's lead, if any, plus the trip
      to Amazon) — what the lists sort by, so "empty tomorrow" beats "empty in 11 days".
@@ -5318,7 +5414,9 @@ function vOverview(){
     const msTip=ms?`0 on the shelf at the count — ${fmt(r.mov)} moving between Amazon's warehouses can still be bought (last sale ${dshort(r.lastSold)})`:'';
     const can=(avail(p)||{}).n,d=r.demand||{},day=r.ads||0;
     const money=x=>x==null?'—':'£'+(x<10?x.toFixed(2):fmt(Math.round(x)));
-    const losing=!!u.losing,covered=!losing&&u.slack!=null&&u.slack>fba;
+    /* b700 (Jack, 20 Dec — "if it covers us it's N/A, but if we have no stock in atm and not enough … we need to send more"):
+       a line empty at Amazon right now that the planner still wants more of is never folded away as "covered" — it goes to the top */
+    const losing=!!u.losing,covered=!losing&&!oos&&u.slack!=null&&u.slack>fba;
     const L=lossLine(r,u),typical=profitSrcOf(p)==='typical',pc=d.pace||{},spike=!!pc.spike;
     const mov=(D.settings.atAmzMov||{})[p.asin]||0,inbShip=Math.max(0,(r.inb||0)-mov);
     const dayTxt=day>=10?String(Math.round(day)):day.toFixed(1);
@@ -5401,8 +5499,9 @@ function vOverview(){
       lasts:u.lasts!=null&&r.alloc>0?`lasts ~${fmt(Math.max(1,Math.round(u.lasts)))} days`:'',
       foot:[`<span title="${esc(paceTip(pc))}">${esc(d.label||'')}</span>`,pc.sizeWhy?`sized on the fastest pace — ${esc(pc.sizeWhy)}`:'',r.up?`<span style="color:#c4b5fd" title="Jack, 29 Oct: gift and hamper lines are expected to sell more before Christmas. Forecast days in the window use the measured pace plus this; from the day after, each line's September sales a day (Jack, 21 Nov: sales drop to September volume from 24 Dec), never more than today — a new line a share of today's pace, Reindeer Food and the Christmas Eve Box none. The per-day figure is as measured. Settings, Christmas uplift.">${esc(r.up.txt)}</span>`:''].filter(Boolean).join(' · ')};
     const sendBy=!losing&&!covered&&!gapNow?(u.slack<0?`<b style="color:#fdba74">lands with ${fmt(Math.max(0,Math.floor(u.end-fbaCalDays())))} of the ${u.saf} buffer days left</b>`:u.slack===0?'<b>send today</b>':`send by <b>${dshort(u.by)}</b>`):'';
-    put('send',{k:'send_'+p.id,urg:losing?0:covered?2:1,
-      val:losing?(u.profit!=null?u.profit:day):(-(u.slack||0)*1000+(u.profit||0)),lostDay:lossOfRows([r]).lost,
+    put('send',{k:'send_'+p.id,urg:losing||oos?0:covered?2:1,
+      val:losing||oos?(u.profit!=null?u.profit:day):(-(u.slack||0)*1000+(u.profit||0)),   /* b700: empty now ranks by the money it makes a day, like a losing line */
+      lostDay:lossOfRows([r]).lost,
       chip:losing?[oos?'EMPTY AT AMAZON':'RUNS OUT BEFORE A SEND LANDS','#ef4444']
         :gapNow?(ms?[`0 ON THE SHELF · ${fmt(r.mov)} MOVING, STILL SELLING`,'#fbbf24']:[oos?'EMPTY · STOCK ON ITS WAY':'RUNS OUT · STOCK ON ITS WAY','#fb923c'])
         :covered?['COVERED · ON ITS WAY','#60a5fa']
@@ -5479,8 +5578,8 @@ function vOverview(){
       chip2:HL.lost>=0.5?[`≈ £${fmt(Math.round(HL.stake))} lost even if ${shop?'bought':'ordered'} today`,'#f87171',`≈ £${HL.lost.toFixed(2)} a day, for the days it sits empty before this ${shop?'shop run':'order'} can land and be sent on`]:null,cost:g.cost||0,stake:HL.stake||0,
       chip:shop?(d<0?[chase?`SHOP RUN NOW · ${fmt(-d)} DAY${-d===1?'':'S'} LATE`:`SHOP RUN · ${fmt(-d)} DAY${-d===1?'':'S'} PAST`,'#ef4444']:d===0?['SHOP RUN TODAY','#fb923c']:[`SHOP RUN BY ${dshort(addCalDays(today,d))}`,'#fbbf24'])
         :(d<0?[chase?`ORDER NOW · ${fmt(-d)} DAY${-d===1?'':'S'} LATE`:`${fmt(-d)} DAY${-d===1?'':'S'} PAST ORDER-BY`,'#ef4444']:d===0?['ORDER TODAY','#fb923c']:[`ORDER BY ${dshort(addCalDays(today,d))}`,'#fbbf24']),
-      title:`<b>${esc(g.sup)}</b> — ${lines.slice(0,4).map(Ln=>fmt(Ln.buyQty)+' × '+esc(Ln.o.name)+(Ln.topUp?` <span class="acxSrc">(top-up — ${fmt(Ln.pendQty)} already on order)</span>`:'')).join(', ')}${lines.length>4?' +'+(lines.length-4)+' more':''}`,
-      facts:`${chase?'<b style="color:#fca5a5">'+fmt(wdPast)+' working days past its date — '+(shop?'do the shop run now':'order it now')+'</b> · ':''}${fmt(lines.length)} part${lines.length===1?'':'s'}${g.cost?' · about '+gbp(g.cost):''}${holds.length?' · holds up '+esc([...new Set(holds)].slice(0,3).join(', ')):''}${HL.worst&&HL.worst.left<30?` · <b style="color:#fca5a5">${esc(HL.worst.name)} ${HL.worst.left<1?'is empty at Amazon':'empties in '+fmt(Math.max(1,Math.floor(HL.worst.left)))+' day'+(Math.floor(HL.worst.left)===1?'':'s')}</b>`:''}`,
+      title:`<b>${esc(g.sup)}</b> — ${lines.slice(0,4).map(Ln=>_buyQtyTxt(Ln)+' '+esc(Ln.o.name)+(Ln.topUp?` <span class="acxSrc">(top-up — ${fmt(Ln.pendQty)} already on order)</span>`:'')+(Ln.staleQty>0?` <span class="acxSrc">(${fmt(Ln.staleQty)} on an old order not counted — over 14 days late)</span>`:'')).join(', ')}${lines.length>4?' +'+(lines.length-4)+' more':''}`,
+      facts:`${chase?'<b style="color:#fca5a5">'+fmt(wdPast)+' working days past its date — '+(shop?'do the shop run now':'order it now')+'</b> · ':''}${fmt(lines.length)} part${lines.length===1?'':'s'}${g.cost?' · about '+gbp(g.cost):''}${holds.length?' · holds up '+esc([...new Set(holds)].slice(0,3).join(', ')):''}${_buyWork(lines)}${HL.worst&&HL.worst.left<30?` · <b style="color:#fca5a5">${esc(HL.worst.name)} ${HL.worst.left<1?'is empty at Amazon':'empties in '+fmt(Math.max(1,Math.floor(HL.worst.left)))+' day'+(Math.floor(HL.worst.left)===1?'':'s')}</b>`:''}`,
       btns:[[shop?'Bought — it is on the sheet':'Ordered — it is on the sheet','pri',`acDone('${k}')`]]});});
   M.parts.forEach(g=>{if(!g.part||inBuy.has(String(g.part.id)))return;const g2=g.gap||{kind:'none'};
     if(g2.kind==='intime'||g2.kind==='noeta')return;   /* in time = nothing to do; no date shows under Receive */
@@ -5601,6 +5700,9 @@ function vOverview(){
       ${now.length?now.map((x,i)=>rowHtml(x,lane==='send'?i+1:null)).join(''):(cov.length?'':'<div class="acxEmpty">Nothing to do here.</div>')}
       ${cov.length?`<details class="acOff"><summary>${fmt(cov.length)} covered by what is on its way — open to see them</summary>${cov.map((x,i)=>rowHtml(x,now.length+i+1)).join('')}</details>`:''}
       ${off.length?`<details class="acOff"><summary>${fmt(off.length)} snoozed or done</summary>${off.map(x=>rowHtml(x)).join('')}</details>`:''}
+      ${lane==='send'?(()=>{/* b700 (Jack: "where is Tea & Biscuits?"): empty at Amazon, yet nothing to send because what is on its way covers it — said, not hidden */
+        const W=((M.PE&&M.PE.az&&M.PE.az.rows)||[]).filter(r=>r.state==='waiting'&&(r.sell||0)<=0&&(r.inb||0)>0&&(r.want||0)>0&&!r.p.archived);
+        return W.length?`<div class="acPaused" title="The planner looked at these: they are empty (or nearly) at Amazon, but the stock already on its way is enough for when a send made today would land. Nothing to build or send.">Empty at Amazon, nothing to send — covered by what is on its way: ${W.map(r=>{const t=(r.tranches||[])[0];return `<span><b style="color:var(--text2)">${esc(r.p.name)}</b> <i>(${fmt(r.inb)} on the way${t?`, first ${fmt(t.q)} ${t.late?'late — Amazon is checking it in':'due '+dshort(t.eta)}`:''})</i></span>`;}).join(' · ')}</div>`:'';})():''}
       ${paused.length?`<div class="acPaused">Paused — not selling: ${paused.map(p=>{const z=D.settings.acPause[p.asin]||{};return `<span>${esc(p.name)} <i>(${esc(z.by||'someone')}${z.at?', '+dshort(String(z.at).slice(0,10)):''})</i> <a href="javascript:void(0)" onclick="LV3.acUnpause('${p.asin}')">selling again</a></span>`;}).join(' · ')}</div>`:''}
       </div>
     </section>`;};
@@ -5629,8 +5731,8 @@ function vOverview(){
     ${kpi2('done','Today',doneToday.length,'#4ade80','sent · received · ordered · snoozed · moved')}
     ${(()=>{const W=whNow();return `<div class="kpi clk" style="--rail:#fbbf24" title="PLUB parts on the shelf, not sent yet, at what they cost${W.noCost?` — ${fmt(W.noCost)} units have no cost yet, so it is a little more`:''} · click for the biggest by £" onclick="LV3.go('health');setTimeout(()=>{const e=[...document.querySelectorAll('.shPanel .ph .t')].find(x=>/In the warehouse now/.test(x.textContent));if(e)e.scrollIntoView({block:'start'});},250)"><div class="k">Warehouse stock</div><div class="v" style="color:#fbbf24">£${fmt(Math.round(W.v))}</div><div class="s">${fmt(Math.round(W.u))} units at cost · £${fmt(Math.round(W.ordV))} on order</div></div>`;})()}
   </div>
-  <div class="acSeen">${seenTxt.length?'Opened today: <b>'+seenTxt.join('</b> · <b>')+'</b>':'<b style="color:#fbbf24">Not opened by anyone today yet</b>'}</div>
-  ${(()=>{const az=(M.PE&&M.PE.az)||{rows:[]};const rows=(az.rows||[]).filter(r=>!['waiting','safe','paused','nodata','nocount'].includes(r.state));
+  <div class="acSeen">${acSfTxt()}</div>
+  ${(()=>{const az=(M.PE&&M.PE.az)||{rows:[]};const rows=_lostRows(az);
     const all=rows.reduce((t,r)=>t+lossOfRows([r]).lost,0),snd=rows.filter(r=>r.alloc>0).reduce((t,r)=>t+lossOfRows([r]).lost,0),parts=Math.max(0,all-snd);
     const money=x=>'£'+(x<10?x.toFixed(2):fmt(Math.round(x)));
     return all>=0.5?`<div class="acLost"><b>≈ ${money(all)} a day being lost now</b>${snd>=0.5?` · <span style="color:#86efac">${money(snd)} on lines you can send today</span>`:''}${parts>=0.5?` · <span style="color:#fdba74">${money(parts)} waiting on parts</span>`:''}</div>`:'';})()}
@@ -5871,7 +5973,7 @@ function vProducts(){
    ignores min-width — Product only had a min-width, so it got whatever the pixel-width columns left, and on a laptop
    that was nothing. Product now always keeps PF_NAME px. When every column at full width won't fit, the others shrink
    towards a floor (PF_COL, or more for Stock needed / Next step), wide ones giving most; below that the panel scrolls sideways with the names pinned left. */
-const PF_NAME=240,PF_COL=66,PF_ND=190,PF_NEXT=88,PF_DAY=78;
+const PF_NAME=260,PF_COL=70,PF_ND=215,PF_NEXT=112,PF_DAY=80;   /* b698 (Jack, 14 Dec, Mac screenshot): the old floors clipped "short", "~29/12", "GET PARTS" — scroll sideways before clipping */
 function prodFit(){
   const t=document.querySelector('#lav3View table.prodT');if(!t||!t.tHead)return;
   const pan=t.parentElement,cells=[...t.tHead.rows[0].cells];if(!cells.length)return;
@@ -5981,9 +6083,14 @@ function selVat(v){
 /* Bulk archive / delete. Deleting several at once is exactly when a mistake
    costs the most, so it spells out the total and goes one row at a time
    through the same permanent delete a single row uses. */
+/* b700: archiving in bulk (and archiving a part) only changed the screen — they came back after a refresh */
+function _archSet(o,on,isProd){
+  o.archived=on;if(o._src)o._src.archived=on;
+  if(isProd){if(o._src&&typeof saveLavAsin==='function')saveLavAsin(o._src);}else saveCompsRecipes();
+}
 function selArchive(on){
   snap();let n=0;
-  D.products.forEach(p=>{if(SEL.has(p.id)&&!!p.archived!==on){p.archived=on;n++;}});
+  D.products.forEach(p=>{if(SEL.has(p.id)&&!!p.archived!==on){_archSet(p,on,true);n++;}});
   save();SEL.clear();render();
   toastUndo(`${fmt(n)} product${n===1?'':'s'} ${on?'archived':'restored'}`,'ok');
 }
@@ -6067,7 +6174,7 @@ function cselTrack(on){
 }
 function cselArchive(on){
   snap();let n=0;
-  D.components.forEach(c=>{if(CSEL.has(c.id)&&!!c.archived!==on){c.archived=on;n++;}});
+  D.components.forEach(c=>{if(CSEL.has(c.id)&&!!c.archived!==on){_archSet(c,on,false);n++;}});
   save();CSEL.clear();render();
   toastUndo(`${fmt(n)} component${n===1?'':'s'} ${on?'archived':'restored'}`,'ok');
 }
@@ -6128,11 +6235,16 @@ function prodLine(p){
   const sf=sfSoldOf(p),d=(R&&R.demand)||planDemandOf(p),day=d&&d.m>0?d.m/30:null;
   const sell=atAmz(p),inb=R&&R.inb!=null?R.inb:(amzIn(p)||0),eta=(R&&R.inbEta)||null;
   const ms=!!(R&&R.movSell);   /* b685: 0 on the shelf, moving between Amazon's warehouses, still selling */
-  let left=null,gap=0,leftTip='',trs=(R&&Array.isArray(R.tranches)&&R.tranches.length)?R.tranches:(inb>0&&eta?[{q:inb,eta}]:[]);
+  let left=null,gap=0,legs=[],leftTip='',trs=(R&&Array.isArray(R.tranches)&&R.tranches.length)?R.tranches:(inb>0&&eta?[{q:inb,eta}]:[]);
   if(day&&sell!=null){
     const W=shelfWalk(sell,day,trs,dayISO());trs=W.tranches;
-    if(ms&&inb>0){left=W.total;leftTip=`0 on the shelf, but ${fmt(R.mov)} are moving between Amazon's warehouses and still selling (last sale ${dshort(R.lastSold)}). With the ${fmt(inb)} on the way in all: ~${Math.floor(W.total)} days at ${day.toFixed(1)} a day.`;}
-    else if(inb>0&&W.gap){left=W.own;gap=W.gap;
+    if(ms&&inb>0){
+      /* b698: the units moving between Amazon's warehouses are selling now — walk them as on the shelf, so a later empty
+         spell still shows (Hot Choc: 186 moving + 304 ~29/12 at 51 a day said "9d", hiding ~6 empty days before the 304) */
+      const mq=(trs||[]).filter(x=>x.mov).reduce((t,x)=>t+(+x.q),0),W2=shelfWalk(sell+mq,day,(trs||[]).filter(x=>!x.mov),dayISO());
+      if(W2.gap){left=W2.own;gap=W2.gap;legs=W2.legs||[];}else left=W.total;
+      leftTip=`0 on the shelf, but ${fmt(R.mov)} are moving between Amazon's warehouses and still selling (last sale ${dshort(R.lastSold)}). With the ${fmt(inb)} on the way in all: ~${Math.floor(W.total)} days at ${day.toFixed(1)} a day.`+(gap?` But it runs empty ${legs.map(l=>`${dshort(l.from)}–${dshort(l.to)}`).join(' and ')} before the rest lands.`:'');}
+    else if(inb>0&&W.gap){left=W.own;gap=W.gap;legs=W.legs||[];
       leftTip=`${fmt(sell)} at Amazon last ~${Math.floor(W.own)} days, then about ${fmt(gap)} days empty in all before the last of the ${fmt(inb)} on the way lands (${W.tranches.map(x=>`${fmt(x.q)} ~${dshort(x.eta)}`).join(', ')}) — empty ${W.legs.map(l=>`${dshort(l.from)}–${dshort(l.to)}`).join(' and ')}`;}
     else if(inb>0){left=W.total;leftTip=`${fmt(sell)} at Amazon + ${fmt(inb)} on the way, at ${day.toFixed(1)} a day`;}
     else{left=W.own;leftTip=`${fmt(sell)} at Amazon at ${day.toFixed(1)} a day`;}
@@ -6144,7 +6256,7 @@ function prodLine(p){
     if(a30>0||a7>0){const r=a30>0?a7/a30:9;
       if(r>=1.3)trend={k:'up',t:'▲',tip:`Selling faster: ${fmt(sf.u7)} in the last 7 days vs ${fmt(sf.u30)} in 30`};
       else if(r<=0.7)trend=(sell===0&&!ms)?{k:'out',t:'empty',tip:'Slower this week — it is empty at Amazon'}:{k:'down',t:'▼',tip:`Slower: ${fmt(sf.u7)} in the last 7 days vs ${fmt(sf.u30)} in 30`};}}
-  return{R,sf,d,day,sell,inb,eta,trs,left,gap,leftTip,leftCol,trend,ms,mov:R?R.mov||0:0,lastSold:R?R.lastSold||null:null};
+  return{R,sf,d,day,sell,inb,eta,trs,left,gap,legs,leftTip,leftCol,trend,ms,mov:R?R.mov||0:0,lastSold:R?R.lastSold||null:null};
 }
 /* b669 (Jack, 8 Nov: "the estimated amount of stock we need full stop — what the normal planner thinks"): what the
    Planner wants you to hold right now = what sells until a send made today lands (landIso) + the cover it wants on
@@ -6182,7 +6294,7 @@ function q4LineOf(p){
 }
 /* Stock needed, drawn wide: the Planner's figure, what you hold against it, short or spare, a bar of where the stock
    is (at Amazon · on the way · can build — the three columns beside it), and the reason in words, not a hover */
-function needCell(p){
+function needCell(p,PL){
   const N=needOf(p);
   if(!N)return '<span class="dim">&mdash;</span>';
   if(N.none)return `<span class="dim" style="font-size:14px">&mdash;</span><div class="sldSub">${N.none}</div>`;
@@ -6196,7 +6308,8 @@ function needCell(p){
   const bar=`<div class="ndBar">${seg('amz',N.amz)}${seg('otw',N.inb)}${seg('bld',N.build)}${N.short>0?seg('gap',N.short):''}${N.short<0?`<u style="left:${w(N.need)}%"></u>`:''}</div>`;
   const verdict=N.short>0?`<span class="ndV bad">short ${fmt(N.short)}</span>`:`<span class="ndV ok">${N.short===0?'just right':fmt(-N.short)+' spare'}</span>`;
   return `<div class="ndC" title="${esc(tip)}"><div class="ndTop"><span class="mono b ndN">${fmt(N.need)}</span><span class="ndHave">have <b>${fmt(N.have)}</b></span>${verdict}</div>${bar}`
-    +`<div class="ndWhy">${fmt(N.toLand)} until a send lands + ${fmt(N.want)} for ${fmt(N.cov)} days</div>`
+    +`<div class="ndWhy">${fmt(N.toLand)} sells before a send lands ~${dshort(N.land)} + ${N.want===0&&N.toLand>0?'none after Christmas':`${fmt(N.want)} for ${fmt(N.cov)} days`}</div>`
+    +(PL&&PL.legs&&PL.legs.length?`<div class="ndWhy" style="color:#fbbf24">empty ${PL.legs.map(l=>`${dshort(l.from)}–${dshort(l.to)}`).join(', ')} before more lands — no send gets there sooner</div>`:'')
     +(N.short>0&&N.coming>0?`<div class="ndWhy">parts on order make ${fmt(Math.min(N.coming,N.short))} of the short</div>`:'')
     +(Q?`<div class="ndQ4">Q4 target <b>${fmt(Q.target)}</b> · ${fmt(Q.sent)} sent · ${Q.left?`<b>${fmt(Q.left)}</b> to go`:'all sent'}</div>`:'')+`</div>`;
 }
@@ -6204,19 +6317,25 @@ function needCell(p){
    cover days at its pace) against what is there + on the way. Within 10% either way = on target. */
 function idealOf(p){
   let R=null;try{R=(plData().azBy||{})[p.id]||null;}catch(e){}
-  if(!R||!(R.want>0))return null;
-  const amz=Math.max(0,+atAmz(p)||0),inb=Math.max(0,+(R.inb!=null?R.inb:(amzIn(p)||0))||0),have=amz+inb,want=Math.round(R.want);
-  return{want,amz,inb,have,gap:want-have,cov:coverDaysOf(p)};
+  if(!R||R.want==null)return null;
+  const amz=Math.max(0,+atAmz(p)||0),inb=Math.max(0,+(R.inb!=null?R.inb:(amzIn(p)||0))||0),want=Math.round(R.want);
+  /* b698 (Jack, 14 Dec: "fix the bugs and readability"): it used to set the aim against at Amazon + on the way TODAY,
+     so Hot Choc said "354 over" while Stock needed said "short 195" — the stock sells before a send lands. Now it is
+     what will still be there when a send made today lands (the Planner's own figure), the same sum as Next step. */
+  const atLand=R.projAtLand!=null?Math.max(0,Math.round(R.projAtLand)):amz+inb;
+  const xmas=want===0&&R.ads>0;   /* sells now, nothing after Christmas (Christmas Eve Box, Reindeer Food) */
+  return{want,amz,inb,have:atLand,atLand,gap:want-atLand,cov:coverDaysOf(p),land:R.landIso,xmas};
 }
 function idealCell(p,PL){
   const I=idealOf(p);
-  if(!I)return '<span class="dim">&mdash;</span><div class="sldSub">no sales figure</div>';
+  if(!I){const N=needOf(p);return `<span class="dim">&mdash;</span><div class="sldSub">${N&&N.none?N.none:'no sales figure'}</div>`;}
+  if(I.xmas)return `<span class="mono b dim" style="font-size:14px" title="${esc(`Christmas only: nothing is planned to sell after Christmas, so the Planner wants none left at Amazon when a send made today lands (~${dshort(I.land)}).`)}">0</span><div class="sldSub" style="color:var(--amb)">Christmas only</div>`;
   const tol=Math.max(2,Math.round(I.want*0.1)),st=I.gap>tol?'short':I.gap<-tol?'over':'ok';
-  const tip=`The Planner aims for ${fmt(I.want)} at Amazon when a send lands — ${I.cov} days of sales${PL&&PL.day?` at ${PL.day.toFixed(1)} a day`:''}.
-You have ${fmt(I.amz)} at Amazon + ${fmt(I.inb)} on the way = ${fmt(I.have)}.
+  const tip=`The Planner aims for ${fmt(I.want)} at Amazon when a send made today lands (~${dshort(I.land)}) — ${I.cov} days of sales${PL&&PL.day?` (${PL.day.toFixed(1)} a day now, the planned pace after it lands)`:''}.
+Of the ${fmt(I.amz)} at Amazon + ${fmt(I.inb)} on the way, about ${fmt(I.atLand)} will still be there then.
 `
-    +(st==='short'?`${fmt(I.gap)} short of the aim.`:st==='over'?`${fmt(-I.gap)} more than the aim is there or on its way.`:'On target (within 10%).');
-  return `<span class="mono b" style="font-size:14px" title="${esc(tip)}">${fmt(I.want)}</span><div class="sldSub idS ${st}" title="${esc(tip)}">have ${fmt(I.have)} · ${st==='short'?`<b>${fmt(I.gap)} short</b>`:st==='over'?`${fmt(-I.gap)} over`:'on target &#10003;'}</div>`.replace('>have '+fmt(I.have)+' · ','>');
+    +(st==='short'?`${fmt(I.gap)} short — that is the send.`:st==='over'?`${fmt(-I.gap)} more than the aim — nothing to send yet.`:'On target (within 10%).');
+  return `<span class="mono b" style="font-size:14px" title="${esc(tip)}">${fmt(I.want)}</span><div class="sldSub idS ${st}" title="${esc(tip)}">${st==='short'?`<b>${fmt(I.gap)} short</b>`:st==='over'?`${fmt(-I.gap)} over`:'on target &#10003;'}</div><div class="sldSub">${fmt(I.atLand)} there ~${dshort(I.land)}</div>`;
 }
 /* Profit a day: what the product earns at the planned pace — the money to rank the table by */
 function profitDayOf(p,PL){const day=(PL||prodLine(p)).day,pu=profitOf(p);return (day>0&&pu!=null)?day*pu:null;}
@@ -6255,12 +6374,12 @@ function prodRow(p){
     <td style="text-align:center;box-shadow:inset 3px 0 0 ${_rail}" onclick="event.stopPropagation()">
       <input type="checkbox" ${SEL.has(p.id)?'checked':''} onclick="LV3.selOne('${p.id}',this.checked)"></td>
     <td class="l"><span class="chev">&#9654;</span>
-      <div style="display:inline-block;vertical-align:middle;max-width:none">
+      <div style="display:inline-block;vertical-align:middle;max-width:calc(100% - 22px)">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="pname">${esc(p.name)}</span>
           <span class="chip ${p.type}">${typeLabel(p.type)}</span></div>
         <div class="pmeta mono" onclick="event.stopPropagation()">${asinBtn(p.asin)}${p.sku?' · '+esc(p.sku):''}${p.type==='bundle'?' · '+p.recipe.length+' part'+(p.recipe.length===1?'':'s'):''}</div>
-        ${lim&&a.n===0?`<div class="blocked" title="${esc('out of '+lim.name+(onOrder(lim)?' · '+fmt(onOrder(lim))+' on order':' · nothing on order'))}">out of ${esc(lim.name)}${onOrder(lim)?` · ${fmt(onOrder(lim))} on order`:' · nothing on order'}</div>`
+        ${lim&&a.n===0?`<div class="blocked" style="white-space:normal" title="${esc('out of '+lim.name+(onOrder(lim)?' · '+fmt(onOrder(lim))+' on order':' · nothing on order'))}">out of ${esc(lim.name)}${onOrder(lim)?` · ${fmt(onOrder(lim))} on order`:' · nothing on order'}</div>`
           :lim?`<div class="pmeta" style="color:var(--amb)">${esc(lim.name)} limits it</div>`:''}
       </div></td>
     <td onclick="event.stopPropagation()">${(()=>{const v=atAmz(p),inb=amzIn(p),age=atAmzAge(p);
@@ -6272,17 +6391,17 @@ function prodRow(p){
           age==null?'counted'
           :stale?`<span style="color:var(--amb)">${age}d old</span>`
           :age===0?esc(whenTxt((D.settings.atAmzAt||{})[p.asin],true)||'today')
-          :`${age}d ago`}</div>${PL.ms?`<div class="sldSub" style="color:var(--amb);font-weight:700" title="${esc(`0 on the shelf at the count — ${fmt(PL.mov)} moving between Amazon's warehouses can still be bought. Last sale ${dshort(PL.lastSold)}.`)}">${fmt(PL.mov)} moving · still selling</div>`:''}`;})()}</td>
+          :`checked ${age}d ago`}</div>${PL.ms?`<div class="sldSub" style="color:var(--amb);font-weight:700" title="${esc(`0 on the shelf at the count — ${fmt(PL.mov)} moving between Amazon's warehouses can still be bought. Last sale ${dshort(PL.lastSold)}.`)}">${fmt(PL.mov)} moving · still selling</div>`:''}`;})()}</td>
     ${COL('pInb')?`<td>${PL.inb>0?`<span class="mono b" style="font-size:14px;color:var(--blu)">${fmt(PL.inb)}</span><div class="sldSub">${inbWhen(PL)}</div>`:'<span class="dim">—</span>'}</td>`:''}
     ${COL('pIdeal')?`<td>${idealCell(p,PL)}</td>`:''}
     ${COL('pLeft')?`<td title="${esc(PL.leftTip||'')}">${PL.left==null?'<span class="dim">—</span>'
-      :`<span class="mono b" style="font-size:14px;color:${PL.leftCol}">${PL.sell===0&&!PL.gap&&!(PL.inb>0)?'empty':fmt(Math.floor(PL.left))+'d'}</span>${PL.gap?`<div class="sldSub" style="color:#f87171;font-weight:800">then ${fmt(PL.gap)}d empty</div>`:PL.inb>0&&PL.left!=null?`<div class="sldSub">incl. on the way</div>`:''}`}</td>`:''}
+      :`<span class="mono b" style="font-size:14px;color:${PL.leftCol}">${PL.sell===0&&!PL.ms&&(PL.gap||!(PL.inb>0))?'empty':fmt(Math.floor(PL.left))+'d'}</span>${PL.gap?`<div class="sldSub" style="color:#f87171;font-weight:800">${PL.sell===0&&!PL.ms?`for ~${fmt(PL.gap)}d more`:`then ${fmt(PL.gap)}d empty`}</div>`:PL.inb>0&&PL.left!=null?`<div class="sldSub">incl. on the way</div>`:''}`}</td>`:''}
     <td><span class="num" style="color:${col}">${a.kind==='norecipe'?'—':fmt(a.n)}</span>
       <div class="pmeta">${a.kind==='build'?'buildable':a.kind==='norecipe'?'on the shelf':'in stock'}</div>
       ${(()=>{const R=a.kind==='build'?(plData().azBy||{})[p.id]:null,hf=R&&R.limHeld;   /* b666 */
         return hf&&hf.length&&R.buildCap!=null&&R.buildCap<a.n?`<div class="pmeta" style="color:#7dd3fc;font-weight:600" title="${esc(`${R.lim?R.lim.name:'A part'} is kept for ${hf.join(', ')} first (Q4 tab → Settings ▾ → goes first) — ${fmt(R.buildCap)} can be built once that is kept back.`)}">${fmt(R.buildCap)} after ${esc(hf[0])}</div>`:'';})()}
       </td>
-    ${COL('pNeed')?`<td class="ndTd">${needCell(p)}</td>`:''}
+    ${COL('pNeed')?`<td class="ndTd">${needCell(p,PL)}</td>`:''}
     ${COL('pIncoming')?`<td>${(()=>{
       /* This column used to print a paragraph per line — two product names, two
          dates — in a 130px cell, so it wrapped, clipped and told you nothing at
@@ -6328,9 +6447,10 @@ function prodRow(p){
       const R=(plData().azBy||{})[p.id];
       if(!R)return '<span class="dim">&mdash;</span>';
       const blockedBuild=(R.state==='act'||R.state==='critical')&&R.buildCap===0;
-      const k=blockedBuild?'parts':R.state;
-      const SHORT={critical:'SEND NOW',act:'SEND',parts:'GET PARTS',gap:'GAP',waiting:'WAIT',watch:'WATCH',safe:'SAFE',paused:'NOT PLANNED',nodata:'NO SALES',nocount:'COUNT IT'};
-      const chip='<span style="display:inline-block;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:800;white-space:nowrap;color:#14120f;background:'+plStateCol(k)+'">'+(SHORT[k]||k)+'</span>';
+      const xmasOver=R.state==='waiting'&&R.want===0&&R.ads>0;   /* b698: Christmas only, and a send today lands after it */
+      const k=blockedBuild?'parts':xmasOver?'xmas':R.state;
+      const SHORT={critical:'SEND NOW',act:'SEND',parts:'GET PARTS',gap:'GAP',waiting:'WAIT',xmas:'TOO LATE',watch:'WATCH',safe:'SAFE',paused:'NOT PLANNED',nodata:'NO SALES',nocount:'COUNT IT'};
+      const chip='<span style="display:inline-block;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:800;white-space:nowrap;color:#14120f;background:'+(k==='xmas'?'#9ca3af':plStateCol(k))+'">'+(SHORT[k]||k)+'</span>';
       if(R.protDays==null)return `<div style="display:flex;flex-direction:column;gap:3px;align-items:center;cursor:pointer" onclick="LV3.openPlanRow('${p.id}')">${chip}${(k==='paused'&&hubSkipped(p))?`<button class="sldFix" title="Marked as not selling. Click if it is selling again — the planner picks it up on the spot." onclick="event.stopPropagation();LV3.plUnskip('${esc(p.asin)}')">selling again?</button>`:''}</div>`;
       /* Jack, 30 Oct: "audit and improve this". The big number was days of protection — a second days figure that
          never quite matched Days left (Decaf 39 vs 36), and "send 17 · 0 now" said nothing. Now WHEN to act on top,
@@ -6362,11 +6482,18 @@ function prodRow(p){
         top='~'+on(pd-trig);topCol='var(--grn)';tip+=` Next send due ~${on(pd-trig)}, when it drops to ${trig} days.`;
         if(a.n===0&&lim)line('next send · 0 buildable','var(--amb)',`Nothing can be built for the next send — ${lim.name}${onOrder(lim)>0?` (${fmt(onOrder(lim))} on order)`:' (none on order)'}`);
         else line('next send due','var(--text3)');
+      }else if(xmasOver){
+        top='';tip=`Christmas only: a send made today lands ~${dshort(R.landIso)} (${fba} days), after Christmas, so the Planner sends none. `+tip;
+        line(`Christmas only — a send today lands ~${dshort(R.landIso)}`,'var(--text3)');
+        if(PL.legs&&PL.legs.length)line(`empty ${PL.legs.map(l=>`${dshort(l.from)}–${dshort(l.to)}`).join(', ')}`,'#f87171');
       }else if(R.state==='waiting'){
         /* Jack, 30 Oct: "wait for what?" — the part a send today would land with */
         const t=(R.tranches||[]).filter(x=>x&&x.eta&&(!R.landIso||x.eta<=R.landIso)).sort((x,y)=>x.eta<y.eta?-1:1).slice(-1)[0];
         top=t?'~'+dshort(t.eta):'';topCol='#93c5fd';tip=(R.why?R.why+' ':'')+tip;
         if(t)line(`for ${fmt(t.q)} on the way`,'#93c5fd');
+        /* b698: Hot Choc said WAIT ~29/12 with 9 days left — say the empty spell, and that a send today can't beat it */
+        if(PL.legs&&PL.legs.length){line(`empty ${PL.legs.map(l=>`${dshort(l.from)}–${dshort(l.to)}`).join(', ')} first`,'#f87171');
+          tip+=` It runs empty ${PL.legs.map(l=>`${dshort(l.from)}–${dshort(l.to)}`).join(' and ')} — a send made today lands ~${dshort(R.landIso)}, after the stock on the way, so sending now would not fill that gap.`;}
       }else{
         top=fmt(Math.round(pd))+'d';topCol=pd<=fba?'var(--red)':pd<=trig?'var(--amb)':'var(--grn)';if(R.why)tip+=' '+R.why;
       }
@@ -6937,8 +7064,7 @@ function saveProductForce(id,form){
 function setArchived(kind,id,on){
   const o=kind==='product'?prod(id):comp(id);if(!o)return;
   const apply=()=>{
-    snap();o.archived=on;if(o._src)o._src.archived=on;
-    if(kind==='product'&&o._src&&typeof saveLavAsin==='function')saveLavAsin(o._src);
+    snap();_archSet(o,on,kind==='product');
     save();render();
     toastUndo(on?`${o.name} archived — find it under the Archived filter`:`${o.name} restored`,'ok');
   };
@@ -7045,18 +7171,13 @@ function drawShip(){
   $('lav3Mod1').innerHTML=`
   <div class="mh"><h3>Ship — ${esc(p.name)}</h3><span class="chip ${p.type}">${typeLabel(p.type)}</span><button class="x" onclick="LV3.cm('lav3Ov1')">&#10005;</button></div>
   <div class="mb">
-    <div style="display:flex;gap:12px;align-items:flex-end;margin-bottom:13px;flex-wrap:wrap">
-      <div style="width:150px"><span class="lab">Units to send</span>
-        <input class="in mono" id="shipQty" type="number" min="1" value="${n}" style="font-size:18px;text-align:center;font-weight:700"
-          oninput="LV3.shipQty(this.value)"></div>
-      <div style="width:200px"><span class="lab">FBA shipment ID <span style="color:var(--red)">*</span></span>
-        <input class="in mono ${SHIP.fba?'':'unset'}" id="shipId" placeholder="FBA15…" value="${esc(SHIP.fba||'')}" oninput="LV3.shipFba(this)">
-        <div class="pmeta" style="margin-top:4px">${SHIP.fba
-          ? `goes on the Shipments page as ${esc(SHIP.fba)}`
-          : 'needed — this is what puts it on the Shipments page'}</div></div>
-      <div class="stat" style="margin-left:auto;min-width:170px">
-        <div class="k">${p.type==='bundle'?'You can build':'In stock'}</div>
-        <div class="v" style="color:${a.n?'var(--green)':'var(--red)'}">${fmt(a.n)}</div></div>
+    <div class="lvsTop">
+      <label class="lvsF"><span class="lvsL">Units</span>
+        <input class="lvsIn lvsNum" id="shipQty" type="number" min="1" value="${n}" oninput="LV3.shipQty(this.value)"></label>
+      <label class="lvsF grow"><span class="lvsL">FBA shipment ID <span style="color:var(--red)">*</span></span>
+        <input class="lvsIn ${SHIP.fba?'':'unset'}" id="shipId" placeholder="Paste it here — FBA15…" value="${esc(SHIP.fba||'')}" oninput="LV3.shipFba(this)"></label>
+      <div class="lvsF"><span class="lvsL">${p.type==='bundle'?'Can build':'In stock'}</span>
+        <div class="lvsIn lvsStat" style="color:${a.n?'var(--green)':'var(--red)'}">${fmt(a.n)}</div></div>
     </div>
     ${blocked?shipBlock(p,cg,n):noprice?`<div class="mixWrap">
       <div class="mixHead">
@@ -7072,8 +7193,8 @@ function drawShip(){
   <div class="mf">
     ${blocked?`<span class="pmeta" style="margin:0">Fix the shortfall or lower the quantity.</span>`
       :noprice?`<span class="pmeta" style="margin:0;color:var(--amb);font-weight:700">Blocked — a part has no price, so this cannot be costed.</span>`
-      :mixed&&!SHIP.override?`<span class="pmeta" style="margin:0;color:var(--red);font-weight:700">Blocked — this would mix two costs in one shipment.</span>`
-      :SHIP.override?`<span class="pmeta" style="margin:0;color:var(--amb);font-weight:700">Override on — mixed costs will be recorded against this shipment.</span>`
+      :mixed&&!SHIP.override?`<span class="pmeta" style="margin:0;color:var(--amb);font-weight:700">Pick one above to carry on.</span>`
+      :SHIP.override?`<span class="pmeta" style="margin:0;color:var(--amb);font-weight:700">Going together at the dearer price — reason saved on the shipment.</span>`
       :`<span class="pmeta" style="margin:0">Stock comes off oldest-first the moment you send.</span>`}
     <div class="sp"><button class="btn" onclick="LV3.cm('lav3Ov1')">Cancel</button>
     <button class="btn ${SHIP.override?'warn':'pri'}" ${stopped||n<1?'disabled':''} onclick="LV3.doShip()">Send ${fmt(n)} &amp; deduct</button></div></div>`;
@@ -7082,77 +7203,36 @@ function drawShip(){
    what stops it, what to send instead, and how to get out of it anyway. */
 function chkRuns(p,n){const m=cogCheck(p,n).mixed;return m.length?Math.max(...m.map(x=>x.runs.length)):1;}
 function shipMixed(p,chk,n){
-  const worst=chk.mixed[0];
-  const clean=chk.cleanMax;
-  return `<div class="mixWrap">
-    <div class="mixHead${SHIP.override?' ovr':''}">
-      <span class="mixIcon">!</span>
-      <div><div class="mixT">${SHIP.override?'Override on — sending two costs as one':'Blocked — this would send two different costs in one shipment'}</div>
-        <div class="mixS">${SHIP.override
-          ?`These ${fmt(n)} units will go out with an averaged cost of what you actually paid. It is recorded as an override in the log.`
-          :`${fmt(n)} units can't come from one purchase price. Amazon gets one COG per shipment, so send each price separately.`}</div></div>
-    </div>
-
-    <div class="mixFix">
-      <div class="mixFixT">Send this instead</div>
-      <div class="mixFixR">
-        <div class="mixOpt">
-          <div class="k">Now, at one price</div>
-          <div class="v">${fmt(clean)}<span> units</span></div>
-          <div class="s">@ ${gbp(worst.runs[0].cost)} · bought ${dshort(worst.runs[0].date)}${worst.runs[0].sup?' · '+esc(worst.runs[0].sup):''}</div>
-          <button class="btn pri sm" ${clean<1?'disabled':''} onclick="LV3.shipSetQty(${clean})">Send ${fmt(clean)} instead</button>
-        </div>
-        <div class="mixArrow">then</div>
-        <div class="mixOpt">
-          <div class="k">Next shipment</div>
-          <div class="v">${fmt(Math.max(0,n-clean))}<span> units</span></div>
-          <div class="s">@ ${gbp(worst.runs[1].cost)} · bought ${dshort(worst.runs[1].date)}${worst.runs[1].sup?' · '+esc(worst.runs[1].sup):''}</div>
-          <div class="pmeta" style="margin:6px 0 0">Send it as its own FBA shipment with its own COG.</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="mixWhy">
-      <div class="lab" style="margin-bottom:6px">Why it's blocked</div>
-      <table class="ltab" style="margin:0"><thead><tr><th style="padding-left:12px">Component</th><th>Per unit</th><th>Needed</th><th>At oldest price</th><th style="padding-right:12px">Would also take</th></tr></thead><tbody>
-      ${chk.mixed.map(m=>`<tr>
-        <td style="padding-left:12px"><b>${esc(m.name)}</b></td>
-        <td>×${fmt(m.per)}</td>
-        <td>${fmt(m.need)}</td>
-        <td><b style="color:var(--grn)">${fmt(m.atFirst)}</b> @ ${gbp(m.runs[0].cost)}</td>
-        <td style="padding-right:12px"><b style="color:var(--amb)">${fmt(Math.min(m.need-m.atFirst,m.runs[1].qty))}</b> @ ${gbp(m.runs[1].cost)}</td></tr>`).join('')}
-      </tbody></table>
-      <div class="pmeta" style="margin:8px 12px 0">Oldest stock always goes first. Batches that cost the same are treated as one — only a genuine price change blocks a shipment.</div>
-    </div>
-
-    ${SHIP.asking?`
-      <div class="mixOv ask">
-        <div style="flex:1">
-          <b style="color:var(--amb)">Why does this have to go out mixed?</b>
-          <div class="pmeta" style="margin:3px 0 8px">It is recorded on the shipment and counted in Settings, so the pattern is visible later.</div>
-          <select class="in" id="ovWhy" style="max-width:420px">
-            <option value="">Pick a reason…</option>
-            ${OV_REASONS.map(r=>`<option value="${r[0]}">${esc(r[1])}</option>`).join('')}
-          </select>
-          <input class="in" id="ovNote" placeholder="Anything worth knowing (optional unless 'something else')" style="margin-top:7px">
-        </div>
-        <div style="display:grid;gap:6px">
-          <button class="btn warn sm" onclick="LV3.shipOvConfirm()">Confirm override</button>
-          <button class="btn sm" onclick="LV3.shipOverride(false)">Cancel</button>
-        </div>
-      </div>`
-    :SHIP.override?`
-      <div class="mixOv on">
-        <div><b style="color:var(--amb)">Override on</b> — this shipment will go out with a blended cost and be flagged in the log.
-          <div class="pmeta" style="margin:4px 0 0">Reason: ${esc(SHIP.reason||'—')}</div></div>
-        <button class="btn sm" onclick="LV3.shipOverride(false)">Turn override off</button>
-      </div>`:`
-      <div class="mixOv">
-        <div><b>Really need to send them together?</b>
-          <div class="pmeta" style="margin:4px 0 0">Only for fixing a mistake — for example the units are already inside one Amazon shipment. It records a blended cost, which is less accurate.</div></div>
-        <button class="btn warn sm" onclick="LV3.shipOverride(true)">Override the block</button>
-      </div>`}
-  </div>`;
+  /* 20 Dec 2026 (Jack: "looks like shit — need to know why a blended COG — better override"): two equal
+     choices side by side instead of a red wall + a table + a hidden override. The block stays: sending
+     everything together still needs a reason, but the reason is one tap, not a dropdown and a confirm. */
+  const worst=chk.mixed[0],clean=chk.cleanMax,rest=Math.max(0,n-clean);
+  let cClean=null,cAll=null;
+  try{cClean=clean>0?cogOf(p,clean).per:null;}catch(e){}
+  try{const d=dearUnit(p,n);cAll=d?Math.ceil(d.per*100-1e-6)/100:cogOf(p,n).per;}catch(e){}
+  const sf=!!SHIP.sf,on=!!SHIP.override;
+  const why=chk.mixed.map(m=>`<b>${esc(m.name)}</b>: ${fmt(m.atFirst)} bought at ${gbp(m.runs[0].cost)} (${dshort(m.runs[0].date)}${m.runs[0].sup?', '+esc(m.runs[0].sup):''}) and ${fmt(Math.min(m.need-m.atFirst,m.runs[1].qty))} at ${gbp(m.runs[1].cost)} (${dshort(m.runs[1].date)}${m.runs[1].sup?', '+esc(m.runs[1].sup):''})`).join('; ');
+  const split=`<div class="lvsRow${on?' dim':''}">
+      <div class="lvsRowL"><div class="lvsT">Split it — send ${fmt(clean)} now</div>
+        <div class="lvsM">${cClean!=null?`COG <b>${gbp(cClean)}</b> each, one purchase price. `:''}The other ${fmt(rest)} go as their own FBA shipment at the newer price.</div></div>
+      <div class="lvsRowR"><button class="lvsBtn${sf?'':' pri'}" ${clean<1?'disabled':''} onclick="LV3.shipSetQty(${clean})">Send ${fmt(clean)} at one cost</button></div>
+    </div>`;
+  const tog=`<div class="lvsRow${on?' sel':''}">
+      <div class="lvsRowL"><div class="lvsT">They went together — all ${fmt(n)} in one shipment${sf?` <span class="lvsTag">Amazon has all ${fmt(n)} on this shipment</span>`:''}</div>
+        <div class="lvsM">${cAll!=null?`COG <b>${gbp(cAll)}</b> each — all at the dearer price, so profit is never overstated. `:''}${on?`Reason saved: <b>${esc(SHIP.reason||'—')}</b>`:SHIP.asking?'What is the reason?':'Tap why — it is saved on the shipment:'}</div>
+        ${on?'':SHIP.asking?`<input type="hidden" id="ovWhy" value="other">
+          <div style="display:flex;gap:7px;margin-top:7px"><input class="in" id="ovNote" placeholder="Say why, in your own words" style="flex:1"><button class="lvsBtn warn" onclick="LV3.shipOvConfirm()">Save reason</button><button class="lvsBtn" onclick="LV3.shipOverride(false)">Back</button></div>`
+        :`<div class="mx2Chips">${OV_REASONS.map(r=>`<button class="mx2Chip${sf&&r[0]==='already-in'?' hot':''}" onclick="LV3.shipOvPick('${r[0]}')">${esc(r[1])}</button>`).join('')}</div>`}</div>
+      ${on?`<div class="lvsRowR"><button class="lvsBtn" onclick="LV3.shipOverride(false)">Change</button></div>`:''}
+    </div>`;
+  return `<div class="lvsCall"><span class="lvsDot"></span>
+      <div><b>These ${fmt(n)} units come from two purchase prices.</b> ${why}. A shipment carries one cost, so pick how to record it.</div></div>
+    <div class="lvsPanel"><div class="lvsHd">${on?'Going together — reason saved':'Pick one'}</div>${sf?tog+split:split+tog}</div>`;
+}
+function shipOvPick(k){
+  if(k==='other'){SHIP.asking=true;drawShip();setTimeout(()=>{const e=document.getElementById('ovNote');if(e)e.focus();},60);return;}
+  const label=(OV_REASONS.find(r=>r[0]===k)||[])[1]||k;
+  SHIP.override=true;SHIP.reasonK=k;SHIP.reason=label;SHIP.asking=false;drawShip();
 }
 function shipSetQty(n){SHIP.units=Math.max(1,n);SHIP.override=false;SHIP.reason='';drawShip();}
 /* There are real reasons to send mixed — the units are already inside one Amazon
@@ -7180,7 +7260,7 @@ function shipOvConfirm(){
   SHIP.override=true;SHIP.reasonK=k;
   SHIP.reason=label+(note?' — '+note:'');
   SHIP.asking=false;drawShip();
-  toast('Override on — recorded against this shipment','er');
+  toast('Reason saved on this shipment','ok');
 }
 
 function shipOk(p,cg,n,mixed){
@@ -7191,64 +7271,62 @@ function shipOk(p,cg,n,mixed){
   return `<div class="panel" style="margin-bottom:11px">
     <div class="ph"><span class="t">Cost of this shipment</span><span class="sub">oldest stock first${blended?` · all at the dearer price`:''}</span>
       <div class="r"><button class="btn sm" onclick="LV3.copyCog('${shown.toFixed(2)}')">Copy £${shown.toFixed(2)}</button></div></div>
-    <table class="ltab" style="margin:0"><thead><tr><th style="padding-left:12px">Component</th><th>Per unit</th><th>Needed</th><th>Batches used</th><th style="padding-right:12px">Cost</th></tr></thead><tbody>
-    ${cg.lines.map(l=>`<tr ${l.pack?'style="opacity:.62"':''}><td style="padding-left:12px">${esc(l.name)}${l.pack?' <span class="chip packaging">not in COG</span>':''}</td><td>${l.q?'×'+l.q:''}</td><td>${fmt(l.need)}</td>
-      <td style="font-size:11.5px">${l.parts.map(pt=>`${fmt(pt.take)} @ ${gbp(pt.cost)}`).join('  +  ')}</td>
+    <table class="ltab lvsCost" style="margin:0"><thead><tr><th style="padding-left:12px">Component</th><th>Per unit</th><th>Needed</th><th>Batches used</th><th style="padding-right:12px">Cost</th></tr></thead><tbody>
+    ${cg.lines.map(l=>`<tr ${l.pack?'style="opacity:.62"':''}><td class="lvsNm" style="padding-left:12px" title="${esc(l.name)}">${esc(l.name)}${l.pack?' <span class="chip packaging">not in COG</span>':''}</td><td>${l.q?'×'+l.q:''}</td><td>${fmt(l.need)}</td>
+      <td class="lvsBat">${shipBatTxt(l.parts)}</td>
       <td style="padding-right:12px">${l.pack?'—':gbp(l.value)}</td></tr>`).join('')}
     </tbody></table>
     <div style="display:flex;align-items:center;gap:16px;padding:10px 12px;border-top:1px solid var(--border);background:var(--bg3)">
       <span class="lab">COG per unit</span><span class="num" style="font-size:20px;color:var(--accent)">${gbp(shown)}</span>
       <span class="lab" style="margin-left:10px">Shipment total</span><span class="num" style="font-size:16px">${gbp(blended?shown*n:cg.total)}</span>
-      ${blended?`<span class="chip bad" style="margin-left:auto">blended across ${chkRuns(p,n)} prices</span>`
+      ${blended?`<span class="chip warn" style="margin-left:auto">${chkRuns(p,n)} purchase prices · dearer one used</span>`
         :`<span class="chip ok" style="margin-left:auto">single price</span>`}
     </div></div>
-  ${blended?`<div class="note bad">These units were bought at two prices, so every one goes out at the <b>dearer price really paid</b>${dr&&dr.changes.length?` (${dr.changes.map(c=>`${esc(c.name)} ${c.costs.map(gbp).join(' / ')}`).join(', ')})`:''}. Never too low, and only a few pence over the exact cost of ${gbp(cg.per)}. It is only here because the block was overridden.</div>`
-    :`<div class="note">Every unit in this shipment came from the same purchase price, so this COG is exactly what you paid.</div>`}`;
+  ${blended?`<div class="note warn">${SHIP.reason?'<b>Why together:</b> '+esc(SHIP.reason)+'. ':''}These units were bought at two prices, so every one goes out at the <b>dearer price really paid</b>${dr&&dr.changes.length?` (${dr.changes.map(c=>`${esc(c.name)} ${c.costs.map(gbp).join(' / ')}`).join(', ')})`:''}. Never too low, and only a few pence over the exact cost of ${gbp(cg.per)}.</div>`
+    :''}`;
+}
+/* 21 Dec 2026 (Jack's Ship screenshot): "3 @ £0.82 + 32 @ £0.82 + 32 @ £0…" was three batches at ONE price,
+   cut off mid-figure. Same-price batches are one figure here (the stock still comes off batch by batch). */
+function shipBatTxt(parts){
+  const m=[];
+  (parts||[]).forEach(pt=>{const k=Math.round((+pt.cost||0)*10000),e=m.find(x=>x.k===k);if(e)e.take+=(+pt.take||0);else m.push({k,take:(+pt.take||0),cost:pt.cost});});
+  return m.map(x=>`<span class="lvsBatP">${fmt(x.take)} @ ${gbp(x.cost)}</span>`).join('<span class="lvsBatS">+</span>');
 }
 function shipBlock(p,cg,n){
-  return `<div class="note bad" style="margin-bottom:12px">
-    <div style="font-size:13.5px;font-weight:800;color:var(--red);margin-bottom:4px">Can't send ${fmt(n)} unit${n===1?'':'s'}</div>
-    ${p.type==='bundle'?`There are only enough components for <b>${fmt(avail(p).n)}</b>.`:`There are only <b>${fmt(onHand(p))}</b> in stock.`}
-    Lower the quantity, receive a delivery, or correct the stock if the count is wrong.</div>
-  ${/* Becki, 21 Oct — the same way out the Shipments page has: the parts ARE
-        here, the supplier sent more than the order. Booked in first, with why. */''}
-  <div class="note warn" style="margin-bottom:12px">
-    <div style="font-weight:800;margin-bottom:6px">Are the extra parts on the bench?</div>
-    <div style="font-size:12px;margin-bottom:8px">If the supplier sent more than the order, book them in here and send all ${fmt(n)} —
-      ${extraPlan(p.asin,n).map(x=>`<b>${esc(x.name)} +${fmt(x.qty)}</b> at ${gbp(x.cost)}`).join(', ')}.
-      ${(extraPlan(p.asin,n).length>1||!avail(p).n)?`<div style="color:var(--red);font-weight:700;margin-top:4px">That is ${extraPlan(p.asin,n).length} different parts${!avail(p).n?' and none can be built':''} — only do this if every one is physically on the bench. If the count is wrong across the board, use Correct stock on each part below.</div>`:''}</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <select class="in" id="shipXWhy" style="max-width:260px" onchange="document.getElementById('shipXNote').style.display=this.value==='Something else'?'':'none'">
-        <option value="">Where did the extra come from?…</option>
-        <option>Supplier sent extra</option><option>Case held more than it said</option>
-        <option>Found stock that was never booked in</option><option>Something else</option></select>
-      <input class="in" id="shipXNote" placeholder="Say where it came from" style="max-width:230px;display:none">
-      <button class="btn warn sm" onclick="LV3.shipExtra()">Book them in &amp; send ${fmt(n)}</button>
-    </div></div>
-  ${cg.blocked.map(b=>{
-    const o=b.o;const isC=!!comp(o.id);
-    const last=arrLayers(o).slice(-1)[0];
-    const inc=nextIn(o);
-    const uses=isC?usedIn(o.id).filter(u=>u.id!==p.id):[];
-    return `<div class="panel">
-      <div class="ph"><span class="t" style="color:var(--red)">${esc(o.name)}</span>
-        <span class="sub">short by ${fmt(b.short)}</span>
-        <div class="r"><button class="btn sm" onclick="LV3.openAdjust('${isC?'component':'product'}','${o.id}')">Correct stock</button></div></div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px;padding:11px 12px">
-        <div class="stat"><div class="k">Needed</div><div class="v">${fmt(b.need)}</div></div>
-        <div class="stat"><div class="k">System stock</div><div class="v" style="color:var(--amber)">${fmt(b.have)}</div></div>
-        <div class="stat"><div class="k">Shortfall</div><div class="v" style="color:var(--red)">${fmt(b.short)}</div></div>
-      </div>
-      <div style="padding:0 12px 11px">
-        <div class="lab" style="margin-bottom:4px">Where the number comes from</div>
-        <table class="ltab" style="margin-top:0"><tbody>
-        <tr><td>Last purchase</td><td colspan="2">${last?`${fmt(last.qty)} @ ${gbp(last.cost)} · ${dshort(last.date)} · ${esc(last.sup)}`:'none recorded'}</td></tr>
-        <tr><td>On order</td><td colspan="2">${inc?`${fmt(inc.qty)} ordered ${dshort(inc.date)} — not marked arrived yet`:'nothing on order'}</td></tr>
-        ${uses.length?`<tr><td>Also used by</td><td colspan="2">${uses.map(u=>esc(u.name)+' (×'+u.recipe.find(r=>r.c===o.id).q+')').join(', ')}</td></tr>`:''}
-        <tr><td>Recent movement</td><td colspan="2">${D.log.filter(l=>l.txt.includes(o.name.split(' ')[0])).slice(0,2).map(l=>esc(l.txt)).join('<br>')||'—'}</td></tr>
-        </tbody></table>
-        ${inc?`<button class="btn sm go" style="margin-top:9px" onclick="LV3.markArrived('${isC?'component':'product'}','${o.id}','${inc.id}')">Mark that delivery arrived (+${fmt(inc.qty)})</button>`:''}
-      </div></div>`;}).join('')}`;
+  /* 20 Dec 2026 (Jack: "dead space, sizing all off — compact it"): house style. One callout line, then one ROW per
+     short part (name · need / has / short · buttons on the right), then one row for "the parts are on the bench".
+     Nothing removed: book the delivery in, correct stock, book extra in with a reason, or send fewer. */
+  const can=p.type==='bundle'?(avail(p).n||0):onHand(p);
+  const plan=extraPlan(p.asin,n);
+  const many=plan.length>1||!can;
+  const rowsH=cg.blocked.map(b=>{
+    const o=b.o,isC=!!comp(o.id),last=arrLayers(o).slice(-1)[0],inc=nextIn(o);
+    return `<div class="lvsRow">
+      <div class="lvsRowL"><div class="lvsT">${esc(o.name)}</div>
+        <div class="lvsM">${inc?`<b>${fmt(inc.qty)} ordered ${dshort(inc.date)} are not booked in</b>`:last?`last bought ${fmt(last.qty)} @ ${gbp(last.cost)} · ${dshort(last.date)} · ${esc(last.sup)}`:'no purchase recorded'}</div></div>
+      <div class="lvsNums"><div><i>Need</i><b>${fmt(b.need)}</b></div><div><i>Has</i><b>${fmt(b.have)}</b></div><div class="red"><i>Short</i><b>${fmt(b.short)}</b></div></div>
+      <div class="lvsRowR">
+        ${inc?`<button class="lvsBtn pri" onclick="LV3.markArrived('${isC?'component':'product'}','${o.id}','${inc.id}')">It arrived — book in ${fmt(inc.qty)}</button>`:''}
+        <button class="lvsBtn" onclick="LV3.openAdjust('${isC?'component':'product'}','${o.id}')">Correct stock</button>
+      </div></div>`;}).join('');
+  return `<div class="lvsCall red"><span class="lvsDot"></span>
+      <div><b>PrepHub has parts for ${fmt(can)}, not ${fmt(n)}.</b> If the ${fmt(n)} really went, PrepHub is behind — put it right below, then send.</div>
+      ${can>0?`<button class="lvsBtn" onclick="LV3.shipSetQty(${can})">Send ${fmt(can)} instead</button>`:''}</div>
+    <div class="lvsPanel"><div class="lvsHd">What is short</div>${rowsH}</div>
+    <div class="lvsPanel"><div class="lvsHd">Or the extra parts are on the bench</div>
+      <div class="lvsRow">
+        <div class="lvsRowL"><div class="lvsM" style="margin:0">Books in ${plan.map(x=>`<b>${esc(x.name)} +${fmt(x.qty)}</b> at ${gbp(x.cost)}`).join(', ')}. Where did they come from?</div>
+          ${many?`<div class="lvsM" style="color:#fca5a5">That is ${plan.length} different part${plan.length===1?'':'s'}${!can?' and none can be built':''} — only if every one is physically there.</div>`:''}
+          <input type="hidden" id="shipXWhy" value="">
+          <div class="mx2Chips">${['Supplier sent extra','Case held more than it said','Found stock that was never booked in','Something else'].map(w=>`<button class="mx2Chip" onclick="LV3.shipExtraPick(this,'${w}')">${w}</button>`).join('')}</div>
+          <input class="in" id="shipXNote" placeholder="Say where it came from" style="margin-top:6px;display:none"></div>
+        <div class="lvsRowR"><button class="lvsBtn warn" onclick="LV3.shipExtra()">Book in &amp; send ${fmt(n)}</button></div>
+      </div></div>`;
+}
+function shipExtraPick(el,why){
+  const h=document.getElementById('shipXWhy');if(h)h.value=why;
+  [...el.parentElement.querySelectorAll('.mx2Chip')].forEach(b=>b.classList.toggle('hot',b===el));
+  const nt=document.getElementById('shipXNote');if(nt){nt.style.display=why==='Something else'?'':'none';if(why==='Something else')nt.focus();}
 }
 function shipExtra(){
   const p=prod(SHIP.id),n=SHIP.units;if(!p)return;
@@ -7301,9 +7379,16 @@ function doShip(){
     date:(typeof shipDateFor==='function')?shipDateFor(fba):dayISO()};
   try{
     if(typeof lavShipments!=='undefined')lavShipments.push(rec);
-    if(typeof saveLavShipment==='function')saveLavShipment(rec);
-    if(typeof renderShipments==='function')setTimeout(renderShipments,0);
-    if(typeof renderDashboard==='function')setTimeout(renderDashboard,0);
+    const _rp=()=>{try{if(typeof _sfPlubRepaint==='function')_sfPlubRepaint();}catch(e){}
+      if(typeof renderShipments==='function')setTimeout(renderShipments,0);
+      if(typeof renderDashboard==='function')setTimeout(renderDashboard,0);};
+    if(typeof saveLavShipment==='function')Promise.resolve(saveLavShipment(rec)).then(ok=>{
+      if(ok!==false)return _rp();
+      /* refused (stock not loaded, over-send, or the database said no) — it never happened */
+      const i=lavShipments.indexOf(rec);if(i>=0)lavShipments.splice(i,1);
+      p.ship30=Math.max(0,(p.ship30||0)-n);render();_rp();
+    }).catch(()=>{});
+    _rp();
   }catch(e){console.warn('[lav3] shipment record',e);}
   /* The reason was only ever written into a log line, which cannot be counted.
      Stored as a record so Settings can answer "how often, and why". */
@@ -7765,6 +7850,7 @@ function savePrefs(){
   if(_prefsBase===null){return loadPrefs().then(()=>_prefsBase===null?(_saveFailed('PLUB settings'),false):savePrefs());}
   _prefsQ=(async()=>{
     let again=false;
+    await null;   /* b701: a throw before the first wait cleared _prefsQ BEFORE it was set — every later save then did nothing */
     try{
       const r=await sb.from('app_settings').select('value').eq('key','lavarion_prefs').maybeSingle();
       if(r&&r.error)throw r.error;               // never merge against a read that failed
@@ -8341,6 +8427,9 @@ function receiveRow(kind,oid,lid,qtyIn,noteIn,dmgIn,thatsIt,opts){
     stamp(batch);
     (o.layers=o.layers||[]).push(batch);
     l.qty=left;                              // what is still owed on this order
+    /* b700: the box that came is counted. "It's here" stayed on, so the units that never came sat ticked in Receive
+       several and one press booked them in. The next box gets its own "It's here". */
+    if(left>0){delete l.arrivedOn;delete l.arrivedBy;}
     /* Some of a declared shortfall turning up makes it smaller, not stale.
        Leaving shortQty alone had the history and the write-off dialog quoting
        the original number long after half of it had arrived. */
@@ -8388,15 +8477,17 @@ function markArrived(kind,oid,lid){
      ends up marked arrived while `rcvd` still says 30 of 44, and the receipt
      history stops adding up. */
   l.ord=ordQty(l);l.rcvd=(l.rcvd||0)+l.qty;
-  l.arr=1;l.rem=l.qty;
+  const _who=window.currentUserName||'someone',_on=dayISO();
+  l.arr=1;l.rem=l.qty;l.recvOn=_on;l.recvBy=_who;   /* b700: no date meant it was missing from Already received and used in the wrong order */
   logIt('recv',`Received ${fmt(l.qty)} × ${o.name} @ ${gbp(l.cost)} — ${l.sup}`);
   save();                                     // a receive must reach the database, not just the screen
   /* a delivery arriving marks its sheet row arrived, and releases every other
      destination that same purchase was split across */
-  const ps=D.purchases.find(x=>x.oid===l.oid&&allocOf(x).some(a=>a.to===oid));
+  /* the batch's own purchase — by order number it could be another line of the same order (b700) */
+  const ps=D.purchases.find(x=>'P:'+x.id===l.src);
   if(ps&&!ps.arr){ps.arr=1;
     D.components.concat(D.products).forEach(o=>(o.layers||[]).forEach(x=>{
-      if(x.src==='P:'+ps.id&&!x.arr&&!x.writtenOff&&!x.short){x.ord=ordQty(x);x.rcvd=(x.rcvd||0)+x.qty;x.arr=1;x.rem=x.qty;}}));}
+      if(x.src==='P:'+ps.id&&!x.arr&&!x.writtenOff&&!x.short){x.ord=ordQty(x);x.rcvd=(x.rcvd||0)+x.qty;x.arr=1;x.rem=x.qty;x.recvOn=_on;x.recvBy=_who;}}));}
   render();if($('lav3Ov1').classList.contains('on')){kind==='component'?openComp(oid):openProduct(oid);}
   toastUndo(`${fmt(l.qty)} × ${o.name} received into stock`,'ok');
 }
@@ -8757,11 +8848,26 @@ const LAV_TABS=['Lavarion Q1','Lavarion Q2','Lavarion Q3','Lavarion Q4'];
    already uses for the OA sheet: Supabase fetches Google server-side and hands
    back CSV. No key sits in this page, nothing here can write to the sheet, and
    spend.dash is not involved at all. */
-function lavSheetId(){
-  const u=(D.settings.lavSheet||'').trim();
+function _sheetIdOf(v){
+  const u=String(v||'').trim();
   if(!u)return '';
-  const m=String(u).match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
-  return m?m[1]:String(u).trim();
+  const m=u.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  return m?m[1]:u;
+}
+function lavSheetId(){return _sheetIdOf(D.settings.lavSheet);}
+/* b700 (Jack, 22 Dec): the 2027 sheet is read AS WELL AS the 2026 one. Its tabs may be called Lavarion Q1 or PLUB Q1.
+   A purchase from it is saved as "Lavarion Q1 2027", so one sheet failing to load can never make the other's lines
+   look deleted. No second link = exactly the old behaviour. */
+const LAV_YEAR2='2027';
+function lavSheet2Id(){const a=_sheetIdOf(D.settings.lavSheet2);return a&&a!==lavSheetId()?a:'';}
+function lavReads(){return `<b>${esc(LAV_TABS.join(', '))}</b>${lavSheet2Id()?` on the 2026 and ${LAV_YEAR2} sheets`:''}`;}
+/* A filter left on in Google hides lines from the app too (22 Dec: 29 rows came back out of hundreds). Read like that,
+   the hidden lines look deleted. Too many known lines missing = leave that tab alone and say why. */
+function tabLooksFiltered(label,rowsIn,from){
+  const mine=D.purchases.filter(p=>p.tab===label&&p.date>=from);
+  if(mine.length<15)return null;
+  const k=new Set(rowsIn.map(purchKey)),miss=mine.filter(p=>!k.has(purchKey(p))).length;
+  return miss>mine.length*0.4?{have:mine.length,seen:mine.length-miss}:null;
 }
 function sheetNum(v){const x=parseFloat(String(v==null?'':v).replace(/[£,\s]/g,''));return isNaN(x)?0:x;}
 let _parseSkips={date:0,qty:0};
@@ -8840,6 +8946,7 @@ const purchKilled=()=>((D.settings||{}).purchKilled)||{};
 function killPurchLine(p,why){
   if(!p)return;
   D.settings.purchKilled=D.settings.purchKilled||{};
+  if(!D.settings.purchKilled[purchKey(p)])_undoKills.push(purchKey(p));
   D.settings.purchKilled[purchKey(p)]={on:dayISO(),by:(window.currentUserName||''),
     name:p.name||'',sup:p.sup||'',qty:p.qty||0,why:why||'removed from To review'};
   savePrefs();
@@ -8973,29 +9080,64 @@ async function syncPurchases(){
     const readTabs=new Set();
     /* tests hand the sync their own sheet rows through this hook — live never sets it */
     const _rowsHook=(typeof window!=='undefined'&&typeof window.__lavSheetRowsHook==='function')?window.__lavSheetRowsHook:null;
-    for(const tab of LAV_TABS){
-      let rowsIn=null;
-      if(_rowsHook){rowsIn=_rowsHook(tab);if(!rowsIn){absent.push(tab);continue;}}
-      else{
-        let csv=null;
-        try{csv=await lavFetchCsv(id,tab);}catch(e){failed.push(`${tab} — ${e.message}`);continue;}
-        if(!csv){absent.push(tab);continue;}            // tab not created yet — normal
-        const _raw=lavCsvRows(csv);
-        /* 13 Oct 2026: renaming "Order ID" would have turned every order number
-           into "—" and re-keyed ~400 lines at once. The columns the sync relies
-           on must be there, or the tab is treated as not read. */
-        const _h=new Set(Object.keys(_raw[0]||{}).map(k=>k.trim().toLowerCase()));
-        const _need=[['date'],['name'],['order id'],['quanity bought','quantity bought','qty'],['spent','buy price']];
-        const _miss=_need.filter(alts=>!alts.some(a=>_h.has(a)));
-        if(_raw.length&&_miss.length){failed.push(`${tab} — the sheet is missing the column${_miss.length===1?'':'s'} ${_miss.map(a=>'"'+a[0]+'"').join(', ')} (renamed?)`);continue;}
-        rowsIn=parseSheetRows(_raw,tab);
+    const _need=[['date'],['name'],['order id'],['quanity bought','quantity bought','qty'],['spent','buy price']];
+    const _hook2=(typeof window!=='undefined'&&typeof window.__lavSheet2RowsHook==='function')?window.__lavSheet2RowsHook:null;
+    const _sheets=[{n:1,id,hook:_rowsHook}];
+    if(_rowsHook?_hook2:lavSheet2Id())_sheets.push({n:2,id:lavSheet2Id(),hook:_hook2});
+    let s2Lines=0,both=0;
+    for(const sh of _sheets){
+      const absHere=[],mineN=new Map(),before=new Map();
+      if(sh.n===2)all.forEach(r=>{const k=purchKey(r);before.set(k,(before.get(k)||0)+1);});
+      /* asked for a tab that is not there, Google hands back the FIRST tab instead. On the 2027 sheet that would be the
+         A2A/OA lines, so a made-up name is asked for first and anything identical to it is "not there". */
+      let fallback=null;
+      if(sh.n===2&&!sh.hook){
+        try{fallback=await lavFetchCsv(sh.id,'__no_such_tab_'+Math.random().toString(36).slice(2,8));}
+        catch(e){failed.push(`the ${LAV_YEAR2} sheet — ${e.message}`);continue;}
       }
-      readTabs.add(tab);
-      rowsIn.forEach(r=>{
-        if(!(parseInt(r.qty)>0)){_parseSkips.qty++;return;}   // no quantity — set aside until the sheet has one
-        if(r.date>future){ahead++;return;}             // dated years out — a sheet typo, not a buy
-        if(r.date<from){skipped++;return;}
-        all.push(r);});
+      for(const tab of LAV_TABS){
+        const label=sh.n===2?`${tab} ${LAV_YEAR2}`:tab;
+        let rowsIn=null;
+        if(sh.hook){rowsIn=sh.hook(tab);if(!rowsIn){absHere.push(label);continue;}}
+        else{
+          let csv=null;
+          try{
+            for(const nm of (sh.n===2?[tab,tab.replace(/^Lavarion/,'PLUB')]:[tab])){
+              csv=await lavFetchCsv(sh.id,nm);
+              if(csv&&fallback!=null&&csv===fallback)csv=null;
+              if(csv)break;
+            }
+          }catch(e){failed.push(`${label} — ${e.message}`);continue;}
+          if(!csv){absHere.push(label);continue;}            // tab not created yet — normal
+          const _raw=lavCsvRows(csv);
+          /* 13 Oct 2026: renaming "Order ID" would have turned every order number
+             into "—" and re-keyed ~400 lines at once. The columns the sync relies
+             on must be there, or the tab is treated as not read. */
+          const _h=new Set(Object.keys(_raw[0]||{}).map(k=>k.trim().toLowerCase()));
+          const _miss=_need.filter(alts=>!alts.some(a=>_h.has(a)));
+          if(_raw.length&&_miss.length){failed.push(`${label} — the sheet is missing the column${_miss.length===1?'':'s'} ${_miss.map(a=>'"'+a[0]+'"').join(', ')} (renamed?)`);continue;}
+          rowsIn=parseSheetRows(_raw,label);
+        }
+        if(!sh.hook||window.__lavFilterGuard){
+          const f=tabLooksFiltered(label,rowsIn,from);
+          if(f){failed.push(`${label} — only ${fmt(f.seen)} of its ${fmt(f.have)} lines came through. Is a filter switched on in the sheet? Clear it and sync again; nothing on this tab was changed`);continue;}
+        }
+        readTabs.add(label);
+        rowsIn.forEach(r=>{
+          if(!(parseInt(r.qty)>0)){_parseSkips.qty++;return;}   // no quantity — set aside until the sheet has one
+          if(r.date>future){ahead++;return;}             // dated years out — a sheet typo, not a buy
+          if(r.date<from){skipped++;return;}
+          if(sh.n===2){
+            /* the same line on both sheets (a late-December order carried over) is one purchase, not two */
+            const k=purchKey(r),n=(mineN.get(k)||0)+1;mineN.set(k,n);
+            if(n<=(before.get(k)||0)){both++;return;}
+            r=Object.assign({},r,{tab:label});s2Lines++;
+          }
+          all.push(r);});
+      }
+      /* the 2027 sheet starts with most quarters missing — that is not worth a line of its own */
+      if(sh.n===1)absent.push(...absHere);
+      else if(absHere.length===LAV_TABS.length)failed.push(`the ${LAV_YEAR2} sheet — no Lavarion Q1 or PLUB Q1 tab found on it yet`);
     }
     if(!all.length){
       /* A wrong link does not error — the server hands back an EMPTY sheet, so
@@ -9267,6 +9409,7 @@ async function syncPurchases(){
       ${un?` · <b style="color:var(--amb)">${fmt(un)} waiting to be linked</b>`:''}
       ${_relinked.done.length?` · <b style="color:var(--blu)">${fmt(_relinked.done.length)} stock batch${_relinked.done.length===1?'':'es'} re-attached to their purchases</b>`:''}
       ${healed?` · <b style="color:var(--blu)">${fmt(healed)} cop${healed===1?'y':'ies'} the app had made removed</b> <span class="pmeta" style="margin:0">(the sheet has each of these lines once — no stock was booked against them)</span>`:''}
+      ${_sheets.length>1?`<br><span class="pmeta" style="margin:0">${fmt(s2Lines)} line${s2Lines===1?'':'s'} from the ${LAV_YEAR2} sheet${both?` · ${fmt(both)} on both sheets, counted once`:''}.</span>`:''}
       ${skipped?`<br><span class="pmeta" style="margin:0">${fmt(skipped)} row${skipped===1?'':'s'} before ${dshort(from)} left out — that stock is covered by the physical count.</span>`:''}
       ${_parseSkips.qty?`<br><span style="color:var(--amb)">${fmt(_parseSkips.qty)} line${_parseSkips.qty===1?' has':'s have'} no quantity on the sheet — set aside until it is filled in.</span>`:''}
       ${_parseSkips.date?`<br><span style="color:var(--amb)">${fmt(_parseSkips.date)} line${_parseSkips.date===1?' has':'s have'} a date that isn't a real day (dd/mm/yyyy) — set aside until it is fixed.</span>`:''}
@@ -9342,10 +9485,13 @@ const targetOf=id=>comp(id)||prod(id);
    than the exact string. */
 const _norm=x=>(x||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
 const _words=x=>_norm(x).split(' ').filter(w=>w.length>1);
-function rememberAlias(sheetName,targetId){
+function rememberAlias(sheetName,targetId,byPerson){
   const k=_norm(sheetName);if(!k||!targetId)return;
   D.settings.aliases=D.settings.aliases||{};
   D.settings.aliases[k]=targetId;
+  /* b699: a link a person picked or fixed by hand is trusted even when the words argue (Detangler Brush → Pink Detangling Brush) */
+  D.settings.aliasOk=D.settings.aliasOk||{};
+  if(byPerson)D.settings.aliasOk[k]=targetId;else if(D.settings.aliasOk[k]&&D.settings.aliasOk[k]!==targetId)delete D.settings.aliasOk[k];
   savePrefs();
 }
 function forgetAlias(sheetName){
@@ -9353,6 +9499,13 @@ function forgetAlias(sheetName){
   if(D.settings.aliases&&D.settings.aliases[k]){delete D.settings.aliases[k];savePrefs();}
 }
 /* how alike two names are, 0–1, on shared words weighted by length */
+function _oneEdit(a,b){
+  if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;
+  let i=0,j=0,d=0;
+  while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue;}if(++d>1)return false;
+    if(a.length>b.length)i++;else if(b.length>a.length)j++;else{i++;j++;}}
+  return d+(a.length-i)+(b.length-j)<=1;
+}
 function nameScore(a,b){
   const A=_words(a),B=_words(b);
   if(!A.length||!B.length)return 0;
@@ -9361,7 +9514,9 @@ function nameScore(a,b){
     tot+=w.length;
     if(B.includes(w)){hit+=w.length;return;}
     /* near-miss: one is a prefix of the other and both are reasonably long */
-    const near=B.find(x=>(x.length>3&&w.length>3)&&(x.startsWith(w)||w.startsWith(x)));
+    const near=B.find(x=>(x.length>3&&w.length>3)&&(x.startsWith(w)||w.startsWith(x)))
+      /* b699 (Becki, 15 Dec): "Everday" against "Everyday" — one letter out in a 5+ letter word is the same word */
+      ||B.find(x=>x.length>4&&w.length>4&&_oneEdit(w,x));
     if(near)hit+=Math.min(w.length,near.length)*0.85;
   });
   const cover=hit/tot;
@@ -9372,12 +9527,22 @@ function suggestFor(p){
   const targets=D.components.filter(c=>!c.archived)
     .concat(D.products.filter(x=>!x.archived&&x.type!=='bundle'));
   /* 1. taught explicitly */
+  /* b699 (Becki, 15 Dec): "Clipper Everday Teabag" was once linked to English Breakfast, so every Everyday order since
+     went in as English Breakfast without anyone being asked. A remembered link stays automatic only while the name
+     doesn't plainly point at a different part; if it does, it becomes a suggestion a person checks. */
+  let wBest=null,wScore=0;
+  targets.forEach(t=>{const sc=nameScore(p.name,t.name);if(sc>wScore){wScore=sc;wBest=t;}});
+  const okBy=(D.settings.aliasOk||{})[_norm(p.name)];
+  const argues=t=>okBy!==t.id&&wBest&&wBest.id!==t.id&&wScore>=0.35&&wScore-nameScore(p.name,t.name)>=0.15;
   const alias=(D.settings.aliases||{})[_norm(p.name)];
-  if(alias){const t=targets.find(x=>x.id===alias);if(t)return{id:t.id,why:'matched this name before',sure:1};}
+  if(alias){const t=targets.find(x=>x.id===alias);
+    if(t)return argues(t)?{id:t.id,why:`linked to this before — but the name looks more like ${wBest.name}, check it`,sure:0,alt:wBest.id}
+      :{id:t.id,why:'matched this name before',sure:1};}
   /* 2. the same sheet name was linked on another row */
   const prev=D.purchases.find(x=>x.id!==p.id&&_norm(x.name)===_norm(p.name)&&allocOf(x).length);
   if(prev){const t=targets.find(x=>x.id===allocOf(prev)[0].to);
-    if(t)return{id:t.id,why:'linked before',sure:1};}
+    if(t)return argues(t)?{id:t.id,why:`linked to this before — but the name looks more like ${wBest.name}, check it`,sure:0,alt:wBest.id}
+      :{id:t.id,why:'linked before',sure:1};}
   /* 3. compare the words */
   let best=null,bestScore=0;
   targets.forEach(t=>{const sc=nameScore(p.name,t.name);if(sc>bestScore){bestScore=sc;best=t;}});
@@ -10362,6 +10527,10 @@ function cntAllBtn(){const t=cntTyped();return t?`<button class="btn sm pri" onc
 function cntSet(k,v){if(k==='q')cntQ=String(v||'').toLowerCase();else cntShow=v;render();
   if(k==='q'){const b=$('cntSearch');if(b){b.value=v;b.focus();try{b.setSelectionRange(v.length,v.length);}catch(e){}}}}
 function cntRead(o){const c=$('cc-'+o.id),l=$('cl-'+o.id);return {c:c?c.value:'',l:l?l.value:''};}
+/* b700: what PLUB held when the number was typed. A count typed on Monday and saved on Wednesday used to put back
+   whatever was sent in between, logged as "found extra". */
+function cntMark(o,old,dr){const d=Object.assign({},old||{},dr);
+  if(!old||old.h==null||String(old.c||'')!==String(dr.c||'')||String(old.l||'')!==String(dr.l||''))d.h=onHand(o);return d;}
 function cntVal(o,dr){const cq=parseInt(o.caseQty)||0,v=dr||cntRead(o);
   const num=x=>x===''||x==null?null:(/^\d+$/.test(String(x).trim())?parseInt(x):NaN);
   const cs=num(v.c),ls=num(v.l);
@@ -10370,7 +10539,7 @@ function cntVal(o,dr){const cq=parseInt(o.caseQty)||0,v=dr||cntRead(o);
 function cntPrev(kind,id,restoring){
   const o=cntItem(kind,id),box=$('cr-'+id),tot=$('ct-'+id);if(!o||!box)return;
   const dr=cntRead(o);
-  if(!restoring){if(dr.c===''&&dr.l===''){delete cntDraft[id];}else cntDraft[id]=Object.assign({},cntDraft[id]||{},dr);cntKeep();
+  if(!restoring){if(dr.c===''&&dr.l===''){delete cntDraft[id];}else cntDraft[id]=cntMark(o,cntDraft[id],dr);cntKeep();
     const w=$('cntAllWrap');if(w)w.innerHTML=cntAllBtn();}
   const n=cntVal(o,dr),cq=parseInt(o.caseQty)||0;
   if(tot)tot.textContent=n!=null&&!Number.isNaN(n)&&cq>1?`= ${fmt(n)} units`:'';
@@ -10387,6 +10556,7 @@ function cntCheck(kind,id,dr){
   const o=cntItem(kind,id);if(!o)return {err:'gone'};
   const n=cntVal(o,dr);if(n==null)return {err:'empty',name:o.name};if(Number.isNaN(n)||n<0)return {err:'bad',name:o.name};
   const have=onHand(o),d=n-have,why=d<0?(dr.w||CNT_WHY[0]):'';
+  if(dr.h!=null&&dr.h!==have)return {err:'moved',name:o.name};
   if(d<0&&why==='Other'&&!String(dr.n||'').trim())return {err:'note',name:o.name};
   return {o,n,have,d,why,big:!!d&&cntBig(have,d)};
 }
@@ -10405,7 +10575,7 @@ function cntOne(kind,id,dr){
   return {name:o.name,n,d};
 }
 function cntAfter(){cntKeep();if(CNT_APPLY)save();savePrefs();const y=window.scrollY;render();window.scrollTo(0,y);}
-const cntErrTxt=e=>({empty:'Type what you counted first',bad:'Whole numbers only',note:'"Other" needs a few words on what happened'})[e]||'';
+const cntErrTxt=e=>({empty:'Type what you counted first',bad:'Whole numbers only',note:'"Other" needs a few words on what happened',moved:'stock has moved since you typed this. Count it again and retype the number'})[e]||'';
 function cntSave(kind,id,viaEnter){
   const o=cntItem(kind,id);if(!o)return;
   cntPrev(kind,id);const dr=Object.assign({},cntDraft[id]||{},cntRead(o));
@@ -10519,7 +10689,7 @@ function cmPaint(){
   cmRes();
   setTimeout(()=>{const f=$(cq>1?'cm-c':'cm-l');if(f)f.focus();},30);
 }
-function cmIn(){const x=cmCur();if(!x)return;const dr=cmDr(),c=$('cm-c'),l=$('cm-l');dr.c=c?c.value:'';dr.l=l?l.value:'';
+function cmIn(){const x=cmCur();if(!x)return;const dr=cmDr(),c=$('cm-c'),l=$('cm-l');Object.assign(dr,cntMark(x.o,dr.h==null?null:dr,{c:c?c.value:'',l:l?l.value:''}));
   if(dr.c===''&&dr.l==='')delete cntDraft[x.o.id];CM.big=false;cntKeep();cmRes();}
 function cmStep(k,by){const i=$('cm-'+k);if(!i)return;i.value=String(Math.max(0,(parseInt(i.value)||0)+by));cmIn();}
 function cmZero(){const c=$('cm-c'),l=$('cm-l');if(c)c.value='0';if(l)l.value='0';cmIn();}
@@ -11028,7 +11198,7 @@ function vPurchases(){
   ${orderFindPanel()}
   <div class="panel" style="border-left:3px solid var(--accent);display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:11px 14px;">
     <button class="btn pri" id="purchSyncTop" onclick="LV3.syncPurchases()" style="font-size:13px;padding:9px 18px;">Sync the purchase sheet</button>
-    <span style="flex:1;min-width:260px;font-size:12px;color:var(--text2);" id="purchSyncNoteTop">${_syncMsg||`Reads <b>${esc(LAV_TABS.join(', '))}</b> from ${dshort(D.settings.purchFrom||'2026-08-01')} onwards — new lines land in <b>To review</b> below, ready to link.`}</span>
+    <span style="flex:1;min-width:260px;font-size:12px;color:var(--text2);" id="purchSyncNoteTop">${_syncMsg||`Reads ${lavReads()} from ${dshort(D.settings.purchFrom||'2026-08-01')} onwards — new lines land in <b>To review</b> below, ready to link.`}</span>
     <button class="btn sm" onclick="if(!_purchAll)LV3.togglePurchAll();setTimeout(function(){var e=document.getElementById('allPurch');if(e)e.scrollIntoView({behavior:'smooth'});},60);">All ${fmt(D.purchases.length)} lines</button>
   </div>
   ${/* the panels follow the strip's journey: review it, receive it, buy what's
@@ -11050,7 +11220,7 @@ function vPurchases(){
     ${_purchAll?`<div class="ph" style="border-top:1px solid var(--border)">
       <div class="seg">${[['all','All',D.purchases.length],['todo','To allocate',unl.length],['part','Part done',part.length],['done','Allocated',done]]
         .map(([k,l,n])=>`<button class="${uFilter===k?'on':''}" onclick="LV3.setFilter('u','${k}')">${l}<span class="cnt">${fmt(n)}</span></button>`).join('')}</div></div>`:''}
-    <div style="padding:9px 14px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text2)" id="purchSyncNote">${_syncMsg||`Reads <b>${esc(LAV_TABS.join(', '))}</b> from ${dshort(D.settings.purchFrom||'2026-08-01')} onwards. Nothing becomes stock until someone links it below.`}</div>
+    <div style="padding:9px 14px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text2)" id="purchSyncNote">${_syncMsg||`Reads ${lavReads()} from ${dshort(D.settings.purchFrom||'2026-08-01')} onwards. Nothing becomes stock until someone links it below.`}</div>
     ${!_purchAll?'':rows.length?`<table><thead><tr>
       <th class="l" style="width:82px">Date</th><th class="l" style="width:250px">Name on sheet</th><th style="width:66px">Qty</th>
       <th style="width:86px">Buy price</th><th class="l" style="width:140px">Supplier</th><th style="width:104px">Arrived</th>
@@ -11115,7 +11285,7 @@ function quickLink(pid,to){
   const p=D.purchases.find(x=>x.id===pid);
   if(!p)return;
   if(dupTwin(p)){toast('This is a leftover copy of a line already on order — remove it instead of linking it','er');return;}
-  snap();rememberAlias(p.name,to);setAlloc(p,[{to,qty:p.qty}]);
+  snap();rememberAlias(p.name,to,true);setAlloc(p,[{to,qty:p.qty}]);
   save();render();toastUndo(`All ${fmt(p.qty)} allocated to ${(targetOf(to)||{}).name}`,'ok');
 }
 /* same thing without the snapshot/toast, for accepting a batch of suggestions */
@@ -12201,11 +12371,11 @@ function setAlloc(p,alloc){
      how an order of 30 with 15 counted in came back as an order of 15 with no
      receipts. allocIx is stored on the layer and persists, so it still matches
      tomorrow. */
-  const keep={},byIx={};
+  /* b701: each batch remembers the part it is on. It used to be matched by its PLACE in the list, so taking the first part
+     off a split put that part's stock on the second one; and the later boxes of an order stayed behind on the old part. */
+  const from=new Map(),heads=[],boxes=[];
   D.components.concat(D.products).forEach(o=>{if(!o.layers)return;
-    o.layers.forEach(l=>{if(l.src!==tag)return;
-      keep[l.id]=l;
-      if(l.allocIx!=null&&byIx[l.allocIx]===undefined)byIx[l.allocIx]=l;});
+    o.layers.forEach(l=>{if(l.src!==tag)return;from.set(l,o);(l.ofOrd?boxes:heads).push(l);});
     o.layers=o.layers.filter(l=>l.src!==tag);});
   /* Anything with a receipt against it, a shortfall or a note is somebody's
      work — it is never rebuilt from scratch and never dropped. */
@@ -12213,8 +12383,37 @@ function setAlloc(p,alloc){
   p.alloc=alloc.filter(a=>a.to&&(parseInt(a.qty)||0)>0).map(a=>({to:a.to,qty:parseInt(a.qty)}));
   delete p.link;
   let missed=0;
-  p.alloc.forEach((a,i)=>{
-    const o=targetOf(a.to);
+  const G=p.alloc.map((a,i)=>({a,i,o:targetOf(a.to),head:null,boxes:[],pieces:[]})),used=new Set();
+  const isAt=(h,i)=>h.id==='P'+p.id+'_'+i||h.allocIx===i;
+  const boxesOf=h=>boxes.filter(b=>!used.has(b)&&from.get(b)===from.get(h));
+  const take=(g,h)=>{g.head=h;used.add(h);g.boxes=boxesOf(h);g.boxes.forEach(b=>used.add(b));};
+  G.forEach(g=>{if(!g.o)return;const c=heads.filter(h=>!used.has(h)&&from.get(h)===g.o);
+    const h=c.find(h=>isAt(h,g.i))||c[0];if(h)take(g,h);});                       /* same part first */
+  G.forEach(g=>{if(!g.o||g.head)return;const c=heads.filter(h=>!used.has(h));
+    const h=c.find(h=>isAt(h,g.i))||c[0];if(h)take(g,h);});                       /* then a part that was swapped for another */
+  const lost=heads.filter(h=>!used.has(h)).map(h=>{const g={head:h,boxes:[],pieces:[],lost:1};used.add(h);g.boxes=boxesOf(h);g.boxes.forEach(b=>used.add(b));return g;});
+  /* Units already counted in move with the split: 30 in on A, now 20 A + 10 B, is 10 less on A and 10 more on B. What is
+     left on the shelf is shared out, never added to. */
+  const inOf=g=>(g.head&&g.head.arr&&!g.head.closed?parseInt(g.head.qty)||0:0)+g.boxes.reduce((t,b)=>t+(parseInt(b.qty)||0),0);
+  const want=G.filter(g=>g.o).map(g=>({g,n:g.a.qty-inOf(g)})).filter(x=>x.n>0);
+  G.filter(g=>g.head).concat(lost).forEach(g=>{
+    const was=ordQty(g.head),now=g.lost?0:g.a.qty,got=inOf(g);
+    let d=Math.min(got-now,was-now);
+    const src=g.boxes.slice().reverse();if(g.head.arr&&!g.head.closed)src.push(g.head);
+    for(const l of src)for(const w of want){
+      const k=Math.min(d,w.n,parseInt(l.qty)||0);if(k<=0)continue;
+      let x;
+      if(k===parseInt(l.qty)){x=l;if(l===g.head)g.gone=1;else g.boxes=g.boxes.filter(b=>b!==l);}
+      else{const r=Math.min(k,parseInt(l.rem)||0);
+        x={id:newId('R'),date:l.date,qty:k,rem:r,cost:l.cost,sup:l.sup,oid:l.oid,loc:l.loc,arr:1,src:tag,note:'',mode:l.mode,recvOn:l.recvOn,recvBy:l.recvBy};
+        l.qty-=k;l.rem=(parseInt(l.rem)||0)-r;}
+      if(g.head!==l||!g.gone)g.head.rcvd=Math.max(0,rcvdQty(g.head)-k);
+      w.g.pieces.push(x);w.n-=k;d-=k;
+    }
+    if(g.lost&&!g.gone&&!g.boxes.length&&got>0&&inOf(g)===0)g.gone=1;      /* everything that came in has moved on */
+  });
+  G.forEach(g=>{
+    const a=g.a,i=g.i,o=g.o;
     if(!o){missed++;return;}                 // counted, not swallowed — see below
     /* A synced purchase has no shipping method on the sheet, so a linked order
        arrived in Deliveries with no idea when it was due. Guess from who sold
@@ -12225,7 +12424,9 @@ function setAlloc(p,alloc){
     const add=nd=>{const x=new Date(p.date);x.setDate(x.getDate()+nd);
       return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;};
     const lid='P'+p.id+'_'+i;
-    const was=keep[lid]||byIx[i];
+    const was=g.head,nIn=g.pieces.reduce((t,x)=>t+x.qty,0);
+    const put=(h)=>{g.boxes.concat(g.pieces).forEach(b=>{if(b===h)return;
+      b.ofOrd=h.id;delete b.allocIx;b._dirty=1;o.layers.push(b);});};
     if(was){
       /* it already exists — only the things the allocation actually owns change */
       was.date=p.date;was.cost=p.price;was.sup=p.sup;was.oid=p.oid;
@@ -12250,7 +12451,9 @@ function setAlloc(p,alloc){
         was.qty=Math.min(inQ,cap);
         if(was.rem>was.qty)was.rem=was.qty;
       }else{
+        if(nIn)was.rcvd=rcvdQty(was)+nIn;
         was.qty=Math.max(0,a.qty-rcvdQty(was));
+        if(nIn&&!was.qty){was.arr=1;was.closed=dayISO();delete was.short;delete was.shortQty;}
         if(was.short&&was.qty>0)was.shortQty=was.qty;
         was.rem=0;                                 // still on order: nothing on the shelf
       }
@@ -12258,14 +12461,18 @@ function setAlloc(p,alloc){
       if(!was.mode)was.mode=mode;
       if(!was.eta1)was.eta1=add(m.lo);
       if(!was.eta2)was.eta2=add(m.hi);
-      (o.layers=o.layers||[]).push(was);
-      delete keep[was.id];delete byIx[i];
+      (o.layers=o.layers||[]).push(was);put(was);
       return;
     }
-    (o.layers=o.layers||[]).push({id:lid,src:tag,allocIx:i,date:p.date,
-      ord:a.qty,qty:a.qty,rem:p.arr?a.qty:0,cost:p.price,
+    if(g.pieces.length===1&&nIn===a.qty){          /* all of it had already come in, under the other part */
+      const x=g.pieces[0];delete x.ofOrd;x.allocIx=i;x.ord=a.qty;x.rcvd=nIn;x._dirty=1;
+      (o.layers=o.layers||[]).push(x);return;}
+    const rest=a.qty-nIn,h={id:lid,src:tag,allocIx:i,date:p.date,
+      ord:a.qty,qty:rest,rem:p.arr?rest:0,cost:p.price,
       sup:p.sup,oid:p.oid,loc:p.loc==='Home'?'Warehouse':p.loc,arr:p.arr?1:0,
-      mode,eta1:add(m.lo),eta2:add(m.hi)});
+      mode,eta1:add(m.lo),eta2:add(m.hi)};
+    if(nIn){h.rcvd=nIn;if(!rest){h.arr=1;h.closed=dayISO();}}
+    (o.layers=o.layers||[]).push(h);put(h);
   });
   /* a layer the new allocation no longer covers, but which has already been
      received, is real stock — put it back rather than lose it */
@@ -12274,12 +12481,9 @@ function setAlloc(p,alloc){
      already raised as a shortfall with Sarah — read as "not arrived" and was
      dropped on the floor with its receipts. Anything anybody has touched comes
      back. */
-  Object.values(keep).forEach(l=>{
-    if(!hasHistory(l))return;
-    const o=targetOf(l.tid)||targetOf((l.tid||'').toString());
-    if(o)(o.layers=o.layers||[]).push(l);
-    else console.warn('[lav3] kept a received layer with no home',l.id);
-  });
+  lost.forEach(g=>{if(!g.gone&&hasHistory(g.head)){const o=from.get(g.head);(o.layers=o.layers||[]).push(g.head);}
+    g.boxes.forEach(b=>{const o=from.get(b);(o.layers=o.layers||[]).push(b);});});
+  boxes.filter(b=>!used.has(b)).forEach(b=>{const o=from.get(b);(o.layers=o.layers||[]).push(b);});   /* a box whose order line is gone */
   logIt('edit',`Purchase “${p.name}” allocated: ${p.alloc.length?p.alloc.map(a=>fmt(a.qty)+' → '+((targetOf(a.to)||{}).name||'MISSING')).join(', '):'nothing'}`);
   if(missed){
     /* Silence here is what hid the Kingdom Coffee orders for days: the purchase
@@ -12437,6 +12641,9 @@ function saveAlloc(){
   const dupe=rows.map(r=>r.to);
   if(new Set(dupe).size!==dupe.length){toast('The same destination is listed twice','er');return;}
   setAlloc(LINKP,rows);
+  /* b699: a link fixed here is what PLUB remembers for this sheet name — before, only the quick buttons taught it, so a
+     corrected line was booked the old wrong way again on the next order */
+  if(rows.length===1)rememberAlias(LINKP.name,rows[0].to,true);
   let extra=0;
   if(($('alAll')||{}).checked&&rows.length){
     const share=rows.map(r=>({to:r.to,frac:r.qty/LINKP.qty}));
@@ -12842,6 +13049,7 @@ function declareShort(l,who,on){
   const out=outQty(l);
   if(out<=0)return 0;
   l.short=1;l.shortQty=out;l.shortOn=on;l.shortBy=who;
+  delete l.arrivedOn;delete l.arrivedBy;       /* b700: missing units are not "arrived, waiting to be counted" */
   return out;
 }
 function undeclareShort(oid,lid){
@@ -13667,8 +13875,8 @@ function openDeliveries(){
   const all=inboundAll().slice().sort((a,b)=>{
     const ea=(a.l.eta2||a.l.eta1||'9999'),eb=(b.l.eta2||b.l.eta1||'9999');
     return ea.localeCompare(eb)||(a.l.date||'').localeCompare(b.l.date||'');});
-  const open=all.filter(x=>x.l.arrivedOn);        // arrived, waiting to be counted in
-  const waiting=all.filter(x=>!x.l.arrivedOn);    // still out there
+  const open=all.filter(x=>x.l.arrivedOn&&!x.l.short);        // arrived, waiting to be counted in
+  const waiting=all.filter(x=>!x.l.arrivedOn||x.l.short);    // still out there
   window._dlv=open;window._dlvWait=waiting;
   const late=waiting.filter(x=>etaState(x.l).k==='late').length;
   const gval=list=>list.reduce((t,x)=>t+(x.l.qty||0)*(x.l.cost||0),0);
@@ -15340,9 +15548,12 @@ function vSettings(){
         <div class="ph"><span class="t">Purchase sheet</span><span class="sub">the Lavarion Q1–Q4 tabs on your purchase sheet — the same ones spend.dash reads</span>
           <div class="r"><button class="btn sm pri" onclick="LV3.go('purchases')">Go and sync</button></div></div>
         <div style="padding:12px">
-          <div class="frow"><span class="lab">Sheet link</span>
+          <div class="frow"><span class="lab">2026 sheet link</span>
             <input class="in mono" value="${esc(D.settings.lavSheet||'')}" placeholder="Paste the 2026 Purchase Tracker link\u2026" onchange="LV3.setPref('lavSheet',this.value.trim());LV3.go('settings')">
             <div class="pmeta" style="margin-top:4px">${(D.settings.lavSheet||'').trim()?`Saved \u2014 behind the login, not in the app file. Tabs read: <b>${esc(LAV_TABS.join(', '))}</b>.`:`<b style="color:var(--accent)">Nothing linked yet.</b> The address is kept behind the login on purpose \u2014 paste it here once and everyone gets it.`}</div></div>
+          <div class="frow"><span class="lab">${LAV_YEAR2} sheet link</span>
+            <input class="in" value="${esc(D.settings.lavSheet2||'')}" placeholder="Paste the ${LAV_YEAR2} purchase sheet link when it exists\u2026" onchange="LV3.setPref('lavSheet2',this.value.trim());LV3.go('settings')">
+            <div class="pmeta" style="margin-top:4px">${lavSheet2Id()?`Saved. Both sheets are read on every sync, and a line on both counts once.`:(D.settings.lavSheet2||'').trim()?`<b style="color:var(--amb)">That is the same sheet as the one above.</b> Paste the ${LAV_YEAR2} one.`:`Leave the 2026 link above where it is \u2014 with this filled in, both are read. Tabs can be called Lavarion Q1 or PLUB Q1.`}</div></div>
           <div class="frow"><span class="lab">Import purchases from</span>
             <input class="in" type="date" value="${esc(D.settings.purchFrom||'2026-08-01')}" onchange="LV3.setPref('purchFrom',this.value)">
             <div class="pmeta" style="margin-top:4px">Anything older is ignored — that stock comes from the physical count you type in when adding a component.</div></div>
@@ -15550,10 +15761,12 @@ function writeBack(){
 }
 
 /* undo has to snapshot the real stores, not the hydrated view */
+let _undoKills=[];   /* b704: lines put on the ignore list since the snapshot — Undo takes them off it again */
 function snap(){
+  _undoKills=[];
   _undoState=JSON.stringify({L:LAYERS,P:PURCH,
     R:JSON.parse(JSON.stringify(RECIPES)),
-    T:D.products.map(p=>({id:p.id,type:p.type,name:p.name,vat:p.vat}))});
+    T:D.products.map(p=>({id:p.id,type:p.type,name:p.name,vat:p.vat,a:!!p.archived})),C:D.components.map(c=>({id:c.id,a:!!c.archived}))});
 }
 function doUndo(){
   if(!_undoState){toast('Nothing to undo','er');return;}
@@ -15571,7 +15784,9 @@ function doUndo(){
   LAYERS=s.L;PURCH=s.P;_dirty=true;_gen++;
   Object.keys(RECIPES).forEach(k=>delete RECIPES[k]);Object.assign(RECIPES,s.R);
   hydrate();
-  s.T.forEach(t=>{const p=prod(t.id);if(p){p.type=t.type;p.name=t.name;p.vat=t.vat;}});
+  if(_undoKills.length){const K=(D.settings||{}).purchKilled||{};_undoKills.forEach(k=>delete K[k]);_undoKills=[];savePrefs();}
+  s.T.forEach(t=>{const p=prod(t.id);if(p){p.type=t.type;p.name=t.name;p.vat=t.vat;if(!!p.archived!==t.a)_archSet(p,t.a,true);}});
+  (s.C||[]).forEach(t=>{const c=comp(t.id);if(c&&!!c.archived!==t.a)_archSet(c,t.a,false);});
   writeBack();
   cm('lav3Ov1');cm('lav3Ov2');render();toast('Undone','ok');
 }
@@ -15640,7 +15855,8 @@ function bookExtraForBuild(asin,units,why,note){
    gone for good. Layers carry both what was bought (qty) and what is left
    (rem), so the inverse of a FIFO draw is exact: refill oldest-first, capped
    at what that batch ever held, so a restore can never invent stock. */
-function shipRestore(asin,units,shipId){
+function shipRestore(asin,units,shipId,at){
+  if(!at&&shipId)try{const l=lavShipments.filter(x=>x.asin===asin&&x.shipId===shipId&&x.at);if(l.length===1)at=l[0].at;}catch(e){}
   const p=_prodByAsin(asin);
   if(!p||!units||units<=0)return null;
   /* b695 audit: units that were sent WITHOUT stock (the over-sent ledger) were never taken off
@@ -15656,9 +15872,10 @@ function shipRestore(asin,units,shipId){
     units-=fromOwed;if(units<=0){return{restored:0,short:0,fromOwed};}}
   const give=(o,n)=>{
     let need=n;
-    for(const l of arrLayers(o)){
+    /* b700: stock goes out oldest first, so it comes back newest first — onto the batch (and price) it left. Damaged units never count as room. */
+    for(const l of arrLayers(o).slice().reverse()){
       if(need<=0)break;
-      const room=Math.max(0,(l.qty||0)-(l.rem||0));
+      const room=Math.max(0,(l.qty||0)-(parseInt(l.dmg)||0)-(l.rem||0));
       if(room<=0)continue;
       const back=Math.min(room,need);l.rem+=back;need-=back;
     }
@@ -15666,7 +15883,7 @@ function shipRestore(asin,units,shipId){
   };
   let restored=0;
   if(p.type!=='bundle')restored=give(p,units);
-  else{p.recipe.forEach(r=>{const c=comp(r.c);if(c)give(c,r.q*units);});restored=units;}
+  else{recipeAt(p,at).forEach(r=>{const c=comp(r.c);if(c)give(c,r.q*units);});restored=units;}
   writeBack();
   return{restored,short:units-restored,fromOwed};
 }
@@ -15991,6 +16208,7 @@ function sfApplyFromRun(run){
     if(was&&new Date(was).getTime()>runMs)return;      /* a newer hand count wins */
     const q=Math.max(0,x.available-x.pending);
     D.settings.atAmz[p.asin]=q;D.settings.atAmzIn[p.asin]=Math.max(0,x.inbound+x.transfer);D.settings.atAmzMov[p.asin]=Math.max(0,x.transfer);
+    {const MS=D.settings.atAmzMovSince=D.settings.atAmzMovSince||{};if(x.transfer>0){if(!MS[p.asin])MS[p.asin]=String(ukDayISO(new Date(runMs))).slice(0,10);}else delete MS[p.asin];}   /* b700: the day it was first seen moving */
     D.settings.atAmzAt[p.asin]=when;n++;avl+=q;inb+=D.settings.atAmzIn[p.asin];
     /* the count history that in-stock days are worked out from — one per day, 45 kept */
     {D.settings.amzHist=D.settings.amzHist||{};const day=String(when).slice(0,10);
@@ -16003,7 +16221,7 @@ function sfApplyFromRun(run){
   {const inRun=new Set(Object.keys(_byA)),zero=new Set((run.sold||[]).filter(x=>x&&!(parseInt(x.units30)>0)&&!(parseInt(x.units7)>0)).map(x=>String(x.asin||'').toUpperCase()));
     D.products.forEach(p=>{const a=String(p.asin||'').toUpperCase();if(!a||inRun.has(a)||!zero.has(a)||!(run.stock||[]).length)return;
       const was=D.settings.atAmzAt[p.asin];if(was&&new Date(was).getTime()>runMs)return;
-      D.settings.atAmz[p.asin]=0;D.settings.atAmzIn[p.asin]=0;D.settings.atAmzMov[p.asin]=0;D.settings.atAmzAt[p.asin]=when;n++;
+      D.settings.atAmz[p.asin]=0;D.settings.atAmzIn[p.asin]=0;D.settings.atAmzMov[p.asin]=0;if(D.settings.atAmzMovSince)delete D.settings.atAmzMovSince[p.asin];D.settings.atAmzAt[p.asin]=when;n++;
       {D.settings.amzHist=D.settings.amzHist||{};const day=String(when).slice(0,10);
         const h=(D.settings.amzHist[p.asin]||[]).filter(e=>e[0]!==day);h.push([day,0]);
         D.settings.amzHist[p.asin]=h.sort((a,b)=>String(a[0]).localeCompare(String(b[0]))).slice(-45);}});}
@@ -16036,7 +16254,12 @@ function sfApplyFromRun(run){
    off by the one route that takes them off. */
 function sfShipPreset(asin,units,fba){
   const p=_prodByAsin(asin);if(!p){toast('That product is not in PLUB','er');return;}
-  openShip(p.id);SHIP.units=Math.max(1,parseInt(units)||1);SHIP.fba=String(fba||'').toUpperCase();drawShip();
+  /* 20 Dec: the card could be pressed again before the page caught up — re-check what is still missing */
+  try{if(typeof sfPlubIssues==='function'){
+    const it=sfPlubIssues().find(x=>x.kind==='missing'&&x.asin===asin&&_sfSameShip(x.shipId,fba));
+    if(!it){toast('Already recorded — this one is done','ok');try{_sfPlubRepaint();}catch(e){}return;}
+    units=it.miss;}}catch(e){}
+  openShip(p.id);SHIP.units=Math.max(1,parseInt(units)||1);SHIP.fba=String(fba||'').toUpperCase();SHIP.sf=true;drawShip();
 }
 /* 23 Oct 2026 — two of Jack's answers, applied once and written into the history:
    N "Dove 75ml MD — go back in but low sales not in summer": last winter it sold 53 in six
@@ -16146,9 +16369,9 @@ function paint(){
 }
 
 /* everything the page's inline handlers need */
-const API={go,render:paint,boot,__needOf:p=>needOf(p),__b686:{idealOf,idealCell},__b685:{shelfEmpty,lossLine,sendUrgency,prodLine,needCell,profitCell,profitDayOf,q4LineOf},q4SetSort,q4SortPref,dupConfirm,pdInStock,q4Calc,q4SetTarget,q4SetFirst,q4FirstMap,q4Holds,q4SentOf,q4SetRate,q4RateOf,q4Rates,q4HoursDay,q4SetHoursDay,q4SetOpen,q4BuyFold,q4BuyIsShut,q4Pick,q4History,q4ChartHover,q4Jump,q4ProgPref,q4DayY,compSupplierOf:c=>compSupplier(c),q4RecOpen,q4DayShort:d=>q4DayLabel(d).replace(/^\S+ /,''),q4Toggle,q4ToggleAll,q4SetSendBy,q4Track,q4One,q4SendBy,q4WeeksOf,q4CopyBuy,q4BuyView,q4StaffMsg,q4BuyShape,q4TargetAtMap,__onHand:o=>onHand(o),__parseRows:(rows,tab)=>{const was=_parseSkips;_parseSkips={date:0,qty:0};try{const r=parseSheetRows(rows,tab);return{rows:r,skips:Object.assign({},_parseSkips)};}finally{_parseSkips=was;}},q4PlanFill,q4LimHtml,__layers:()=>LAYERS,__purch:()=>PURCH,
+const API={go,render:paint,boot,__needOf:p=>needOf(p),__suggestFor:p=>suggestFor(p),__nameScore:(a,b)=>nameScore(a,b),__b686:{idealOf,idealCell},__b685:{shelfEmpty,lossLine,sendUrgency,prodLine,needCell,profitCell,profitDayOf,q4LineOf},q4SetSort,q4SortPref,dupConfirm,pdInStock,q4Calc,q4SetTarget,q4SetFirst,q4FirstMap,q4Holds,q4SentOf,q4SetRate,q4RateOf,q4Rates,q4HoursDay,q4SetHoursDay,q4SetOpen,q4BuyFold,q4BuyIsShut,q4Pick,q4History,q4ChartHover,q4Jump,q4ProgPref,q4DayY,compSupplierOf:c=>compSupplier(c),q4RecOpen,q4DayShort:d=>q4DayLabel(d).replace(/^\S+ /,''),q4Toggle,q4ToggleAll,q4SetSendBy,q4Track,q4One,q4SendBy,q4WeeksOf,q4CopyBuy,q4BuyView,q4StaffMsg,q4BuyShape,q4TargetAtMap,__onHand:o=>onHand(o),__parseRows:(rows,tab)=>{const was=_parseSkips;_parseSkips={date:0,qty:0};try{const r=parseSheetRows(rows,tab);return{rows:r,skips:Object.assign({},_parseSkips)};}finally{_parseSkips=was;}},q4PlanFill,q4LimHtml,__layers:()=>LAYERS,__purch:()=>PURCH,
   prodFit,pfApply,openProduct,editProduct,setType,setSold30,rowMenu,closeRowMenu,dupeAsins,setSort,saveProductForce,addRecipeRow,rcChange,rcSearch,rcPick,rcMake,recipePreview,copyRecipe,saveProduct,delProduct,togRow,setArchived,
-  openShip,drawShip,doShip,copyCog,shipSetQty,shipOverride,shipQty,shipFba,setQ,selOne,selAll,selClear,selType,selVat,
+  openShip,drawShip,doShip,copyCog,shipSetQty,shipOverride,shipOvPick,shipExtraPick,shipQty,shipFba,setQ,selOne,selAll,selClear,selType,selVat,
   openComp,editComp,saveComp,delComp,pickKind,openAddBatch,abPreview,doAddBatch,selArchive,selDelete,cselOne,cselAll,cselClear,cselKind,cselTrack,cselArchive,cselDelete,markArrived,openAdjust,doAdjust,adjPreview,corrUndo,corrEdit,corrSave,corrPick,corrPickList,setCorr,corrAll,corrFound,
   openLink,saveAlloc,clearAlloc,quickLink,killPurch,guessMode,forgetAlias,pFilter,togglePurchAll,syncPurchases,applyAllSuggestions,dropReview,clearReview,linkOrder,dropOrder,addAllocRow,allocSum,useSuggestion,fillRest,
   openBulkComp,bcPreview,bcSave,bcMode,bcAddRow,bcDelRow,openBulkProd,bpPreview,bpSave,bpMode,bpAddRow,bpDelRow,
@@ -16157,7 +16380,7 @@ const API={go,render:paint,boot,__needOf:p=>needOf(p),__b686:{idealOf,idealCell}
   openData,exportCsv,backupAll,trXlsx,trFreeze,__trBuild:(L,S)=>trBuild(L,S),__trOnWay:(T,d)=>trOnWay(T,d),__trRecord:(T,d)=>trDayRecord(T,d),
   __trParse:l=>_trParse(l),__trWriteMany:r=>_trWriteMany(r),__trRead:()=>_trRead(),__trNow:()=>trNow(),__trSheets:T=>trSheets(T),__whNow:()=>whNow(),exportHistory,setHFilter,setHQ,setHWho,copySql,dbCheck,clearAll,doUndo,gsRun,gsGo,toggleOos,toggleLog,openLogOrder,loFilter,loEta,loDays,loWhy,saveOrder,setEta,setEtaDM,setModeDays,shipModes,modeDraft,modeEdit,modeAdd,modeRemove,modesSave,modesReset,markChased,shortEnd,shortState,writeOffShort,orderState,ordQty,rcvdQty,outQty,
   sendBy,sendState,primeDays,setPrimeDays,workDaysBefore,workDaysBetween,
-  undeclareShort,openRepl,saveRepl,damagedLines,dmgEnd,usedIn,usedInBadge,usedInPop,usedInShut,usedInAdd,usedInAddAll,coverSet,coverDaysOf,rsAlso,estCogOf,__D:()=>D,__planComponents:()=>planComponents(),hubSlim,__hubGet:()=>hubGet(),rsPicked,refreshShared,reloadData,rtChange,checkStockSafety,__save:()=>save(),__remRpc:()=>_remRpc,__setRemRpc:v=>{_remRpc=v;},settleIssue,sheetSays,relinkOrphans,openSheetDiff,mergeIntoSheetLine,dropDiffLine,cancelDiffLine,ackDiffLine,sheetDiffItems,__persist:()=>persist(),__pushNow:()=>pushNow(),__PURCH:()=>PURCH,__prefsMerge:_prefsMerge,__savePrefs:()=>savePrefs(),__saveState:()=>saveState(),__prefsBase:()=>_prefsBase,__setPrefsBase:v=>{_prefsBase=v;},__ack:()=>ACK,__hubTest:raw=>{const keep=HUB;try{const sum=()=>JSON.stringify({o:HUB.order,n:HUB.order.map(ym=>HUB.months[ym].rows),u:HUB.order.map(ym=>Object.keys(HUB.months[ym].by).sort().map(a=>a+':'+HUB.months[ym].by[a].units)),all:hubAll()});hubIngest(JSON.parse(JSON.stringify(raw)),false);const a=sum();hubIngest(JSON.parse(JSON.stringify(hubSlim(raw))),true);const b=sum();return{same:a===b,full:JSON.stringify(raw).length,slim:JSON.stringify(hubSlim(raw)).length};}finally{HUB=keep;}},allProducts:()=>D.products,acOnly,supplierIssues,logSupplierIssue,setSupplierIssueField,rcvThatsIt,shortLines,showReview,ghostAllocs,staleDupes,dropDupes,dropOneDupe,dupKeepAll,dupTwin,nameClose,typoOf,openFixLinks,fxFind,fxPick,fxClear,fxSaveAll,buyToggle,revToggle,shipOvConfirm,repairAllocLinks,healthCheck,fixHealth,setSupplierMode,knownSuppliers,dlvArrived,dlvArrivedOrder,dlvPast,openAtAmz,amzParse,amzSave,amzMode,amzGridSum,sold60,openOrderPlan,atAmz,
+  undeclareShort,openRepl,saveRepl,damagedLines,dmgEnd,usedIn,usedInBadge,usedInPop,usedInShut,usedInAdd,usedInAddAll,coverSet,coverDaysOf,rsAlso,estCogOf,__D:()=>D,__planComponents:()=>planComponents(),hubSlim,__hubGet:()=>hubGet(),rsPicked,refreshShared,reloadData,lostNow,rtChange,checkStockSafety,__save:()=>save(),__remRpc:()=>_remRpc,__setRemRpc:v=>{_remRpc=v;},settleIssue,sheetSays,relinkOrphans,openSheetDiff,mergeIntoSheetLine,dropDiffLine,cancelDiffLine,ackDiffLine,sheetDiffItems,__persist:()=>persist(),__pushNow:()=>pushNow(),__PURCH:()=>PURCH,__prefsMerge:_prefsMerge,__savePrefs:()=>savePrefs(),__saveState:()=>saveState(),__prefsBase:()=>_prefsBase,__setPrefsBase:v=>{_prefsBase=v;},__ack:()=>ACK,__hubTest:raw=>{const keep=HUB;try{const sum=()=>JSON.stringify({o:HUB.order,n:HUB.order.map(ym=>HUB.months[ym].rows),u:HUB.order.map(ym=>Object.keys(HUB.months[ym].by).sort().map(a=>a+':'+HUB.months[ym].by[a].units)),all:hubAll()});hubIngest(JSON.parse(JSON.stringify(raw)),false);const a=sum();hubIngest(JSON.parse(JSON.stringify(hubSlim(raw))),true);const b=sum();return{same:a===b,full:JSON.stringify(raw).length,slim:JSON.stringify(hubSlim(raw)).length};}finally{HUB=keep;}},allProducts:()=>D.products,acOnly,supplierIssues,logSupplierIssue,setSupplierIssueField,rcvThatsIt,shortLines,showReview,ghostAllocs,staleDupes,dropDupes,dropOneDupe,dupKeepAll,dupTwin,nameClose,typoOf,openFixLinks,fxFind,fxPick,fxClear,fxSaveAll,buyToggle,revToggle,shipOvConfirm,repairAllocLinks,healthCheck,fixHealth,setSupplierMode,knownSuppliers,dlvArrived,dlvArrivedOrder,dlvPast,openAtAmz,amzParse,amzSave,amzMode,amzGridSum,sold60,openOrderPlan,atAmz,
   hubLoad,hubRefresh,openHubReview,hbFind,hbPick,hbSkip,hbUnskip,hbSaveAll,hubMonth,ymName,hubClashes,
   sortCol,amzWhen,amzNow,localDT,ukDT,ukStamp,whenTxt,amzUnlock,amzLocked,amzSfLast,copyAsin,copyAsinChip,shelfWalk,shareParts,upliftOf,nextCog,lavShipList,lavShipInfo,amzIn,atAmzAll,sentSince,amzDry,openUseIn,saveUseIn,rsSet,rsQty,rsClear,rsDrop,rsFind,setLead,reorderIn,replenQty,openKilled,revivePurchLine,openMerge,mergeIntoTwin,mergeKeepBoth,restockPlanMulti,rsLogAll,rsToggle,rsToggleTbl,supFind,supToggleAll,alFind,alPick,alKey,openDeliveries,dlvSum,dlvPickOrder,dlvReceive,receiveRow,openReceive,rcvPreview,rcvConfirm,rcvShowDmg,rcvDmgBump,rcvSet,rcvFromCases,rcvCqTyped,dlvCs,dlvCsIn,ordCsIn,__cpBuyCases:(n,cq)=>_cpBuyCases(n,cq),__cpSuppliers:c=>_cpSuppliers(c),__casesTxt:(n,cq)=>casesTxt(n,cq),rcvBump,ofFind,ofToggleBiz,ofCopy,clearNote,openNotes,toggleHist,ack,ackClear,compOptions,setCol,setPref,
   __setAlloc:(p,a)=>setAlloc(p,a),fixOverRem,lastBuy,woList,acSnoozeMenu,acSnoozeTo,acDone,acPause,acUnpause,acDate,acDateSet,__plRow:p=>plAmazonRow(p),sfApplyFromRun,sfApplySalesRun,__sfSalesInto:_sfSalesInto,sfShipPreset,setPlanSeason,planSeasonOf,setCompSupplier,sendUrgency,lossOfRows,lossLine,profitSrcOf,fbaCalDays,priceOf,acCopySend,acJump,sfPace,safetyFor,emptyDaysIn,stockAt,stockLedger,vHealth,coverDaysOf,isWorkDay,workDaysAfter,fbaLearn,primeDays,primeSet,copyAsin,prodLine,sfPace,profitOf,acUkMissing,__plData:()=>plData(),__prodByAsin:a=>_prodByAsin(a),__booted:()=>_booted,shipCheck,shipConsume,shipRestore,extraPlan:(a,u)=>extraPlan(a,u).map(x=>({name:x.name,qty:x.qty,cost:x.cost})),bookExtraForBuild,shipExtra,supplierAsks,leadApplyAll,leadSuggest,noteOverSent,overSentFor,settleOverSent,openOverSent,noteOverride,lavShipSplit,lossSet,lsRecord,lsPickList,lsPick,lsRecPrev,lsRecSave,lsFound,lsCsv,cntSet,cntPrev,cntSave,cntSaveAll,cntUndo,cntNote,cmOpen,cmClose,cmIn,cmStep,cmZero,cmWhy,cmNote,cmKey,cmMove,cmSave,stockValueNow,__REC:()=>REC,plSet,setPlanDemand,plUnskip,toggleProdTime,setProdTime,plSkip,setRouteGroup,shortMore,openPlanRow,rsDate,rsGoalMode,wlTick,wlUntick,wlWho,ppGo,buySkipSet,ovModel,acSnooze,acUnsnooze,build:()=>BUILD,copyBuyList,lavLateCount,lavLateList,rsCopyList,
@@ -16194,8 +16417,8 @@ return API;
   if(typeof saveLavShipment!=='function')return;
   const _orig=saveLavShipment;
   window.saveLavShipment=async function(sh){
+    const n=parseInt(sh.units)||0;let _took=null;
     try{
-      const n=parseInt(sh.units)||0;
       if(n>0&&window.LV3){
         /* Becki, 7 Sep: FBA15MCJBV68 — 60 hampers recorded, not one teabag
            taken off. The Lavarion data had not loaded in that tab, so
@@ -16219,7 +16442,7 @@ return API;
         /* shipConsume now reports what it actually took and what it could not,
            so the warning is driven off what happened rather than off a check
            that ran beforehand and could disagree with it. */
-        const res=LV3.shipConsume(sh.asin,n);
+        const res=LV3.shipConsume(sh.asin,n);_took=res;
         if(!res){
           toast(`⚠ ${sh.prod||sh.asin} is not a product the PLUB page knows — recorded, but no parts were taken off. Check the ASIN on the Products tab.`,'er');
           try{logAudit('PLUB sent — parts NOT taken off',`${sh.asin} x${n} on ${sh.shipId} — ASIN not found on the PLUB page`);}catch(e){}
@@ -16244,7 +16467,14 @@ return API;
         }
       }
     }catch(e){console.warn('[lav3] ship hook',e);}
-    return _orig(sh);
+    let ok;try{ok=await _orig(sh);}catch(e){ok=false;}
+    /* 20 Dec: the database said no — put the parts back so stock and shipments agree */
+    if(ok===false&&_took){
+      try{LV3.shipRestore(sh.asin,n,sh.shipId,new Date().toISOString());if(LV3.flush)await LV3.flush();}catch(e){}
+      toast(`Didn’t save — ${sh.prod||sh.asin} on ${sh.shipId} is NOT recorded and the parts are back on the shelf. Check the sync badge and send again.`,'er');
+      try{logAudit('PLUB send not saved',`${sh.asin} x${n} on ${sh.shipId} — database refused, parts put back`);}catch(e){}
+    }
+    return ok;
   };
 })();
 
@@ -16415,7 +16645,7 @@ function _mhRender(ser){
           ${cell('Prep / unit',m.units?fmtGBP2(m.ppu):'—',prepPctCog?prepPctCog.toFixed(1)+'% of COG':'')}
         </div>
         <div style="font-size:11.5px;color:${MUTE};line-height:1.55;margin-top:9px;">
-          Prep per unit is blended — the 50p base rate plus oversize (£1.50/unit) and box (£1/box) extras, incl. VAT.</div>
+          Prep per unit is blended — each type at its own rate, plus oversize (£1.50/unit) and box (£1/box) extras, incl. VAT.</div>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:11px;">

@@ -3,15 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BDL PrepHub v56.8</title>
+<title>BDL PrepHub v57.7</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=b697">
-<link rel="stylesheet" href="css/prep.css?v=b697">
-<link rel="stylesheet" href="css/modals.css?v=b697">
-<link rel="stylesheet" href="css/closeoff.css?v=b697">
-<link rel="stylesheet" href="css/pages.css?v=b697">
-<link rel="stylesheet" href="css/plub.css?v=b697">
-<link rel="stylesheet" href="css/followup.css?v=b697">
+<link rel="stylesheet" href="css/base.css?v=b706">
+<link rel="stylesheet" href="css/prep.css?v=b706">
+<link rel="stylesheet" href="css/modals.css?v=b706">
+<link rel="stylesheet" href="css/closeoff.css?v=b706">
+<link rel="stylesheet" href="css/pages.css?v=b706">
+<link rel="stylesheet" href="css/plub.css?v=b706">
+<link rel="stylesheet" href="css/followup.css?v=b706">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.7/dist/umd/supabase.min.js"></script>
 </head>
 <body>
@@ -22,11 +22,11 @@
      this is what actually protects the data: the public anon key in this
      file is useless without a valid login.
      ════════════════════════════════════════════════════════════════════ -->
-<link rel="stylesheet" href="css/auth.css?v=b697">
+<link rel="stylesheet" href="css/auth.css?v=b706">
 <div id="authGate">
   <div class="ag-card">
     <div class="ag-logo">BDL <em>PrepHub</em></div>
-    <div style="font-size:10px;font-weight:700;color:var(--accent);letter-spacing:.4px;margin-bottom:10px">v56.8</div>
+    <div style="font-size:10px;font-weight:700;color:var(--accent);letter-spacing:.4px;margin-bottom:10px">v57.7</div>
     <div class="ag-sub">Sign in to continue</div>
     <label for="agEmail">Email</label>
     <input id="agEmail" type="email" autocomplete="username" placeholder="you@example.com"
@@ -60,7 +60,7 @@
 <!-- SIDEBAR -->
 <nav class="sb" id="sb">
   <div class="sb-head">
-    <div class="sb-logo">BDL <em>PrepHub</em><span class="ver">v56.8</span></div>
+    <div class="sb-logo">BDL <em>PrepHub</em><span class="ver">v57.7</span></div>
     <button class="sb-tog" onclick="toggleSb()">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="1" y1="3" x2="13" y2="3"/><line x1="1" y1="7" x2="13" y2="7"/><line x1="1" y1="11" x2="13" y2="11"/></svg>
     </button>
@@ -192,6 +192,7 @@
       <button id="showIssuesBtn" onclick="toggleIssuesFilter()" style="padding:5px 10px;background:rgba(248,113,113,.15);border:1px solid rgba(248,113,113,.4);color:#f87171;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">⚑ Issues</button>
       <button id="showLateBtn" onclick="toggleLateFilter()" style="padding:5px 10px;background:rgba(251,146,60,.15);border:1px solid rgba(251,146,60,.4);color:#fb923c;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;" title="In transit past the late clock (20 days, 35 for Subscribe &amp; Save) with units still owed and no delivery date ahead — the same rows as the dashboard's Stuck list">⏱ Late</button>
       <button id="showSSBtn" onclick="toggleSubSaveFilter()" title="Show only Subscribe &amp; Save orders — they run to a longer clock than everything else" style="padding:5px 10px;background:rgba(96,165,250,.13);border:1px solid rgba(96,165,250,.4);color:#60a5fa;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">S&amp;S</button>
+      <button id="tickListBtn" onclick="pklOpen()" title="Paste the SKUs (or ASINs) from Amazon's shipment contents — it ticks the matching rows for you, no searching one by one" style="padding:5px 10px;background:var(--bg2);border:1px solid var(--accent);color:var(--accent);border-radius:4px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap">☰ Tick from list</button>
       <button id="showReadyBtn" onclick="toggleReadyFilter()" style="padding:5px 10px;background:rgba(74,222,128,.13);border:1px solid rgba(74,222,128,.4);color:#4ade80;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">Ready to clear 0</button>
       <button id="showArchivedBtn" onclick="toggleArchivedView()" title="Show rows that were sent to Amazon and archived" style="padding:5px 10px;background:var(--bg2);border:1px solid rgba(96,165,250,.4);color:var(--text3);border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">Show Archived</button>
       <select class="fsel" id="prepSortF" onchange="sortTable(this.value)">
@@ -203,6 +204,7 @@
         <option value="received">Qty Received</option>
         <option value="expected">Expected Units</option>
       </select>
+      <button id="kbHintBtn" class="kbBtn" onclick="toggleKbHint()" title="Keyboard shortcuts">?</button>
       <button class="btn-add" onclick="openAdd()">+ Add Row</button>
       <button onclick="triggerManualSync()" id="prepSyncBtn" style="padding:5px 14px;background:rgba(96,165,250,.18);border:1px solid rgba(96,165,250,.5);color:#60a5fa;border-radius:4px;cursor:pointer;font-size:11px;font-weight:700;white-space:nowrap;display:flex;align-items:center;gap:5px;transition:background .15s;"><span id="prepSyncIcon" style="display:inline-block;transition:transform .4s;">⟳</span><span id="prepSyncLabel">Sync Now</span><span id="prepSyncAge" style="font-size:9.5px;font-weight:600;color:var(--text3);"></span></button>
       <div id="bulkActions" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.3);border-radius:6px;padding:4px 10px;">
@@ -253,7 +255,6 @@
       <span><span class="kbd">C</span> Copy value</span>
       <button onclick="toggleKbHint()" class="kbX" title="Hide">✕</button>
     </div>
-    <button id="kbHintBtn" class="kbBtn" onclick="toggleKbHint()" title="Keyboard shortcuts">?</button>
     <div id="acBar" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px;padding:8px 12px;background:var(--bg2);border:1px solid var(--border2);border-left:3px solid var(--green);border-radius:7px;font-size:12px;"></div>
     <div class="tbl-wrap">
       <table id="prepTable">
@@ -321,7 +322,7 @@
     <div class="toolbar" style="flex-wrap:wrap;gap:6px;row-gap:6px;">
       <div class="search-box">
         <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="4"/><line x1="10" y1="10" x2="13" y2="13"/></svg>
-        <input placeholder="Search FBA ID, SKU, ASIN, product, supplier…" id="shipSrch" oninput="renderShipments()">
+        <input placeholder="Search FBA ID, SKU, ASIN, product, supplier…" id="shipSrch" oninput="clearTimeout(window._shT);window._shT=setTimeout(renderShipments,160)">
         <span id="shipDateNote" style="font-size:10px;margin-left:8px;white-space:nowrap;"></span>
       </div>
       <select class="fsel" id="shipTypeF" onchange="renderShipments()">
@@ -350,7 +351,7 @@
 
   <!-- RETURNS PAGE -->
   <div class="page" id="page-returns">
-    <div class="tbl-wrap" style="padding:0;" id="returnsList"></div>
+    <div class="tbl-wrap" id="returnsList"></div>
   </div>
 
   <!-- LAVARION PAGE (v3) -->
@@ -382,7 +383,7 @@
     <div id="settingsCols" data-tab="timings">
       <div class="setHead">
         <div><div class="setTitle">Settings</div><div class="setSub">Every number the app runs on, in plain English</div></div>
-        <div class="setBuild" title="What this browser is running">Build <b>v56.8</b></div>
+        <div class="setBuild" title="What this browser is running">Build <b>v57.7</b></div>
       </div>
       <div class="setBody">
         <nav class="setNav" id="setTabs">
@@ -489,11 +490,10 @@
                 <label>Box cost (£)<input type="number" step="0.01" id="pf-boxCost" class="fi-in"></label>
                 <label>DG box cost (£)<input type="number" step="0.01" id="pf-dgExtraPerBox" class="fi-in"></label>
                 <label>Oversize rate / unit (£)<input type="number" step="0.01" id="pf-osCostPerUnit" class="fi-in"></label>
-                <label>Bundle rate / unit (£)<input type="number" step="0.01" id="pf-bundleCostPerUnit" class="fi-in"></label>
-                <label>PLUB bundle rate / unit (£) — flat, outside the bands<input type="number" step="0.01" id="pf-plubCostPerUnit" class="fi-in"></label>
+                <label>Bundle rate / unit (£) — PLUB and Prep Sheet bundles, flat, outside the bands<input type="number" step="0.01" id="pf-plubCostPerUnit" class="fi-in"></label>
                 <label>Typical monthly volume (only until there are finished months to average)<input type="number" step="100" id="pf-expectedMonthlyUnits" class="fi-in"></label>
               </div>
-              <p class="setWhy">Standard units (incl. DG) set the band, and every one of them in the month is charged the one rate. PLUB bundles are a flat rate of their own and do not count towards the band; oversize is priced separately. A running month uses the band of the higher of the average of the last 3 finished months and the month so far — an <b>estimate</b> while the average is what earns it. A finished month is priced at its actual volume. Every unit counts in the month its shipment went, Part Sent included.</p>
+              <p class="setWhy">Standard units (incl. DG) set the band, and every one of them in the month is charged the one rate. Bundles (PLUB, and Prep Sheet lines marked Bundle) are a flat rate of their own and do not count towards the band; oversize is priced separately. A running month uses the band of the higher of the average of the last 3 finished months and the month so far — an <b>estimate</b> while the average is what earns it. A finished month is priced at its actual volume. Every unit counts in the month its shipment went, Part Sent included.</p>
               <div class="setSave"><button class="setBtn" onclick="resetPrepFees()">Reset to defaults</button><button class="setBtn pri" onclick="saveSettingsPrepFees()">Save rates</button><span id="prepFeeSaved" class="setSaved" style="display:none;">✓ Saved</span></div>
             </div>
           </section>
@@ -680,13 +680,13 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
 
   <!-- HISTORY LOOKUP PAGE -->
   <div class="page" id="page-lookup">
-    <div class="panel" style="max-width:1150px;margin:0 auto;">
-      <div class="ph"><span class="t">History lookup</span>
-        <span class="sub">every row the Prep Hub has seen since June — archived included. Search, pick a record, copy the story.</span></div>
-      <div style="padding:14px;">
-        <input class="in" id="lkQ" style="width:100%;max-width:480px;padding:10px 14px;font-size:14px;" placeholder="SKU, ASIN or order number — 4+ characters" oninput="lkFind(this.value)">
-        <div id="lkOut" style="margin-top:14px;"></div>
+    <div class="lkWrap">
+      <div class="lkHd"><b>Find any order</b><span>Everything PrepHub has seen since June, archived rows too. Search, pick a line, copy its story.</span></div>
+      <div class="lkBox">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="4"/><line x1="10" y1="10" x2="13" y2="13"/></svg>
+        <input id="lkQ" placeholder="Product name, SKU, ASIN or order number" autocomplete="off" oninput="lkFind(this.value)">
       </div>
+      <div id="lkOut"><div class="lkNote">Type at least 4 characters. Example: the last 7 digits of an Amazon order number.</div></div>
     </div>
   </div>
 
@@ -718,6 +718,7 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
         <option value="7d">Last 7 days</option>
         <option value="30d">Last 30 days</option>
       </select>
+      <label class="audAuto" title="Refreshes, stale-page notes, barcode look-ups and tidy-ups the app does by itself"><input type="checkbox" onchange="setAuditFilter('auto',this.checked)">Show automatic lines</label>
       <span id="auditCount" style="font-size:10px;color:var(--text3);margin-left:auto;font-family:var(--mono);"></span>
       <button class="uOpen" id="usageBtn" style="display:none" title="Which buttons and filters each person actually clicks" onclick="usageOpen()">What gets used</button>
     </div>
@@ -936,29 +937,30 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
 
 <div class="toasts" id="toasts"></div>
 
-<script src="js/core.js?v=b697"></script>
-<script src="js/rules.js?v=b697"></script>
-<script src="js/prep.js?v=b697"></script>
-<script src="js/claims.js?v=b697"></script>
-<script src="js/sarah-admin.js?v=b697"></script>
-<script src="js/closeoff.js?v=b697"></script>
-<script src="js/recovery.js?v=b697"></script>
-<script src="js/jack-admin.js?v=b697"></script>
-<script src="js/admin-queue.js?v=b697"></script>
-<script src="js/dashboard.js?v=b697"></script>
-<script src="js/plub-bridge.js?v=b697"></script>
-<script src="js/insights.js?v=b697"></script>
-<script src="js/audit-ean.js?v=b697"></script>
-<script src="js/usage.js?v=b697"></script>
-<script src="js/sfcheck.js?v=b697"></script>
-<script src="js/ui.js?v=b697"></script>
-<script src="js/stock-moves.js?v=b697"></script>
-<script src="js/shipments.js?v=b697"></script>
-<script src="js/sheet-sync.js?v=b697"></script>
-<script src="js/db.js?v=b697"></script>
-<script src="js/issues.js?v=b697"></script>
-<script src="js/returns.js?v=b697"></script>
-<script src="js/boot.js?v=b697"></script>
+<script src="js/core.js?v=b706"></script>
+<script src="js/rules.js?v=b706"></script>
+<script src="js/prep.js?v=b706"></script>
+<script src="js/claims.js?v=b706"></script>
+<script src="js/sarah-admin.js?v=b706"></script>
+<script src="js/closeoff.js?v=b706"></script>
+<script src="js/recovery.js?v=b706"></script>
+<script src="js/jack-admin.js?v=b706"></script>
+<script src="js/admin-queue.js?v=b706"></script>
+<script src="js/dashboard.js?v=b706"></script>
+<script src="js/plub-bridge.js?v=b706"></script>
+<script src="js/insights.js?v=b706"></script>
+<script src="js/prep-cost.js?v=b706"></script>
+<script src="js/audit-ean.js?v=b706"></script>
+<script src="js/usage.js?v=b706"></script>
+<script src="js/sfcheck.js?v=b706"></script>
+<script src="js/ui.js?v=b706"></script>
+<script src="js/stock-moves.js?v=b706"></script>
+<script src="js/shipments.js?v=b706"></script>
+<script src="js/sheet-sync.js?v=b706"></script>
+<script src="js/db.js?v=b706"></script>
+<script src="js/issues.js?v=b706"></script>
+<script src="js/returns.js?v=b706"></script>
+<script src="js/boot.js?v=b706"></script>
 <!-- SHIPMENT ID MODAL -->
 <div class="overlay" id="shipIdModal">
   <div class="modal" style="max-width:420px;">
@@ -979,6 +981,11 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
           <option value="DG">DG — Dangerous Goods</option>
           <option value="Oversize">Oversize</option>
         </select>
+      </div>
+      <div class="fi" id="shipIdBoxesRow" style="display:none;margin-top:12px;">
+        <label class="fl">Boxes in this shipment</label>
+        <input class="fi-in" type="number" id="shipIdModalBoxes" min="0" placeholder="0" oninput="this.dataset.touched='1'">
+        <div id="shipIdBoxesHint" style="font-size:11px;color:var(--text3);margin-top:4px;">Fill it in now and there is no trip to the Shipments page.</div>
       </div>
       <div class="fi" id="shipIdPartialRow" style="display:none;">
         <label class="fl">Units to Send Now</label>
@@ -1126,15 +1133,7 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
   </div>
 </div>
 
-<!-- INSIGHTS PREP COST BREAKDOWN MODAL -->
-<div class="overlay" id="insPrepModal">
-  <div class="modal" style="max-width:660px;">
-    <div class="mh"><div class="mh-title">🧮 Prep Fee Explorer</div><button class="mh-close" onclick="cm('insPrepModal')">✕</button></div>
-    <div class="mb" style="padding:16px;" id="insPrepBreakdownBody"></div>
-    <div class="mf"><button class="btn-cancel" onclick="cm('insPrepModal')">Close</button></div>
-  </div>
-</div>
-
+<!-- INSIGHTS POPUPS -->
 <div class="overlay" id="insDetailModal">
   <div class="modal" style="max-width:680px;">
     <div class="mh"><div class="mh-title" id="insDetailTitle">Detail</div><button class="mh-close" onclick="cm('insDetailModal')">✕</button></div>
@@ -1160,21 +1159,23 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
 
 <!-- NEW SHIPMENT MODAL (Lavarion-only) -->
 <div class="overlay" id="newShipModal">
-  <div class="modal" style="max-width:500px;">
+  <div class="modal nsModal" style="max-width:780px;">
     <div class="mh"><div class="mh-title">New Shipment</div><button class="mh-close" onclick="cm('newShipModal')">✕</button></div>
-    <div class="mb" style="padding:16px;">
-      <div style="font-size:11px;color:var(--text3);margin-bottom:14px;">Create a new shipment for PLUB stock. The FBA ID is required.</div>
-      <div class="fg">
-        <div class="fi"><label class="fl">FBA Shipment ID</label><input class="fi-in" type="text" id="ns-id" placeholder="FBA12345678" style="text-transform:uppercase;"></div>
+    <div class="mb" style="padding:16px 18px;">
+      <div class="nsTop">
+        <div class="fi nsIdFi"><label class="fl">FBA Shipment ID — paste it here</label><input class="fi-in" type="text" id="ns-id" autocomplete="off" placeholder="e.g. FBA15N45FMXW" style="text-transform:uppercase;" oninput="nsIdHint()"></div>
+        <div class="fi"><label class="fl">Boxes</label><input class="fi-in" type="number" id="ns-boxes" min="0" placeholder="0" oninput="this.dataset.touched='1'"></div>
         <div class="fi"><label class="fl">Shipment Type</label>
           <select class="fi-in" id="ns-type"><option>Standard</option><option>DG</option><option>Oversize</option></select>
         </div>
         <div class="fi"><label class="fl">Date Sent</label><input class="fi-in" type="date" id="ns-date"></div>
-        <div class="fi"><label class="fl">Boxes</label><input class="fi-in" type="number" id="ns-boxes" placeholder="0"></div>
       </div>
-      <div style="margin-top:14px;font-size:11px;font-weight:700;color:var(--accent);margin-bottom:8px;">PLUB Units</div>
+      <div id="ns-idHint" class="nsHint"></div>
+      <div class="nsSec">On today's send list — tap to add</div>
+      <div id="ns-chips" class="nsChips"></div>
+      <div class="nsSec">In this shipment</div>
       <div id="ns-lavRows"></div>
-      <button onclick="addNsLavRow()" style="margin-top:8px;padding:5px 12px;background:var(--btn-purple-bg);border:1px solid var(--btn-purple-border);color:var(--btn-purple-text);border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;">+ Add PLUB ASIN</button>
+      <button class="nsAdd" onclick="addNsLavRow()">+ Add another product</button>
     </div>
     <div class="mf">
       <button class="btn-cancel" onclick="cm('newShipModal')">Cancel</button>
@@ -1448,35 +1449,6 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
   </div>
 </div>
 
-<!-- PREP COST HISTORY MODAL -->
-<div class="overlay" id="prepHistoryModal">
-  <div class="modal" style="max-width:900px;max-height:92vh;display:flex;flex-direction:column;">
-    <div class="mh">
-      <div class="mh-title">📊 Insights</div>
-      <button class="mh-close" onclick="cm('prepHistoryModal')">✕</button>
-    </div>
-    <!-- Range selector — static HTML, styled by switchInsTab() -->
-    <div style="display:flex;flex-wrap:wrap;gap:4px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--bg2);flex-shrink:0;align-items:center;">
-      <button id="insModalTab-week"      onclick="switchInsTab('week')"      style="padding:5px 12px;font-size:11px;font-weight:700;border:1px solid var(--border2);border-radius:4px;background:var(--bg3);color:var(--text3);cursor:pointer;white-space:nowrap;">This Week</button>
-      <button id="insModalTab-mtd"       onclick="switchInsTab('mtd')"       style="padding:5px 12px;font-size:11px;font-weight:700;border:1px solid var(--border2);border-radius:4px;background:var(--bg3);color:var(--text3);cursor:pointer;white-space:nowrap;">MTD</button>
-      <button id="insModalTab-lastmonth" onclick="switchInsTab('lastmonth')" style="padding:5px 12px;font-size:11px;font-weight:700;border:1px solid var(--border2);border-radius:4px;background:var(--bg3);color:var(--text3);cursor:pointer;white-space:nowrap;">Last Month</button>
-      <button id="insModalTab-30d"       onclick="switchInsTab('30d')"       style="padding:5px 12px;font-size:11px;font-weight:700;border:1px solid var(--border2);border-radius:4px;background:var(--bg3);color:var(--text3);cursor:pointer;white-space:nowrap;">30 Days</button>
-      <button id="insModalTab-90d"       onclick="switchInsTab('90d')"       style="padding:5px 12px;font-size:11px;font-weight:700;border:1px solid var(--border2);border-radius:4px;background:var(--bg3);color:var(--text3);cursor:pointer;white-space:nowrap;">90 Days</button>
-      <button id="insModalTab-ytd"       onclick="switchInsTab('ytd')"       style="padding:5px 12px;font-size:11px;font-weight:700;border:1px solid var(--border2);border-radius:4px;background:var(--bg3);color:var(--text3);cursor:pointer;white-space:nowrap;">YTD</button>
-      <button id="insModalTab-all"       onclick="switchInsTab('all')"       style="padding:5px 12px;font-size:11px;font-weight:700;border:1px solid var(--border2);border-radius:4px;background:var(--bg3);color:var(--text3);cursor:pointer;white-space:nowrap;">All Time</button>
-      <button id="insModalTab-custom"    onclick="switchInsTab('custom')"    style="padding:5px 12px;font-size:11px;font-weight:700;border:1px solid var(--border2);border-radius:4px;background:var(--bg3);color:var(--text3);cursor:pointer;white-space:nowrap;">Custom</button>
-      <button id="insModalTab-monthly"   onclick="switchInsTab('monthly')"   style="padding:5px 12px;font-size:11px;font-weight:700;border:1px solid var(--border2);border-radius:4px;background:var(--bg3);color:var(--text3);cursor:pointer;white-space:nowrap;">Month by Month</button>
-      <div id="insModalCustomDates" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;">
-        <input type="date" id="insModalFrom" style="padding:4px 8px;background:var(--bg);border:1px solid var(--border2);border-radius:4px;color:var(--text);font-size:11px;">
-        <span style="color:var(--text3);font-size:11px;">→</span>
-        <input type="date" id="insModalTo" style="padding:4px 8px;background:var(--bg);border:1px solid var(--border2);border-radius:4px;color:var(--text);font-size:11px;">
-        <button onclick="switchInsTab('custom')" style="padding:4px 12px;background:var(--btn-blue-bg);border:1px solid var(--btn-blue-border);color:var(--btn-blue-text);border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;">Apply</button>
-      </div>
-    </div>
-    <div class="mb" style="padding:16px;overflow-y:auto;flex:1;" id="prepHistoryBody"></div>
-  </div>
-</div>
-
 <!-- SUPPLIER INSIGHT MODAL -->
 <div class="overlay" id="supplierModal">
   <div class="modal" style="max-width:780px;max-height:90vh;">
@@ -1494,12 +1466,13 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
 <div class="overlay lav3" id="lav3Ov2" style="align-items:center;justify-content:center;"><div class="mod" id="lav3Mod2"></div></div>
 <div class="lav3"><div id="lav3Toast"></div></div>
 
-<script src="js/plub.js?v=b697"></script>
+<script src="js/plub.js?v=b706"></script>
 
 </div><!-- /#appShell -->
 
-<link rel="stylesheet" href="css/unify.css?v=b697" id="modern-unify">
-<link rel="stylesheet" href="css/plub-overrides.css?v=b697" id="lv2-hard-overrides">
+<link rel="stylesheet" href="css/unify.css?v=b706" id="modern-unify">
+<link rel="stylesheet" href="css/prep-cost.css?v=b706">
+<link rel="stylesheet" href="css/plub-overrides.css?v=b706" id="lv2-hard-overrides">
 
 </body>
 </html>

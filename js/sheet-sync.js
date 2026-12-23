@@ -44,7 +44,11 @@ function handleImportCSV(input){
 
 function parseCSV(csv){
   csv=csv.replace(/\r\n/g,'\n').replace(/\r/g,'\n');
-  const lines=csv.split('\n');
+  /* b701: a line break typed inside a cell (Alt+Enter) is part of that cell, not a new row — it used to cut the row
+     short, so its tick read blank and it never came in. If the quotes don't pair up, fall back to plain lines. */
+  let lines=[],cur='',inQ=false;
+  for(const ch of csv){if(ch==='"')inQ=!inQ;if(ch==='\n'){if(inQ)cur+=' ';else{lines.push(cur);cur='';}}else cur+=ch;}
+  lines.push(cur);if(inQ)lines=csv.split('\n');
   const headers=parseCSVLine(lines[0]);
   const result=[];
   for(let i=1;i<lines.length;i++){
@@ -276,6 +280,7 @@ async function saveSheetSyncConfig(){
 
 // ── SETTINGS UI ───────────────────────────────────────────────────────────────
 function sheetSyncDirty(){
+  window._ssSrcDirty=true;      /* b701: a refresh must not throw away a sheet you are still setting up */
   const btn=document.getElementById('sheetSyncSaved');if(btn)btn.style.display='none';
 }
 async function loadSheetSyncUI(){
@@ -448,8 +453,17 @@ async function triggerManualSync(){
   // Spin the icon — CSS does the animating, zero JS wake-ups
   if(icon)icon.style.animation='prepSpin 1.2s linear infinite';
   let _syncErr=null;
-  const _before=rows.length;
-  try{await runSheetSync(true);}catch(e){_syncErr=e;}finally{
+  try{
+    /* b701: pressed while older rows are still loading, the sync was queued, never ran, and this still said "done" */
+    if(!_historyReady){SyncUI.step('Waiting for the older rows to finish loading\u2026');
+      for(let n=0;n<90&&!_historyReady;n++)await new Promise(z=>setTimeout(z,500));
+      if(!_historyReady)throw new Error('The older rows are still loading \u2014 nothing was synced. Press Sync Now again in a minute.');}
+    window._ssLast=null;
+    await runSheetSync(true);
+    const L=window._ssLast;
+    if(!L)throw new Error('The sync did not run \u2014 press Sync Now again in a minute.');
+    if(L.errors)throw new Error((L.added?L.added+' new row'+(L.added===1?'':'s')+' came in, but ':'')+L.errors+' thing'+(L.errors===1?'':'s')+' went wrong, so this is not a full sync. Settings \u2192 Sheet Sync says what. Press Sync Now again.');
+  }catch(e){_syncErr=e;}finally{
     _ssBusy=false;                      // a throw must never leave sync jammed shut
     let _verifyBad='';
     if(!_syncErr){
@@ -484,7 +498,8 @@ async function triggerManualSync(){
       try{_putSetting('sheet_sync_at',window._sheetSyncAt);}catch(e){}
       paintSyncAge();
     }
-    const _newN=Math.max(0,rows.length-_before);
+    const _newN=(window._ssLast&&window._ssLast.added)||0;
+    if(_syncErr){try{renderPrep();}catch(e){}}
     if(_syncErr)SyncUI.fail(_syncErr.message);
     else if(_verifyBad)SyncUI.fail(_verifyBad);
     else SyncUI.done((_newN>0?_newN+' new row'+(_newN===1?'':'s')+' \u2014 on screen now':'No new rows')+' \u00b7 '+fmt(rows.length)+' rows total \u00b7 screen matches the database \u2713');
@@ -651,7 +666,7 @@ async function runSheetSync(manual){
      restartSheetSyncTimer is MANDATORY on this early return — file convention:
      every early exit re-arms or the schedule dies for the session. */
   if(!_historyReady){
-    _syncQueued=true;
+    _syncQueued=(manual||_syncQueued===2)?2:1;   /* b701: a pressed sync runs as a pressed sync */
     if(manual)toast('Loading history \u2014 sync will run automatically in a moment');
     restartSheetSyncTimer();
     return;
@@ -698,7 +713,7 @@ async function runSheetSync(manual){
      without a live timer it would then sit there doing nothing while the staff
      member wonders why they have to keep pressing Sync Now. */
   if(!_ssLeader&&!manual){restartSheetSyncTimer();return;} // only leader polls
-  _ssBusy=true;_ssBusyAt=Date.now();
+  _ssBusy=true;_ssBusyAt=Date.now();window._ssLast=null;
   /* NOTE: there is no try/finally here — see the stale-flag recovery above. */
   // Run all active sources
   const activeSources=_ssSources.filter(s=>s.active&&s.url);
@@ -860,6 +875,7 @@ async function runSheetSync(manual){
     return y1+'-'+m1.padStart(2,'0')+'-'+d1.padStart(2,'0');
   };
   /* every line on this tab, by identity — used by the SKU fallback below */
+  const _seenLine=new Set();
   const _lineIds=new Set(parsed.map(rw=>mkSyncId((rw['SKU']||'').trim(),(rw['Order Id']||rw['Order ID']||'').trim())));
   parsed.forEach(row=>{
     const sku=(row['SKU']||'').trim();
@@ -912,7 +928,13 @@ async function runSheetSync(manual){
     let existing=allRowsBySyncId.get(syncId);
     if(!existing){
       const _bs=allRowsBySku.get(sku.toLowerCase());
-      if(_bs&&!_claimedRows.has(_bs)&&!(_bs.sheetSyncId&&_lineIds.has(_bs.sheetSyncId))&&!_lineIds.has(mkSyncId(String(_bs.sku||''),String(_bs.oid||'').trim())))existing=_bs;
+      if(_bs&&!_claimedRows.has(_bs)&&!(_bs.sheetSyncId&&_lineIds.has(_bs.sheetSyncId))&&!_lineIds.has(mkSyncId(String(_bs.sku||''),String(_bs.oid||'').trim()))){
+        /* b701: _lineIds only knows THIS tab. A re-order on a new tab (or the 2027 sheet) matched the old row on last
+           year's — its order number, date and units were written over, or the new order never came in. A different
+           order number now only counts as an edited line when the order date is still the same. */
+        const _bo=String(_bs.oid||'').trim();
+        if(!_bo||!oid||_bo===oid||String(_bs.date||'').trim()===String(fields.date||'').trim())existing=_bs;
+      }
     }
     if(!existing&&oid){
       /* SKU renamed on the sheet? Same order, same ASIN, one candidate only. */
@@ -939,6 +961,9 @@ async function runSheetSync(manual){
           'Without an order number the app can only tell rows apart by SKU, so these two lines look like one row and only the first is kept. Put the order number on the sheet (or make the SKUs different) and sync again.');
         window._noOidSeen[k]=1;
       }
+      if(oid&&_seenLine.has(syncId))_flag(sku,oid,'Two sheet lines with the same SKU and order number',
+        'PrepHub can only tell lines apart by SKU and order number, so these two are one row here and only the last one\u2019s units count. If both are real, make the SKUs different or put the units on one line, then sync again.');
+      _seenLine.add(syncId);                       /* b701: used to lose the units with nothing said */
       _eligible.push({sku,oid,syncId,qty});
       /* It still comes through — but at 0 units, which reads as "nothing
          ordered" on the floor. Worth saying out loud rather than leaving
@@ -1203,6 +1228,7 @@ const sheetOnly=['sku','date','oid','sup','acct','prod','asin','dg','vat','sas',
   // REACTIVATE
   const _toReact=[];
   for(const{existing,fields,syncId}of toReactivate){
+    if(existing.qtyFix&&!existing.qtyFix.sheetDone&&parseInt(fields.exp)===parseInt(existing.qtyFix.from))delete fields.exp;   /* b701: a "Wrong qty" fix survives coming back */
     /* This was Object.assign(existing, fields) — a blanket copy. `fields` carries
        the defaults a NEW row needs (notes:'', rcvd:0, issueType:'', ship:0,
        shipId:'', sent:'No', reimb:'No', status:'In-Transit'), so any row that
@@ -1315,6 +1341,7 @@ const sheetOnly=['sku','date','oid','sup','acct','prod','asin','dg','vat','sas',
   if(saveErrors.length)totalErrors+=saveErrors.length;
   } // end sources loop
 
+  window._ssLast={added:totalAdded,back:totalReactivated,errors:totalErrors};   /* b701: what Sync Now may honestly say */
   if(totalAdded>0||totalUpdated>0||totalDeactivated>0||totalReactivated>0)renderPrep();
   const now=new Date();
   const nowStr=now.getHours().toString().padStart(2,'0')+':'+now.getMinutes().toString().padStart(2,'0');
@@ -1367,6 +1394,7 @@ async function saveSyncExcluded(){
 }
 
 async function loadSyncSources(){
+  if(window._ssSrcDirty&&_ssSources.length)return;
   try{
     const{data}=await sb.from('app_settings').select('value').eq('key','sync_sources').maybeSingle();
     if(data?.value)_ssSources=JSON.parse(data.value);
@@ -1389,6 +1417,7 @@ async function saveSyncSources(){
     toast('Failed to save sync sources: '+e.message,'er');
     return false;
   }
+  window._ssSrcDirty=false;
   const first=_ssSources.find(s=>s.active);
   if(first){_ssConfig.url=first.url;_ssConfig.tab=first.tab;_ssConfig.col=first.col||'Added To Prep Portal';}
   return true;

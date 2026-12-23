@@ -1,3 +1,96 @@
+b706 (22 Dec 2026) — v57.7
+- Jack's Admin: "Old refunds — did the money come back?" lists closed claims nobody ticked as paid. Money's back / Nothing owed / Ask Sarah to chase (shops only) / Write it off. Undo on each. Same total as the Dashboard's "£ still owed".
+Files: index.html, css/unify, js/jack-admin, plub, tests/checks. No SQL.
+
+b705 (22 Dec 2026) — v57.6
+- Dashboard Sent Mix adds up to Sent This Week / Month (an order sent in two halves was counted whole).
+- Dashboard "Stock vs PLUB" £ now adds up to its total (same cause).
+- Dashboard "Stuck in transit" matches the Prep Sheet's Late tile, and each line shows what is still missing (14 of 30), not the whole order.
+- "£ reimbursed" counts claims closed with "Refund received", not only ones ticked Yes.
+Files: index.html, js/admin-queue, dashboard, insights, jack-admin, plub, rules, tests/checks. No SQL.
+
+b704 (22 Dec 2026) — v57.5
+Push this whole folder on top of what's live. It includes everything in b700 to b703. No SQL. Two new files: js/prep-cost.js, css/prep-cost.css.
+- Prep cost is one window instead of three popups: the month's bill, its shipments and every month, with a chart that switches
+  between cost, per unit and stock sent per £1 of prep. Press a bar, or use the left and right arrow keys, to change month.
+- The Dashboard card and the Insights panel are drawn from the same pieces (Insights had two prep panels with the same figures).
+- Shipments opens on This Week when nothing has gone out today. Bigger + issue / ? ask / SAS buttons on the Prep Sheet.
+  One sort control on Sarah's page. Undo after Ignore on a PLUB purchase takes the line back off the ignore list.
+Checks: 226 of 226 passed.
+
+b703 (22 Dec 2026) — v57.4
+Push this whole folder on top of what's live. It includes everything in b700, b701 and b702. No SQL.
+- Bundles: 50p + VAT (60p) a unit, never the normal rate, back-dated to every month. PLUB already was; Prep Sheet lines marked
+  Bundle were at 45p. June +£5.34, August +£25.32, September +£8.64 = £39.30. One bundle rate in Settings now, not two.
+- Prep cost popups agree with each other. The Prep Fee Explorer compared 22 days of December with all of November ("down 13%")
+  while the month-by-month popup said "up 23%" on pace. This Month vs Last Month now compares the same days.
+- Month by month: each rate said both ways (50p + VAT = 60p), how many more units reach the cheaper band, "Other bundles" on its
+  own line, the newest 12 shipments with a button for the rest.
+Checks: 223. Full run 222 passed; the last looked for an old label, corrected and passed on a re-run.
+
+b702 (22 Dec 2026) — v57.3
+Push this whole folder on top of what's live. It includes everything in b700 and b701. No SQL.
+The visual pass — every page looked at on a laptop screen:
+- PLUB: the top bar fits. Deliveries and Data ran off the right edge; tab names broke onto two lines.
+- Dashboard: the alerts sit side by side instead of six deep. "Empty at Amazon" uses the Action centre's own £-a-day figure
+  (it used Christmas pace for lines that are nearly over), and says "ran out today" instead of tomorrow's date.
+- Money owed (Dashboard, Issues, Insights): gated stock, eBay stock and refunds already received no longer count.
+  £1,677 -> £476 on the day.
+- History Lookup: redesigned, and it finds by product name too, newest first.
+- Insights: this month is compared with the same number of days last month, not the whole month. "Lav" now says PLUB.
+- Audit Log: lines the app writes by itself are hidden; tick "Show automatic lines" to see them. A search looks at everything.
+- Returns: proper margins; a return whose name sits in the SKU box says so. Prep Sheet: the "?" no longer covers your initial.
+- Side bar icons say their page on hover. Sarah's first card no longer touches the top bar.
+Checks: 221 of 221 passed.
+
+b701 (22 Dec 2026) — v57.2
+Push this whole folder on top of what's live. It includes everything in b700. No SQL.
+Fixed in b701 (two full reviews: Admin pages; Returns, Issues, Recovery, Insights, Sheet Sync):
+- PLUB: "Fix the link" on a split order moves later boxes and units already counted; taking back an old send uses the
+  build list from the day it went.
+- Prep Sheet: bulk All Arrived leaves Damaged / Returned / over-received rows alone and names them; Undo for 10 seconds.
+- Sheet Sync: a re-order of the same SKU on a new tab or the 2027 sheet comes in as its own row (it could write over the
+  old order). Line breaks inside a cell no longer lose the row. "All synced" only shows when it really synced. Two lines
+  with the same SKU and order number are flagged. A sheet still being set up is not lost on a refresh.
+- Failed saves: claim buttons, Send to Jack, Jack's answers, Recovery, Returns, undo a send — each now says so and puts
+  things back, instead of showing "done". Error messages stay 7 seconds (was 3).
+- Raise Issue: "book it in" adds to the count (6 in + 4 more = 10, not 4); no double issues on a double click; missing and
+  damaged on one row hold back only the damaged.
+- Editing an Action changes it (it used to add a second copy). A refunded claim comes off its row once.
+- Undo after "ask Jack again" brings his earlier answer back. Undoing a close clears the jobs it made.
+- PLUB settings: one failed save could stop every later save on that laptop until a refresh. Fixed.
+- PLUB: if somebody else's change arrived while you had a popup open, your laptop stopped picking up everyone's PLUB
+  changes until a refresh. Fixed (it catches up once the popup shuts).
+- Dashboard "vs last week" no longer counts PLUB twice. Insights custom dates keep both boxes; supplier issue rate uses the
+  same period as the units.
+Checks: 217. Full run 216 passed; the last was a fault in the check itself, corrected and passed on a re-run.
+
+b700 (20 Dec 2026) — v57.1
+Push this whole folder on top of what's live (b697). It includes b698 + b699. No SQL.
+NEW in b700 (from the 20 Dec planner audit):
+ - Action centre: "Opened today" line replaced by: Stock at Amazon counted <when> · sales up to <when> · next count.
+   Warns when the count is 2+ days old.
+ - Stock on the way is dated per shipment (SellerFuse's created day + the send setting), not one lump from the last
+   PLUB send. A date already gone counts from the next working day and is marked late. Moving stock is dated from
+   the day it was first seen moving.
+ - Build & send: a line empty at Amazon that the planner still wants more of goes to the top, never folded away.
+   Empty lines with nothing to send are named in a grey note under the list.
+ - Buying: no parts for a Christmas-only line once a send can no longer land in time.
+Files changed since b699: index.html, js/plub.js, tests/checks.js.
+Checks: 186 of 186. The six old failures were gaps in the checks, not app bugs: five assumed Q4 work was still left
+(the Q4 page now reads Complete 100%), one read the wrong scroll area. All six fixed.
+
+ALSO IN b700 (added 20 Dec evening) — adding a shipment
+- New Shipment popup: wider; the FBA ID box is first with the cursor in it (paste and go); Boxes beside it;
+  today's send-list products are buttons (tap = product on a line, you type the units); it says straight away
+  if the ID is already in PrepHub and what is on it; a blank Boxes box no longer wipes an existing box count.
+- Prep Sheet "All Shipped" / "Partial Send" popups now ask for Boxes, so no second trip to the Shipments page.
+- Shipment IDs starting FBA16 to FBA19 are accepted (was FBA15 only).
+- The mixed-cost block is unchanged (Jack: it stays).
+- Prep Sheet shipped popups: the app remembers the shipment type per product from its past shipments
+  (e.g. a monitor that went as Oversize opens on Oversize, with a line saying why). No SQL — it reads the rows.
+Checks after this: 186 of 186.
+
 BDL PrepHub — how to update the live app
 1. Open the GitHub repo → Add file → Upload files.
 2. Drag the WHOLE contents of this folder in (index.html, css/, js/, tests/).
@@ -6,7 +99,28 @@ Rollback: upload the previous dated folder the same way.
 b669: four files were renamed (Lavarion → PLUB): js/plub.js, js/plub-bridge.js, css/plub.css, css/plub-overrides.css.
 The old js/lavarion.js, js/lavarion-bridge.js, css/lavarion.css and css/lavarion-overrides.css on GitHub are no longer
 loaded — leave them or delete them, nothing changes either way (they are what a rollback to b668 would use).
-b697 goes on top of b695 (b695 is live since 13 Dec 15:57; b697 includes b696, which was never pushed). Five files changed: index.html, js/plub.js, js/recovery.js, js/jack-admin.js, tests/checks.js. NO SQL.
+b699 goes on top of b697 (live since ~14 Dec; b699 includes b698, never pushed). Files changed vs b697: index.html, js/plub.js, css/plub.css, tests/checks.js. NO SQL.
+b699 = purchase-sheet links (Becki, 15 Dec: "PLUB read this wrong off the purchase sheet — both down as English Breakfast"):
+  - The sheet spells it "Clipper Everday Teabag". On 2 Oct that name was linked to English Breakfast, and PLUB kept
+    linking every later Everday line there by itself. A remembered link now stays automatic only while the name
+    doesn't plainly point at another part ("Everday" reads as Everyday now, one-letter typos count); otherwise it is
+    an amber "check it" suggestion and "Link this order" waits for a person.
+  - Fixing a link in the Allocate box now teaches PLUB the right part (before, only the quick buttons did, so a
+    corrected line came back wrong on the next order). A link a person picked is trusted from then on.
+  - Checks: new b699 check passes.
+Build: v57.0 · lav3 · 2026-12-18 · b699
+(older:) b698 goes on top of b695 (b695 is live since 13 Dec 15:57; b698 includes b696 + b697, never pushed). Six files changed: index.html, js/plub.js, js/recovery.js, js/jack-admin.js, css/plub.css, tests/checks.js. NO SQL.
+b698 = Products table fixes (Jack, 14 Dec: "fix the bugs and readability" + "still buggy on my mac"):
+  - Ideal at Amazon is judged by what is still there when a send made today lands — the same sum as Next step
+    (Hot Choc said "354 over" while Stock needed said "short 195").
+  - Christmas Eve Box / Reindeer Food: "0 · Christmas only" (not "no sales figure"); Next step "TOO LATE — a send today lands ~30/12".
+  - Empty spells shown: Days left, Stock needed and WAIT say "empty dd/mm–dd/mm" — units moving between Amazon's
+    warehouses count as on the shelf, so Hot Choc no longer hides its gap behind "9d incl. on the way".
+  - Nothing clipped on a laptop/Mac: higher column floors (it scrolls sideways sooner) and long text wraps.
+  - "checked 1d ago" under At Amazon; "empty · for ~7d more" instead of "0d".
+  - Checks: new b698 check passes; b666, b681, b691 fail the same as on b695.
+Build: v56.9 · lav3 · 2026-12-14 · b698
+(older:) b697 goes on top of b695 (b695 is live since 13 Dec 15:57; b697 includes b696, which was never pushed). Five files changed: index.html, js/plub.js, js/recovery.js, js/jack-admin.js, tests/checks.js. NO SQL.
 b695 goes on top of b694. (If b694 never went live, b695 includes it and everything from b676 - it simply goes on top of b675.)
 b676 = cases on the On order list, Receive and Receive several; a part with no case size asks once at check-in.
 b677 = every count box has a CASES box beside the units box, kept in step both ways.
@@ -135,3 +249,117 @@ b697 = Jack's Admin + Receive audit (Jack, 13 Dec):
     "Set to what arrived" (tonight's 13 show there — Jack's reset or one press each fixes them).
   - Checks: new b696 + b697 checks pass; b666, b681 (today's data), b691 fail the same on b695.
 Build: v56.8 · lav3 · 2026-12-13 · b697
+
+ALSO IN b700 (added 20 Dec, late evening) — buying + Ship popup
+- Buy cards say CASES first, then units: "81 cases of 3 (243 units) × Always Ultra Size 2",
+  with one line of working under it ("Minimum to order. Need 247 … − 5 here … = 242").
+- An order more than 14 days past its due date stops counting as stock coming
+  (the buy card says how many were left out). Changes nothing on today's list.
+- Ship popup redesigned, compact: Units / Shipment ID / Can build in one row.
+  * Not enough parts: one line saying what is short, one row per part with
+    "It arrived — book in N" and "Correct stock", or "the extra is on the bench" with a one-tap reason.
+  * Two purchase prices: "They went together" or "Split it", reason is one tap.
+    The block stays. A mixed send goes at the DEARER price (as before).
+- Jack's Admin check cards: SellerFuse line now reads "Not sent to Amazon on the last check, so it is
+  still in the warehouse or it has not arrived", or "SellerFuse has not looked at this order yet".
+No SQL.
+
+ALSO IN b700 (20 Dec, latest) — order-by dates + missed sends
+- Order-by dates now allow for building and the trip to Amazon (uses Settings: Prep days + Amazon check-in days).
+  The buy list gets longer today mostly because the Amazon check-in setting is 10 working days.
+- Missed sends (SellerFuse cards on Sarah's Admin and the PLUB Action centre — whoever sees it first):
+  * "Record the send" can't record it twice — a second press says "Already recorded".
+  * If the database refuses a send, the parts go back on the shelf and it says so (it used to lose it quietly).
+  * A send typed with a slightly wrong shipment ID shows "WRONG SHIPMENT ID — Move it", not a second missed send.
+  * Shipment plans still being made in Seller Central (WORKING) are ignored; a shipment Amazon CANCELLED
+    that PLUB still has units on now shows "AMAZON CANCELLED IT".
+  * Sarah's "All clear" screen still shows the SellerFuse cards (they were hidden on a clear day).
+Checks after all of this: 186 of 186. No SQL.
+
+ALSO IN b700 (21 Dec) — box count on the Prep Sheet
+- The big red "shipment has no box count" block is now one slim row with a box to type the number and a Save button (Enter works too). No trip to Shipments.
+- Today's shipment = calm amber ("Boxes for today's shipment"). Red only once a shipment from an earlier day still has none.
+- Files: js/core.js, css/base.css. No SQL.
+
+ALSO IN b700 (21 Dec) — Bulk Shipment ID on a part-sent row (found on FBA15N4D2S59)
+- A ticked row with nothing booked in left to send is now LEFT ALONE and a box says why ("5 of 10 booked in, all already sent — book in the other 5 first"). Before, it got the new ID with no units.
+- A new shipment's date can no longer be taken from an old row's sent date (the shipment showed as 11 Nov).
+- File: js/stock-moves.js. No SQL.
+- KNOWN, not from these changes: check b681 fails by £4 (PLUB on order vs Warehouse tile) on today's data — not looked into yet.
+
+ALSO IN b700 (21 Dec) — "Cancelled → Sarah" on the Prep Sheet (Jack only)
+- A small button on any Prep Sheet row with units still owed. Only Jack sees it; anyone else is refused.
+- One confirm ("All 1 cancelled?" / "3 arrived — the other 2 cancelled?"), then the row goes to Sarah's Admin as "Jack answered" with the one-tick cancelled close. Nothing closes from the sheet. A parked date comes off.
+- Files: js/prep.js, js/jack-admin.js, css/unify.css. No SQL.
+
+UPDATE (21 Dec, later) — the Prep Sheet button is now "Jack ▾" with two choices (Jack only):
+- "I'll chase this" → the row comes to Jack's Admin (Sarah sees With Jack; a parked date comes off).
+- "Cancelled" → goes to Sarah as the one-tick cancelled close.
+
+--- Ship popup: parts table (21 Dec, later) ---
+Part names no longer cut off (they wrap, and the name column is wider).
+"Batches used": batches bought at the SAME price now show as one figure
+(was "3 @ £0.82 + 32 @ £0.82 + 32 @ £0…" cut off). Stock still comes off batch by batch.
+The grey "same purchase price" note under a single-price send is gone (the green chip already says it).
+
+--- Box count asked straight after Stamp ID (21 Dec, evening) ---
+After "Stamp ID" on the Prep Sheet, a small box pops up bottom-centre:
+"How many boxes went on FBA15…?" with the unit count. Type the number, Enter = saved.
+"Later" closes it and the red no-box banner stays, as before. It doesn't ask again if the
+shipment already has a box count (e.g. adding a forgotten row to it later).
+
+--- Tick from list (21 Dec, evening) ---
+New button on the Prep Sheet filter row: "☰ Tick from list". Paste the shipment contents from
+Seller Central (or any list of SKUs / ASINs). It shows which rows it will tick, which are already
+sent, and which aren't on the Prep Sheet. "Tick rows" ticks them — nothing is saved; you still
+check and press Stamp ID / All Shipped as normal. Replaces searching each line one by one
+(Becki: ~500 searches a month).
+
+--- "The other 5 arrived" on a part-sent row (22 Dec) ---
+Row: 10 ordered, 5 arrived and sent, then the other 5 turn up. The green arrived tick used to refuse
+("undo the send first"). Now it asks "The other 5 arrived?" and books in the rest. What already went
+is untouched; the row shows 5 ready to send (Send more, or tick into the next shipment).
+If the rest is already booked in, the tick now says so and points at Send more instead of refusing.
+
+PART-SENT ROWS — FOUR MORE FIXES (22 Dec)
+- Bulk "All Arrived" no longer pulls sent rows back to "In Warehouse". A fully sent row is left alone;
+  a part-sent row gets the rest booked in and stays Part Sent.
+- "All Shipped" on a part-sent row whose rest has not arrived no longer flips it to "Sent to Amazon".
+  It says "5 sent, 5 still to arrive".
+- Typing a received count below what went out: clearer message (type the new total, or +2).
+- Bulk "All Shipped" toast counts only the rows it shipped, not the ones it skipped.
+Files: js/stock-moves.js, js/prep.js. Checks 186/186.
+
+22 DEC, EVENING — JANUARY, SAFER SENDS, LESS SCROLLING
+- January: December orders keep turning red after New Year (Prep Sheet, stuck badge, Dashboard, Insights averages).
+- Stamp ID / bulk All Shipped: rows with 0 arrived are named first — "2 rows show 0 arrived … Really in the boxes?"
+- Amazon file: a part-sent row asks for what is left (5), not everything booked in (10).
+- Tick from list: with two orders of one product, the oldest is ticked first.
+- Cancelled units are no longer counted as arrived when "all" are booked in or shipped.
+- Bulk presses: a row that did not save is named, put back and left ticked.
+- A send with units still owed reads Part Sent straight away. Backing out of the All Shipped box leaves received alone.
+- Bulk "In Warehouse" on a part-sent row (after "they really came back") clears its shipment, like a sent one.
+- "Already sent" (Sarah): on a part-sent row, adds only the units SellerFuse shows there; never a blank stamp.
+- Bulk All Shipped also asks for the box count.
+- Jack's Admin: "Short list" button — one line per order check, grouped by account, copy that account's order numbers.
+- Prep Sheet on a laptop: search sits in the filter row; Issues column 290px (was 532px).
+Files: css/unify.css, js/admin-queue, closeoff, core, dashboard, insights, jack-admin, prep, stock-moves, tests/checks.
+Full checks 191/191, then 2 more added and passed.
+
+22 DEC, NIGHT — FULL AUDIT: TWO PURCHASE SHEETS, SHIPMENTS PAGE, SAVES THAT TELL THE TRUTH
+- PLUB reads the 2026 AND 2027 purchase sheets (PLUB Settings > "2027 sheet link"). Empty = exactly as before. A line on both counts once.
+  Tabs may be called Lavarion Q1 or PLUB Q1. A filter left on in Google: that tab is left alone and named, nothing changes.
+- Shipments: closed rows show what is in them; figures line up; "✓ Amazon" / "N lines differ" from the last SellerFuse check;
+  a search finds other dates by itself; an empty day offers "Show this week".
+- Edit Row: only what you changed is saved — a shipment stamped on another laptop meanwhile is kept.
+- Bulk Set Status leaves rows with units already sent alone and names them. Rows with every unit held or cancelled are never marked sent.
+- Count-in ignores cancelled units. Sends, arrivals and box counts say "done" only once saved, and go back if not.
+- PLUB line edit / remove, Remove Shipment, New Shipment: database first, stock second.
+- Rename Shipment: checks the ID, keeps DG / Oversize, asks before joining and adds the boxes. Dates move returns too.
+- Returns: no double add on a double click; removing several removes all of them.
+- PLUB: units that never came are no longer ticked in Receive several; one-click Receive records the day and the right purchase;
+  a refresh or Undo no longer loses the other person's work; an old typed count is stopped if stock moved; archiving sticks;
+  a taken-back send returns to the batch it left; the buy list counts sends and sales since the last Amazon count.
+Files: index.html, css/unify, js/db, plub, prep, returns, sfcheck, shipments, stock-moves, tests/checks.
+- Arrived tick: one press, no Confirm, Undo for 8 seconds. Still asks if the row has an issue on it, is marked Returned, or shows more in than are due.
+Full checks 201/201.

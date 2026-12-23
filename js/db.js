@@ -347,7 +347,7 @@ async function _finalizeHistory(gen){
   eanQ.forEach(r=>{try{ensureRowEan(r);}catch(e){}});
   /* (h) NOW start syncing — schedule first, then any queued manual ask */
   try{bootSheetSyncStart();}catch(e){console.warn('[boot] sync start:',e);}
-  if(_syncQueued){_syncQueued=false;try{runSheetSync(false);}catch(e){}}
+  if(_syncQueued){const _q=_syncQueued;_syncQueued=false;try{runSheetSync(_q===2);}catch(e){}}
   /* (i) one repaint with the full picture */
   try{rtRepaint();}catch(e){}
   try{if(!document.hidden&&_pageActive('page-prep'))renderStats();}catch(e){}
@@ -956,12 +956,25 @@ async function saveClaim(c){
   setSyncStatus('synced');return true;
 }
 async function deleteClaim_db(c){
-  if(!c.uuid)return;
-  await sb.from('actions').delete().eq('id',c.uuid);
+  if(!c.uuid)return true;
+  let r;try{r=await sb.from('actions').delete().eq('id',c.uuid);}catch(e){r={error:e};}
+  return !(r&&r.error);
 }
 async function saveShipBoxes(shipId,boxes){
-  await sb.from('ship_boxes').upsert({ship_id:shipId,boxes,ship_type:_shipTypeCache[shipId]||'Standard'},{onConflict:'ship_id'});
+  let res;
+  try{res=await sb.from('ship_boxes').upsert({ship_id:shipId,boxes,ship_type:_shipTypeCache[shipId]||'Standard'},{onConflict:'ship_id'});}catch(e){res={error:e};}
   try{renderNoBoxBanner();}catch(e){}
+  if(res&&res.error){toast('The box count for '+shipId+' didn\u2019t save — check the connection and type it again','er');return false;}
+  return true;
+}
+/* a count typed on the Shipments page: if it does not save, the old one comes back */
+async function shipBoxSet(shipId,val,el){
+  const was=shipBoxes[shipId],n=Math.max(0,parseInt(val)||0);
+  shipBoxes[shipId]=n;_boxTouched(shipId,n,el);
+  if(await saveShipBoxes(shipId,n)===false&&shipBoxes[shipId]===n){
+    if(was==null)delete shipBoxes[shipId];else shipBoxes[shipId]=was;
+    renderShipments();try{renderNoBoxBanner();}catch(e){}
+  }
 }
 async function saveLavAsin(a){
   setSyncStatus('syncing');
@@ -994,7 +1007,10 @@ async function deleteLavAsin_db(a){
 async function saveLavShipment(s){
   const data={ship_id:s.shipId,asin:s.asin,sku:s.sku,product_name:s.prod,units:s.units,cost:s.cost,sent_date:s.date};
   const res=await sb.from('lavarion_shipments').insert(data).select().single();
-  if(res.data){s.uuid=res.data.id;s.at=res.data.created_at||s.at||new Date().toISOString();}
+  /* 20 Dec: a failed save used to be silent — the parts came off, the line vanished on reload */
+  if(res.error||!res.data){console.warn('[saveLavShipment]',res.error);return false;}
+  s.uuid=res.data.id;s.at=res.data.created_at||s.at||new Date().toISOString();
+  return true;
 }
 
 // ── REAL-TIME SUBSCRIPTIONS ───────────────────────────────────────────────────
@@ -1372,7 +1388,11 @@ function setupRealtime(){
   /* Recovery Stock — quiet re-pull on any change from the other laptop */
   try{sb.channel('recovery_items').on('postgres_changes',{event:'*',schema:'public',table:'recovery_items'},()=>{
     if(typeof recLoad!=='function')return;
-    clearTimeout(window._recRtT);window._recRtT=setTimeout(()=>{recLoad().then(()=>{if(_pageActive('page-recovery'))renderRecovery();});},600);
+    clearTimeout(window._recRtT);window._recRtT=setTimeout(()=>{recLoad().then(()=>{
+      const go=()=>{if(!_pageActive('page-recovery'))return;
+        const a=document.activeElement;   /* b701: not while someone is typing on it */
+        if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest('#page-recovery')){clearTimeout(window._recRtW);window._recRtW=setTimeout(go,1500);return;}
+        renderRecovery();};go();});},600);
   }).subscribe();}catch(e){console.warn('[recovery] realtime',e);}
 }
 

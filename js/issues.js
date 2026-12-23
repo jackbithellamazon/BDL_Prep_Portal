@@ -12,19 +12,19 @@ async function riBookIn(){
   const r=rows.find(x=>String(x.id)===String(_issueRowId)||x.uuid===String(_issueRowId));
   if(!r){toast('Row not found','er');return;}
   const el=document.getElementById('riBookQty');
-  const n=parseInt(el&&el.value);
-  const exp=parseInt(r.exp)||0;
-  if(!Number.isFinite(n)||n<1){toast('How many actually turned up?','er');return;}
-  if(n>exp){toast(`Only ${exp} were ordered — book in ${exp} or fewer`,'er');return;}
-  if(_blockRcvdBelowSent(r,n))return;
-  const was=parseInt(r.rcvd)||0;
+  /* b701: the box asks how many MORE turned up (it is filled with the shortfall). It used to be written as the total,
+     so 6 booked in + "4 more" became 4. */
+  const add=parseInt(el&&el.value),due=_dueUnits(r),was=parseInt(r.rcvd)||0,exp=due;
+  if(!Number.isFinite(add)||add<1){toast('How many more turned up?','er');return;}
+  if(was+add>due){toast(`Only ${fmt(Math.max(0,due-was))} still to come — book in ${fmt(Math.max(0,due-was))} or fewer`,'er');return;}
+  const n=was+add;
   r.rcvd=n;
   r.rcvdAt=new Date().toISOString();
   /* 23 Oct 2026: a part delivery is In Warehouse whichever way it is booked — the count-in
      popup already did this; here it stayed In-Transit, so the same delivery read two ways */
   if((r.status==='In-Transit'||r.status==='Not Arrived'||r.status==='Delivered')&&n>0)r.status='In Warehouse';
   r._dirty=true;
-  try{await _mustSave(r);}catch(e){toast('Didn\u2019t save — nothing was recorded','er');r.rcvd=was;return;}
+  try{await _mustSave(r);}catch(e){toast('Didn\u2019t save — nothing was recorded','er');return;}
   logAudit('Booked in from the issue popup',`${r.sku||r.asin||''} — ${was} → ${n} of ${exp}`);
   toast(`${fmt(n)} of ${fmt(exp)} booked in`+(n>=exp?' — nothing outstanding':` — ${fmt(exp-n)} still unaccounted for`),'ok');
   try{renderPrep();renderStats();}catch(e){}
@@ -32,11 +32,11 @@ async function riBookIn(){
 }
 function openIssueModal(rowId){
   _issueRowId=rowId;
-  _issueLineCount=0;
+  _issueLineCount=0;_deliveryComplete=false;   /* b701: asked again for each row */
   const r=rows.find(x=>String(x.id)===String(rowId)||x.uuid===String(rowId));
   if(!r)return;
   document.getElementById('issueModalTitle').textContent='Raise Issue — '+r.sku;
-  const _exp=r.exp||0,_got=parseInt(r.rcvd)||0,_short=Math.max(0,_exp-_got);
+  const _exp=r.exp||0,_got=parseInt(r.rcvd)||0,_short=Math.max(0,_dueUnits(r)-_got);
   document.getElementById('issueModalInfo').innerHTML=
     `<div style="font-size:13px;font-weight:800;color:var(--text);line-height:1.35;">${esc(r.prod||r.sku||'')}</div>
      <div style="font-size:11.5px;font-weight:600;color:var(--text2);margin-top:3px;">${esc(r.sup||'')}${r.acct?' · '+esc(r.acct):''}${r.oid?' · '+oidHtml(r.oid,r.sup,r.acct):''}</div>
@@ -47,9 +47,9 @@ function openIssueModal(rowId){
      </div>
      ${_short>0&&_exp>0?`<div class="riWarn">${_got===0?'Nothing has been booked in yet.':`${_got} of ${_exp} booked in.`} If the stock is here, count it in first — only raise an issue for what is genuinely wrong.</div>
        <div class="riBookIn">
-         <span class="riBookL">It is here — book it in now</span>
-         <input id="riBookQty" type="number" min="1" max="${_exp}" value="${_short}" onkeydown="if(event.key==='Enter'){event.preventDefault();riBookIn();}">
-         <span class="riBookU">of ${_exp}</span>
+         <span class="riBookL">More is here — how many more?</span>
+         <input id="riBookQty" type="number" min="1" max="${_short}" value="${_short}" onkeydown="if(event.key==='Enter'){event.preventDefault();riBookIn();}">
+         <span class="riBookU">of ${_short} to come</span>
          <button class="riBookGo" onclick="riBookIn()" title="Counts the units in on the Prep Sheet without leaving this popup — then raise an issue only for what is genuinely wrong">Book it in</button>
        </div>`:''}
      ${(()=>{const _q=_ukQuery(r);const _rs=r.resolution||{};
@@ -168,7 +168,12 @@ function _blockIssue(title,body,choices){
   el.scrollIntoView({block:'nearest',behavior:'smooth'});
   return;
 }
+let _issBusy=false;
 async function saveIssueModal(){
+  if(_issBusy)return;_issBusy=true;               /* b701: a second click raised everything twice */
+  try{await _saveIssueModal();}finally{_issBusy=false;}
+}
+async function _saveIssueModal(){
   const _old=document.getElementById('issueBlockMsg'); if(_old)_old.remove();
   const r=rows.find(x=>String(x.id)===String(_issueRowId)||x.uuid===String(_issueRowId));
   if(!r){toast('Row not found','er');return;}
@@ -221,7 +226,7 @@ async function saveIssueModal(){
   const oldClaims=claims.filter(cl=>(cl.prepRowId===(r.uuid||r.id)||cl.prepRowId===r.id||cl.prepRowId===r.uuid)&&cl.cst!=='Resolved'&&cl.cst!=='Closed');
   for(const oc of oldClaims){
     if(!lines.find(l=>l.uuid===oc.uuid)){
-      await sb.from('actions').delete().eq('id',oc.uuid);
+      if((await deleteClaim_db(oc))===false){toast('Didn’t save — nothing was recorded. Check the connection and try again.','er');return;}
       claims=claims.filter(c=>c.uuid!==oc.uuid);
     }
   }
@@ -231,18 +236,22 @@ async function saveIssueModal(){
     if(line.uuid){
       // Update existing
       const cl=claims.find(c=>c.uuid===line.uuid);
-      if(cl){cl.issT=line.type;cl.dif=line.qty;cl.claimValue=cog*line.qty;await saveClaim(cl);}
+      if(cl&&!(await _claimDo(cl,()=>{cl.issT=line.type;cl.dif=line.qty;cl.claimValue=cog*line.qty;})))return;
     } else {
       // Create new
       try{const _cl=await _createIssueClaim(r,line.type,line.qty,line.type==='eBay stock'?{logMsg:'Set aside for eBay by '+_who()}:undefined);
-        if(line.type==='eBay stock')await _ebayToRecovery(_cl,line.qty);}
+        if(line.type==='eBay stock'&&(await _ebayToRecovery(_cl,line.qty))===false){openIssueModal(_issueRowId);return;}
+        line.uuid=(_cl&&_cl.uuid)||null;}
       catch(e){toast('Issue save failed: '+((e&&e.message)||e),'er');setSyncStatus('error');return;}
     }
   }
   // Update prep row issueType/issueQty from first issue line
-  r.issueType=lines[0].type;
-  r.issueQty=lines.reduce((a,l)=>a+l.qty,0);
-  await saveRow(r);
+  /* b701: Damaged / wrong item / eBay units are here and can't be sent; Missing ones never came. Mixed on one row they
+     were added together under whichever was typed first, so damaged units showed as ready to send. */
+  const _held=lines.filter(l=>/damag|incorrect|wrong|ebay/i.test(l.type)),_use=_held.length?_held:lines;
+  r.issueType=_use[0].type;
+  r.issueQty=_use.reduce((a,l)=>a+l.qty,0);
+  try{await _mustSave(r);}catch(e){toast('The issue is saved, but the row didn’t update — press save again','er');openIssueModal(_issueRowId);return;}
   cm('issueModal');
   renderPrep();
   renderClaims();
@@ -255,14 +264,14 @@ async function saveIssueModal(){
    from being forgotten. Nobody's to-do list. */
 async function _ebayToRecovery(cl,qty){
   if(!cl)return;
-  cl.cst='Resolved';cl.gatedDecision='eBay';cl.resolvedAt=todayISO();cl.outcome='ebay';
-  (cl.log=cl.log||[]).push({t:getNowUK(),msg:`Sent to Recovery Stock — ${qty} unit${qty===1?'':'s'} (eBay stock)`});
-  try{await saveClaim(cl);}catch(e){}
+  /* b701: Recovery first. The issue used to close before the stock was safely on Recovery, so a dropped save lost it. */
   if(typeof recFromClaim!=='function')return;
   const it=await recFromClaim(cl,{source:'eBay stock',allowSameSku:true,
     notes:`Set aside to sell on eBay by ${_who()}`+(cl.sup?' — '+cl.sup:'')+(cl.oid?' · '+cl.oid:'')});
-  if(it==='nosetup')toast('Recovery Stock needs its one-time setup before it can hold this — tell Jack','er');
-  else if(it&&it.qty)toast(`${fmt(it.qty)} unit${it.qty===1?'':'s'} on Recovery Stock to sell on eBay`,'ok');
+  if(!it||!it.qty){toast('It didn’t reach Recovery Stock, so the issue is still open. Try again.','er');return false;}
+  await _claimDo(cl,()=>{cl.cst='Resolved';cl.gatedDecision='eBay';cl.resolvedAt=todayISO();cl.outcome='ebay';
+    cl.log=(cl.log||[]).concat({t:getNowUK(),msg:`Sent to Recovery Stock — ${qty} unit${qty===1?'':'s'} (eBay stock)`});});
+  toast(`${fmt(it.qty)} unit${it.qty===1?'':'s'} on Recovery Stock to sell on eBay`,'ok');
   /* Jack, 29 Oct: "eBay stock needs to go off the Prep Sheet". It did — but only when an Admin list next rebuilt
      (Starbucks: set aside 10:15, filed 10:18). File it the moment it goes to Recovery; only when Recovery took
      everything that was on the shelf (_recoveryFiled decides). */
@@ -369,10 +378,7 @@ function updateIssueFlag(id,hasIssue,issueList){
     const tr=document.getElementById('row-'+id);
     if(tr){tr.classList.add('st-issue');}
   } else {
-    btn.style.background='transparent';
-    btn.style.borderColor='var(--border2)';
-    btn.style.borderStyle='dashed';
-    btn.style.color='var(--text3)';
+    btn.style.background=btn.style.borderColor=btn.style.borderStyle=btn.style.color='';   /* back to .pIssB */
     btn.innerHTML='+ issue';
     btn.title='Raise an issue against this row';
     const tr=document.getElementById('row-'+id);
@@ -395,7 +401,10 @@ function undoSegment(id,shipId,dateISO,units){
   const dd=dateISO&&dateISO.length>=10?`${dateISO.slice(8,10)}/${dateISO.slice(5,7)}`:'';
   showConfirm('Undo this shipment batch?',
     `Removes ${seg.units} unit${seg.units!==1?'s':''} from ${shipId}${dd?` (sent ${dd})`:''} and puts them back as "to send" on this row. Other batches and the rest of that shipment are unaffected.`,
-    ()=>{
+    async()=>{
+      const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));if(!r)return;
+      const segs=normaliseSegments(r),idx=segs.findIndex(s=>s.shipId===shipId&&(s.date||'')===(dateISO||'')&&(s.units||0)===(units||0));
+      if(idx<0){toast('That batch has changed since you opened this — nothing was done','er');renderPrep();return;}
       const remaining=segs.filter((s,i)=>i!==idx);
       r.shipSegments=remaining;
       r.allShipIds=[...new Set(remaining.map(s=>s.shipId))];
@@ -409,7 +418,7 @@ function undoSegment(id,shipId,dateISO,units){
         r.status='Sent to Amazon';r.sent='Yes';
       }
       r._dirty=true;
-      saveRow(r);
+      if(!(await _saveOk(r))){toast('Didn’t save — the send has not been undone. Try again.','er');renderPrep();return;}
       logAudit('Shipment batch undone',`${r.sku}: −${seg.units}u from ${shipId}`);
       renderPrep();renderShipments&&renderShipments();renderDashboard&&renderDashboard();
       toast(`✓ Batch undone — ${seg.units}u back to send`);
@@ -426,15 +435,18 @@ function undoSentToAmazon(id){
     const last=segs[segs.length-1];
     showConfirm('Undo last shipment?',
       `Removes "${r.sku}" from ${last.shipId} (${last.units}u) and re-opens those units. Earlier shipments stay attached.`,
-      ()=>{
-        const remaining=segs.slice(0,-1);
+      async()=>{
+        const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));if(!r)return;
+        const now=normaliseSegments(r),e=now[now.length-1];
+        if(!e||now.length!==segs.length||e.shipId!==last.shipId||e.units!==last.units){toast('This row has changed since you opened that — nothing was done','er');renderPrep();return;}
+        const remaining=now.slice(0,-1);
         r.shipSegments=remaining;
         r.allShipIds=[...new Set(remaining.map(s=>s.shipId))];
         r.shipId=remaining.length?remaining[remaining.length-1].shipId:'';
         r.ship=remaining.reduce((a,s)=>a+(s.units||0),0);
         r.status='Part Sent';r.sent='No';
         r._dirty=true;
-        saveRow(r);
+        if(!(await _saveOk(r))){toast('Didn’t save — the send has not been undone. Try again.','er');renderPrep();return;}
         logAudit('Undo last shipment',`${r.sku} ✕ ${last.shipId} (${last.units}u)`);
         renderPrep();
         toast(`✓ Removed from ${last.shipId} — ${r.sku.split('_')[0]}`);
@@ -443,7 +455,9 @@ function undoSentToAmazon(id){
   }
   showConfirm('Undo Send to Amazon?',
     `This will revert "${r.sku}" back to "In Warehouse". The shipment ID and sent date will be cleared.`,
-    ()=>{
+    async()=>{
+      const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));if(!r)return;
+      if(JSON.stringify(normaliseSegments(r))!==JSON.stringify(segs)){toast('This row has changed since you opened that — nothing was done','er');renderPrep();return;}
       r.status='In Warehouse';
       r.sent='No';
       r.sentDate='';
@@ -453,7 +467,7 @@ function undoSentToAmazon(id){
       r.allShipIds=[];
       r.shipSegments=[];
       r._dirty=true;
-      saveRow(r);
+      if(!(await _saveOk(r))){toast('Didn’t save — the send has not been undone. Try again.','er');renderPrep();return;}
       logAudit('Undo Send to Amazon',r.sku);
       renderPrep();
       toast('✓ Reverted to In Warehouse');

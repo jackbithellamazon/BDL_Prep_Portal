@@ -114,3 +114,20 @@
 .hitRow .hd{color:var(--text2);font-weight:700;}
 .hitRow .hs{font-family:var(--mono);font-size:11.5px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .hitRow .hu{text-align:right;font:800 13px var(--mono);color:var(--text);}
+
+/* b700 — New Shipment popup (Jack, 20 Dec): wider, ID first, send-list products as buttons */
+.nsModal .nsTop{display:grid;grid-template-columns:1.6fr .6fr 1fr 1fr;gap:12px;align-items:end}
+.nsModal .nsTop .fi-in{height:38px;font-size:14px}
+.nsModal #ns-id{font-weight:700;letter-spacing:.04em}
+.nsModal .nsHint{min-height:18px;font-size:12px;line-height:1.4;margin:6px 0 2px;color:var(--text3)}
+.nsModal .nsHint.ok{color:var(--green)}.nsModal .nsHint.warn{color:var(--accent)}.nsModal .nsHint.bad{color:var(--red)}
+.nsModal .nsSec{margin:12px 0 7px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text3)}
+.nsModal .nsChips{display:flex;flex-wrap:wrap;gap:7px;max-height:86px;overflow:auto}
+.nsModal .nsChip{min-height:34px;padding:6px 12px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer;text-align:left}
+.nsModal .nsChip:hover{border-color:var(--accent)}
+.nsModal .nsChip.out{border-left:3px solid var(--red)}
+.nsModal .nsChip.on{background:rgba(74,222,128,.12);border-color:var(--green);color:var(--green)}
+.nsModal #ns-lavRows .fi-in{height:36px;font-size:13px!important}
+.nsModal .nsAdd{margin-top:4px;min-height:32px;padding:6px 13px;background:var(--btn-purple-bg);border:1px solid var(--btn-purple-border);color:var(--btn-purple-text);border-radius:6px;font-size:12px;font-weight:700;cursor:pointer}
+.nsModal .mf .btn-save,.nsModal .mf .btn-cancel{min-height:38px;padding:8px 18px;font-size:13.5px}
+@media(max-width:700px){.nsModal .nsTop{grid-template-columns:1fr 1fr}}

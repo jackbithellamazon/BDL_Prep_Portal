@@ -75,83 +75,32 @@ function renderDashboard(){
   const{s:ws,e:we}=getWeekRange();
 
   // ── SENT CALCS ───────────────────────────────────────────────────────────────
-  function calcSentStock(isoDate){
-    const sent=allSentRows().filter(r=>r.isoDate===isoDate);
-    const stockOnly=[...rows.filter(r=>r.sent==='Yes'&&r.sentDate===isoDate),...completed.filter(r=>r.dsISO===isoDate)];
-    return{units:sent.reduce((a,r)=>a+(r.units||r.ship||r.shi||0),0),value:stockOnly.reduce((a,r)=>a+(parseSKU(r.sku).cogs*(r.ship||r.shi||0)),0),skus:stockOnly.length};
-  }
-  function calcSentStockRange(start,end){
-    const sent=allSentRows().filter(r=>{const d=r.isoDate?new Date(r.isoDate):null;return d&&d>=start&&d<=end;});
-    const stockOnly=[...rows.filter(r=>{if(r.sent!=='Yes'||!r.sentDate)return false;const d=new Date(r.sentDate);return d>=start&&d<=end;}),...completed.filter(r=>{if(!r.dsISO)return false;const d=new Date(r.dsISO);return d>=start&&d<=end;})];
-    const shipIds=new Set(stockOnly.filter(r=>r.shipId).map(r=>r.shipId));
-    return{units:sent.reduce((a,r)=>a+(r.units||r.ship||r.shi||0),0),value:stockOnly.reduce((a,r)=>a+(parseSKU(r.sku).cogs*(r.ship||r.shi||0)),0),skus:stockOnly.length,shipments:shipIds.size};
-  }
   function calcSentLavRange(start,end){
     const s=typeof start==='string'?start:start.toISOString().split('T')[0];
     const e=typeof end==='string'?end:end.toISOString().split('T')[0];
     const sent=lavShipments.filter(ls=>ls.date&&ls.date>=s&&ls.date<=e);
     return{units:sent.reduce((a,s)=>a+(s.units||0),0),value:sent.reduce((a,s)=>a+((s.cost||0)*(s.units||0)),0)};
   }
-  function calcSentReturnRange(start,end){
-    const s=typeof start==='string'?start:start.toISOString().split('T')[0];
-    const e=typeof end==='string'?end:end.toISOString().split('T')[0];
-    const sent=returnShipments.filter(rs=>rs.date&&rs.date>=s&&rs.date<=e);
-    return{units:sent.reduce((a,r)=>a+(r.units||0),0),value:0};
-  }
-  // Shipment type breakdown — use cache, include Lavarion shipments
-  function calcShipTypeRange(start,end){
-    let std=0,dg=0,os=0;
-    // OA/stock rows
-    const sentShipIds=new Set(rows.filter(r=>{if(r.sent!=='Yes'||!r.sentDate)return false;const d=new Date(r.sentDate);return d>=start&&d<=end;}).filter(r=>r.shipId).map(r=>r.shipId));
-    sentShipIds.forEach(sid=>{
-      const type=_shipTypeCache[sid]||rows.find(r=>r.shipId===sid)?.shipType||'Standard';
-      const units=rows.filter(r=>r.shipId===sid&&r.sent==='Yes').reduce((a,r)=>a+(r.ship||0),0);
-      if(type==='DG')dg+=units;
-      else if(type==='Oversize')os+=units;
-      else std+=units;
-    });
-    // Lavarion shipments
-    const lavSentIds=new Set(lavShipments.filter(s=>{if(!s.date)return false;const d=new Date(s.date);return d>=start&&d<=end;}).filter(s=>s.shipId).map(s=>s.shipId));
-    lavSentIds.forEach(sid=>{
-      const type=_shipTypeCache[sid]||'Standard';
-      const units=lavShipments.filter(s=>s.shipId===sid).reduce((a,s)=>a+(s.units||0),0);
-      if(type==='DG')dg+=units;
-      else if(type==='Oversize')os+=units;
-      // Note: Lavarion units already counted in weekLav — only add to type breakdown
-      // We don't add to std here as Lavarion is its own category in the display
-    });
-    return{std,dg,os};
-  }
-
   // Mutually-exclusive split of sent units for the stacked Sent Mix bar. Stock
   // (OA) units are bucketed by their shipment type (Standard/DG/Oversize); ALL
   // Lavarion units are their own bucket so nothing is double-counted — even the
   // Lavarion shipments that happen to be DG- or oversize-typed (tracked in lavDG
   // /lavOS for the detail note). The four buckets sum to total.
+  /* b705: built from sentRollup, the same lines behind Sent This Week. It used to add up whole
+     orders, so one sent in two halves (5 last week, 5 this week) counted 10 here and 5 up there. */
   function calcSentMix(start,end){
-    let std=0,dg=0,os=0;
-    const sentShipIds=new Set(rows.filter(r=>{if(r.sent!=='Yes'||!r.sentDate)return false;const d=new Date(r.sentDate);return d>=start&&d<=end;}).filter(r=>r.shipId).map(r=>r.shipId));
-    sentShipIds.forEach(sid=>{
-      const type=_shipTypeCache[sid]||rows.find(r=>r.shipId===sid)?.shipType||'Standard';
-      const units=rows.filter(r=>r.shipId===sid&&r.sent==='Yes').reduce((a,r)=>a+(r.ship||0),0);
-      if(type==='DG')dg+=units;else if(type==='Oversize')os+=units;else std+=units;
+    let std=0,dg=0,os=0,lav=0,lavDG=0,lavOS=0;
+    sentRollup(start,end).rows.forEach(r=>{
+      const u=r.units||0,t=_shipTypeCache[r.shipId]||r.shipType||'Standard';
+      if(r.kind==='lav'){lav+=u;if(t==='DG')lavDG+=u;else if(t==='Oversize')lavOS+=u;}
+      else if(t==='DG')dg+=u;else if(t==='Oversize')os+=u;else std+=u;
     });
-    let lav=0,lavDG=0,lavOS=0;const lavByShip={};
-    lavShipments.filter(s=>{if(!s.date)return false;const d=new Date(s.date);return d>=start&&d<=end;}).forEach(s=>{lav+=(s.units||0);lavByShip[s.shipId]=(lavByShip[s.shipId]||0)+(s.units||0);});
-    Object.entries(lavByShip).forEach(([sid,u])=>{const t=_shipTypeCache[sid]||'Standard';if(t==='DG')lavDG+=u;else if(t==='Oversize')lavOS+=u;});
     return{std,dg,os,lav,lavDG,lavOS,total:std+dg+os+lav};
   }
 
-  const todayStock=calcSentStock(todayStr);
-  const ydStock=calcSentStock(yesterdayStr);
-  const weekStock=calcSentStockRange(ws,we);
   const weekLav=calcSentLavRange(ws,we);
-  const weekTypes=calcShipTypeRange(ws,we);
   const todayLav=calcSentLavRange(todayStr,todayStr);
 
-  const todayRet=calcSentReturnRange(todayStr,todayStr);
-  const ydRet=calcSentReturnRange(yesterdayStr,yesterdayStr);
-  const weekRet=calcSentReturnRange(ws,we);
   const ydLav=calcSentLavRange(yesterdayStr,yesterdayStr);
 
   // Canonical rollups (OA + Lavarion + Returns) keep the dashboard tile in step
@@ -216,8 +165,8 @@ function renderDashboard(){
   const incorrectVal=incorrectClaims.reduce((a,c)=>a+(c.claimValue||0),0);
   const totalAtRisk=missingVal+damagedVal+incorrectVal;
   const resolvedVal=resolvedClaimsList.reduce((a,c)=>a+(c.claimValue||0),0);
-  const resolvedReimbursedVal=resolvedClaimsList.filter(c=>c.reimbursed==='Yes').reduce((a,c)=>a+(c.claimValue||0),0);
-  const resolvedOwedVal=resolvedClaimsList.filter(c=>(c.reimbursed||'No')==='No').reduce((a,c)=>a+(c.claimValue||0),0);
+  const resolvedReimbursedVal=resolvedClaimsList.filter(claimPaid).reduce((a,c)=>a+(c.claimValue||0),0);
+  const resolvedOwedVal=resolvedClaimsList.filter(claimOwed).reduce((a,c)=>a+(c.claimValue||0),0);
   const resolvedUnits=resolvedClaimsList.reduce((a,c)=>a+(c.dif||0),0);
   // Unique counts
   const affectedSkus=new Set(openClaimsList.map(c=>c.sku).filter(Boolean)).size;
@@ -229,9 +178,8 @@ function renderDashboard(){
      button. It had a third private rule (In-Transit only, no S&S ever, 20
      hard-coded). One rule now — `_prepRowLate` — and the money counts what is
      still OWED, not the whole order. */
-  const stuckRows=rows.filter(r=>_prepRowLate(r)&&!(r.resolution&&r.resolution.filed));
-  const stuckValue=stuckRows.reduce((a,r)=>a+(parseSKU(r.sku).cogs*Math.max(0,_owedUnits(r))),0);
-  const stuckUnits=stuckRows.reduce((a,r)=>a+Math.max(0,_owedUnits(r)),0);
+  /* b705: the Prep Sheet's own "Late — not sorted" count, so the two pages always agree */
+  const _stuckT=_lateTotals(),stuckRows=_stuckT.rows,stuckValue=_stuckT.value,stuckUnits=_stuckT.units;
 
   // ── WEEKLY PER-DAY ────────────────────────────────────────────────────────────
   const weekDays=[];
@@ -260,14 +208,13 @@ function renderDashboard(){
   const lastWe=new Date(we.getTime());lastWe.setDate(lastWe.getDate()-7);
   function localISOd(d){return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
   const lastWss=localISOd(lastWs),lastWes=localISOd(lastWe);
-  const lwStock=calcSentStockRange(lastWs,lastWe);
-  const lwLav=calcSentLavRange(lastWss,lastWes);
-  const lwTotal={units:lwStock.units+lwLav.units,value:lwStock.value+lwLav.value};
+  /* b701: the same rollup as this week. PLUB units were counted twice here, so last week always looked bigger. */
+  const lwRoll=sentRollup(lastWss,lastWes);
+  const lwTotal={units:lwRoll.units,value:lwRoll.value||0};
   const lwBoxes=boxesForRange(lastWs,lastWe);
-  const lwShipments=new Set(rows.filter(r=>r.sent==='Yes'&&r.sentDate&&r.sentDate>=lastWss&&r.sentDate<=lastWes&&r.shipId).map(r=>r.shipId)).size;
-  const lwAsins=new Set(rows.filter(r=>r.sent==='Yes'&&r.sentDate&&r.sentDate>=lastWss&&r.sentDate<=lastWes).map(r=>r.asin)).size;
-  const lwSkus=rows.filter(r=>r.sent==='Yes'&&r.sentDate&&r.sentDate>=lastWss&&r.sentDate<=lastWes).length
-               +lavShipments.filter(s=>s.date&&s.date>=lastWss&&s.date<=lastWes).length;
+  const lwShipments=new Set(lwRoll.rows.map(r=>r.shipId).filter(Boolean)).size;
+  const lwAsins=lwRoll.asins;
+  const lwSkus=lwRoll.skus;
   function vsLW(curr,prev){
     if(!prev)return'';
     const diff=curr-prev;
@@ -351,7 +298,7 @@ function renderDashboard(){
   // Yesterday vs day before
   const db2=new Date();db2.setDate(db2.getDate()-2);
   const db2s=`${db2.getFullYear()}-${String(db2.getMonth()+1).padStart(2,'0')}-${String(db2.getDate()).padStart(2,'0')}`;
-  const db2u=rows.filter(r=>r.sent==='Yes'&&r.sentDate===db2s).reduce((a,r)=>a+(r.ship||0),0)+lavShipments.filter(s=>s.date===db2s).reduce((a,s)=>a+(s.units||0),0);
+  const db2u=sentRollup(db2s,db2s).units;
   const ydDiff=ydTotal.units-db2u;
   const ydArrow=ydDiff>0?'↑':ydDiff<0?'↓':'→';
   const ydACol=ydDiff>0?COL.today:ydDiff<0?'#f87171':'#64748b';
@@ -364,14 +311,6 @@ function renderDashboard(){
   // ── SENT MIX (week + month, mutually-exclusive buckets) ──────────────────────
   const mixWeek=calcSentMix(ws,we);
   const mixMonth=calcSentMix(ms,me);
-  // Reconcile the mix to the canonical sent totals: OA units sent without a
-  // shipId/type default to Standard, so fold any remainder in rather than
-  // letting the bar under-count vs the Sent-this-week / month tiles.
-  (function(){
-    const wkRem=weekTotal.units-mixWeek.total; if(wkRem>0){mixWeek.std+=wkRem;mixWeek.total=weekTotal.units;}
-    const moRem=monthRoll.units-mixMonth.total; if(moRem>0){mixMonth.std+=moRem;mixMonth.total=monthRoll.units;}
-  })();
-
   // ── MONTH PACE / HEALTH ──────────────────────────────────────────────────────
   // Project the month-end pace from what's gone out so far and compare it to the
   // recent monthly average, separately for total units, Lavarion and OA (stock).
@@ -411,12 +350,11 @@ function renderDashboard(){
      Each jumps straight to the section that fixes it — the whole point is that
      nobody has to remember to go and look. */
   const _jt=jackTodo(),_st=sarahTodo();
-  const _ban=(col,ttl,sub,btn,go)=>`<div style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:9px;
-      background:${col}14;border:1px solid ${col}55;">
+  const _ban=(col,ttl,sub,btn,go)=>`<div class="dbBan" style="background:${col}14;border:1px solid ${col}55;" title="${esc(String(sub||''))}">
     <div style="width:8px;height:8px;border-radius:50%;background:${col};flex:none;"></div>
     <div style="min-width:0;">
       <div style="font-size:12.5px;font-weight:800;color:${col};">${ttl}</div>
-      <div style="font-size:11.5px;font-weight:600;color:var(--text2);margin-top:1px;">${sub}</div>
+      <div class="dbBanS">${sub}</div>
     </div>
     <button onclick="${go}" style="margin-left:auto;flex:none;padding:7px 15px;border-radius:7px;cursor:pointer;
       font-size:11.5px;font-weight:800;background:${col};border:1px solid ${col};color:#12100a;">${btn}</button>
@@ -434,10 +372,13 @@ function renderDashboard(){
         .map(k=>{const g=w.groups[k].slice().sort((x,y)=>y.lost-x.lost),names=[...new Set(g.map(x=>x.name))];return names.length+' '+(names.length===1?lab[k][1].replace('sends went','send went').replace('parts not','part not'):lab[k][1])+' ('+names.slice(0,4).join(', ')+(names.length>4?' +'+(names.length-4):'')+')';});
       return _ban('#f59e0b','Last week ('+ds(w.mon)+'–'+ds(w.sun)+'): '+w.n+' PLUB product'+(w.n===1?'':'s')+' ran out · '+w.days+' empty days · ≈ £'+Math.round(w.lost).toLocaleString('en-GB')+' profit lost',
         'Why: '+why.join(' · '),'Open',"navToPage('lavarion');setTimeout(()=>{try{LV3.go('health')}catch(e){}},300)");})(),
-    (()=>{const o=_plubEmpty();if(!o)return '';const day=o.reduce((t,r)=>t+(r.pace||0)*(r.pu||0),0);
+    (()=>{const o=_plubEmpty();if(!o)return '';
+      /* b702: PLUB's own figure. This used the speed each line sold at when it ran out — Christmas pace for lines that are nearly over */
+      let day=0;try{day=(LV3.isReady()&&LV3.lostNow&&LV3.lostNow())||0;}catch(e){}
+      const td=ukDayISO();
       const ds=d=>{const p=String(d||'').split('-');return p.length===3?p[2]+'/'+p[1]:'';};
       return _ban('#ef4444','Empty at Amazon — '+o.length+' PLUB product'+(o.length===1?'':'s'),
-        o.slice().sort((a,b)=>String(b.from).localeCompare(String(a.from))).slice(0,5).map(r=>r.name+(r.from?' since '+ds(r.from):'')).join(' · ')+(o.length>5?' +'+(o.length-5):'')+(day>=0.5?' · ≈ £'+Math.round(day).toLocaleString('en-GB')+' a day':''),
+        o.slice().sort((a,b)=>String(b.from).localeCompare(String(a.from))).slice(0,5).map(r=>r.name+(r.from?(r.from>=td?' ran out today':' since '+ds(r.from)):'')).join(' · ')+(o.length>5?' +'+(o.length-5):'')+(day>=0.5?' · ≈ £'+Math.round(day).toLocaleString('en-GB')+' a day being lost across PLUB':''),
         'Open',"navToPage('lavarion');setTimeout(()=>{try{LV3.go('health')}catch(e){}},300)");})(),
     (()=>{const s=_plubLate();if(!s)return '';const tot=s.list.reduce((t,x)=>t+(x.s||0),0);
       return _ban('#ef4444','PLUB orders past their date — '+s.list.length,
@@ -460,7 +401,7 @@ function renderDashboard(){
   ].filter(Boolean).join('');
 
   w.innerHTML=`<div style="padding:12px;display:flex;flex-direction:column;gap:10px;">
-    ${_banners}
+    <div class="dbBans">${_banners}</div>
 
     <!-- ROW 1: 5 KPI tiles -->
     <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;">
@@ -774,14 +715,14 @@ function renderDashboard(){
             <div style="text-align:center;"><div style="font-size:22px;font-weight:900;font-family:var(--num);font-variant-numeric:tabular-nums;color:${GOLD};">${fmtGBP2(stuckValue)}</div><div style="font-size:10px;color:#b6c2d4;text-transform:uppercase;font-weight:600;">value at risk</div></div>
           </div>
           <div style="max-height:320px;overflow-y:auto;">
-            ${stuckRows.map(r=>{const[dd,mm]=(r.date||'').split('/');const yr=new Date().getFullYear();const d=new Date(`${yr}-${(mm||'01').padStart(2,'0')}-${(dd||'01').padStart(2,'0')}`);const days=Math.floor((new Date()-d)/864e5);const cog=parseSKU(r.sku).cogs*(r.exp||0);return`<div style="padding:5px 0;border-bottom:1px solid rgba(255,255,255,.05);">
+            ${stuckRows.map(r=>{const d=orderDay(r.date)||new Date();const days=Math.floor((new Date()-d)/864e5);const n=_toArrive(r),cog=(parseSKU(r.sku).cogs||0)*n;return`<div style="padding:5px 0;border-bottom:1px solid rgba(255,255,255,.05);">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1px;">
                   <div style="font-size:11px;font-weight:600;color:#f87171;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:155px;" title="${r.prod||r.sku}">${r.prod||r.sku}</div>
                   <div style="font-size:11px;color:${GOLD};font-weight:800;flex-shrink:0;margin-left:4px;">${days}d</div>
                 </div>
                 <div style="display:flex;justify-content:space-between;">
                   <div style="font-size:10px;color:#9aa7ba;">${r.sup}</div>
-                  <div style="font-size:10px;font-family:var(--mono);color:#b6c2d4;">${fmt(r.exp||0)} ${(r.exp||0)===1?'unit':'units'} · ${fmtGBP2(cog)}</div>
+                  <div style="font-size:10px;font-family:var(--mono);color:#b6c2d4;">${n<(r.exp||0)?fmt(n)+' of '+fmt(r.exp):fmt(n)+(n===1?' unit':' units')} · ${fmtGBP2(cog)}</div>
                 </div>
               </div>`;}).join('')}
           </div>`:`<div style="color:${COL.today};font-size:11px;padding:4px 0;text-align:center;">✓ Nothing stuck</div>`}
@@ -813,71 +754,8 @@ function renderDashboard(){
 
       <!-- Col 3: what went out and what it cost — Prep Cost + Sent Mix + Pipeline + Stock -->
       <div style="display:flex;flex-direction:column;gap:8px;">
-        <!-- Implied Prep Cost MTD — b628: the prep cost engine (returns.js) -->
-        <div style="background:var(--bg2);border:1px solid rgba(251,191,36,.25);border-radius:12px;padding:14px 16px;box-shadow:0 2px 10px rgba(0,0,0,.3);">
-          <div onclick="openPrepHistory()" title="Click for the month-by-month prep cost history" style="cursor:pointer;font-size:10.5px;font-weight:800;color:#b6c2d4;text-transform:uppercase;letter-spacing:.11em;margin-bottom:10px;display:flex;justify-content:space-between;gap:8px;">
-            <span>Implied Prep Cost — MTD${prepRate.basis==='estimate'?' <span style="color:#fbbf24;border:1px solid rgba(251,191,36,.55);border-radius:4px;padding:0 5px;margin-left:4px;">estimate</span>':''}</span><span style="color:var(--accent);font-weight:800;text-transform:none;letter-spacing:0;">history &#9656;</span></div>
-          <div style="font-size:28px;font-weight:900;color:${GOLD};font-family:var(--num);font-variant-numeric:tabular-nums;line-height:1;">${fmtGBP2(prepCost.withVat)}</div>
-          <div style="font-size:11px;color:#cbd5e1;margin-bottom:10px;">inc. VAT · ${fmtGBP2(prepCost.subtotal)} ex. VAT${prepRate.basis==='estimate'?' · <b style="color:#fbbf24;">estimate</b> — the month has not earned its band yet':''}</div>
-
-          <!-- Volume rate breakdown -->
-          <div style="font-size:10px;font-weight:800;color:#b6c2d4;text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px;">Unit rate (volume-based, ex. VAT)</div>
-          ${(()=>{
-            const rateStr=_peP(prepRate.rate);
-            /* where every unit on the This Month card went — so 6,541 and the units priced here can be read side by side */
-            const parts=[fmt(prepCost.tieredUnits)+' standard',fmt(prepCost.osUnits)+' oversize'];
-            if(prepCost.lavUnits)parts.push(fmt(prepCost.lavUnits)+' PLUB (flat rate)');
-            if(prepCost.bundleUnits)parts.push(fmt(prepCost.bundleUnits)+' bundled');
-            if(prepCost.retUnits)parts.push(fmt(prepCost.retUnits)+' returns (no prep charge)');
-            const counted=prepCost.totalUnits+prepCost.retUnits;
-            return `<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;">
-                <span style="font-size:11px;color:#cbd5e1;" title="${PREP_STD_LABEL}">${fmt(prepCost.tieredUnits)} standard units so far × ${rateStr}/unit</span>
-                <span style="font-size:11px;font-weight:700;font-family:var(--mono);color:#fbbf24;">${fmtGBP2(prepCost.baseCost)}</span>
-              </div>
-              <div style="font-size:10px;color:#aeb9c9;line-height:1.5;padding-bottom:4px;">${prepRateWhy(prepRate)}</div>
-              <div style="font-size:10px;color:#8b96a6;line-height:1.5;padding-bottom:5px;border-bottom:1px solid rgba(255,255,255,.05);">${PREP_STD_LABEL}. Sent this month: ${parts.join(' + ')} = ${fmt(counted)}${counted!==mtdUnits?` (the This Month card counts ${fmt(mtdUnits)})`:''}.</div>`;
-          })()}
-
-          <!-- Extras -->
-          ${(prepCost.lavCost>0||prepCost.osCost>0||prepCost.bundleCost>0||prepCost.boxCostTotal>0)?`
-          <div style="font-size:10px;font-weight:800;color:#b6c2d4;text-transform:uppercase;letter-spacing:.08em;margin:8px 0 4px;">Extras (ex. VAT)</div>`:''}
-          ${[
-            ...(prepCost.lavCost>0?[[fmt(prepCost.lavUnits)+' PLUB bundles × '+_peP(_pePlub(prepFees))+'/unit (flat)',fmtGBP2(prepCost.lavCost),'#cc99ff']]:[]),
-            ...(prepCost.osCost>0?[[fmt(prepCost.osUnits)+' oversize units × '+fmtGBP2(prepFees.osCostPerUnit)+'/unit',fmtGBP2(prepCost.osCost),'#fb923c']]:[]),
-            ...(prepCost.bundleCost>0?[[fmt(prepCost.bundleUnits)+' bundle units × '+fmtGBP2(prepFees.bundleCostPerUnit)+'/unit',fmtGBP2(prepCost.bundleCost),'#34d399']]:[]),
-            [fmt(prepCost.stdBoxes)+' standard boxes × '+fmtGBP2(prepFees.boxCost)+'/box',fmtGBP2(prepCost.stdBoxCost),'#60a5fa'],
-            ...(prepCost.dgBoxes>0?[[fmt(prepCost.dgBoxes)+' DG boxes × '+fmtGBP2(prepFees.dgExtraPerBox)+'/box',fmtGBP2(prepCost.dgExtra),'#f87171']]:[]),
-          ].map(([l,v,col])=>`
-            <div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.05);">
-              <span style="font-size:11px;color:#cbd5e1;">${l}</span>
-              <span style="font-size:11px;font-weight:700;font-family:var(--mono);color:${col};">${v}</span>
-            </div>`).join('')}
-
-          <!-- Subtotal + VAT + Total -->
-          <div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,.1);">
-            <div style="display:flex;justify-content:space-between;padding:2px 0;">
-              <span style="font-size:11px;color:#b6c2d4;">Subtotal ex. VAT</span>
-              <span style="font-size:11px;font-weight:700;font-family:var(--mono);color:#b6c2d4;">${fmtGBP2(prepCost.subtotal)}</span>
-            </div>
-            <div style="display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid rgba(255,255,255,.08);">
-              <span style="font-size:11px;color:#b6c2d4;">VAT ${Math.round(((prepFees.vatRate||1.2)-1)*100)}%</span>
-              <span style="font-size:11px;font-weight:700;font-family:var(--mono);color:#b6c2d4;">${fmtGBP2((prepCost.withVat-prepCost.subtotal))}</span>
-            </div>
-            <div style="display:flex;justify-content:space-between;padding:4px 0;margin-top:2px;">
-              <span style="font-size:11px;font-weight:800;color:#fbbf24;">Total inc. VAT</span>
-              <span style="font-size:14px;font-weight:900;font-family:var(--mono);color:#fbbf24;">${fmtGBP2(prepCost.withVat)}</span>
-            </div>
-          </div>
-
-          ${(()=>{
-            /* b628: the MONTH's prep days — it divided the month by this week's active days (£2,921 ÷ 3 = £973.68) */
-            if(!mtdPrepDays||!(prepCost.withVat>0))return'';
-            return`<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08);">
-              ${todayPC.totalUnits>0?`<div style="display:flex;justify-content:space-between;padding:2px 0;"><span style="font-size:10px;color:#cbd5e1;">Today's cost inc. VAT</span><span style="font-size:11px;font-weight:800;font-family:var(--mono);color:#fbbf24;">${fmtGBP2(todayPC.withVat)}</span></div>`:''}
-              <div style="display:flex;justify-content:space-between;padding:2px 0;" title="The month so far ÷ the ${fmt(mtdPrepDays)} days something went out this month"><span style="font-size:10px;color:#cbd5e1;">Cost per prep day inc. VAT · ${fmt(mtdPrepDays)} day${mtdPrepDays===1?'':'s'}</span><span style="font-size:11px;font-weight:800;font-family:var(--mono);color:#fbbf24;">${fmtGBP2((prepCost.withVat/mtdPrepDays))}</span></div>
-            </div>`;
-          })()}
-        </div>
+        <!-- Prep cost, this month — js/prep-cost.js -->
+        ${pcDashCard(PE,todayPC,mtdPrepDays)}
         <!-- Sent Mix stacked bar (week / month) -->
         ${(()=>{
           const mix=_mixPeriod==='month'?mixMonth:mixWeek;
@@ -926,12 +804,12 @@ function renderDashboard(){
         </div>
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;box-shadow:0 2px 10px rgba(0,0,0,.3);">
           <div style="font-size:10.5px;font-weight:800;color:#b6c2d4;text-transform:uppercase;letter-spacing:.11em;margin-bottom:10px;">Stock vs PLUB</div>
-          ${(()=>{const stockU=Math.max(0,weekTotal.units-weekLav.units-(weekRet.units||0));const den=(stockU+weekLav.units)||1;const sPc=stockU/den*100,lPc=weekLav.units/den*100;
+          ${(()=>{/* b705: from the same lines as Sent This Week, so the rows add up to the total */const _k=k=>weekRoll.rows.filter(r=>k.includes(r.kind)).reduce((a,r)=>({units:a.units+(r.units||0),value:a.value+(r.cogValue||0)}),{units:0,value:0});const _st=_k(['oa','completed']),_rt=_k(['return']),stockU=_st.units;const den=(stockU+weekLav.units)||1;const sPc=stockU/den*100,lPc=weekLav.units/den*100;
             return `<div style="display:flex;height:22px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.06);margin-bottom:10px;">
               ${sPc>0?`<div title="Stock (OA) ${fmt(stockU)}" style="width:${sPc}%;background:${COL.sku};"></div>`:''}
               ${lPc>0?`<div title="PLUB ${fmt(weekLav.units)}" style="width:${lPc}%;background:${COL.asin};"></div>`:''}
             </div>`
-            +[['Stock (OA)',stockU,weekStock.value,COL.sku],['PLUB',weekLav.units,weekLav.value,COL.asin],['Total',weekTotal.units,weekTotal.value,'#e6ecf5']].map(([l,u,v,col])=>`
+            +[['Stock (OA)',stockU,_st.value,COL.sku],['PLUB',weekLav.units,weekLav.value,COL.asin],...(_rt.units?[['Returns',_rt.units,_rt.value,COL.box]]:[]),['Total',weekTotal.units,weekTotal.value,'#e6ecf5']].map(([l,u,v,col])=>`
             <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.05);">
               <span style="display:flex;align-items:center;gap:7px;font-size:11.5px;color:${col};font-weight:${l==='Total'?'800':'700'};">${l==='Total'?'':`<span style="width:8px;height:8px;border-radius:2px;background:${col};"></span>`}${l}</span>
               <span style="font-size:12px;font-family:var(--mono);font-weight:800;color:${col};">${fmt(u)} <span style="font-size:10.5px;color:${GOLD};">${fmtGBP2(v)}</span></span>

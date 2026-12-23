@@ -648,13 +648,13 @@ function goPage(n,btn){
   if(n==='audit'){buildAuditSeatFilter();loadAuditPage(true);}
   if(n==='claims')renderClaims();
   if(n==='admin')renderAdmin();
-  if(n==='shipments'){setShipDateFilter(_shipDateFilter);}
+  if(n==='shipments')setShipDateFilter(shipOpenOn());
   if(n==='lavarion')renderLavarion();
   if(n==='settings'){
     try{paintTimings();}catch(e){}
     try{acPaintCard();}catch(e){}
     paintWebhookInputs();
-    ['tier1p','tier2p','tier3p','tier4p','boxCost','dgExtraPerBox','osCostPerUnit','bundleCostPerUnit','plubCostPerUnit','expectedMonthlyUnits'].forEach(k=>{
+    ['tier1p','tier2p','tier3p','tier4p','boxCost','dgExtraPerBox','osCostPerUnit','plubCostPerUnit','expectedMonthlyUnits'].forEach(k=>{
       const el=document.getElementById('pf-'+k);
       if(el)el.value=prepFees[k]||0;
     });
@@ -969,6 +969,18 @@ function _shipFirstDates(all){
 // stock, completed rows, Lavarion AND Returns added via the Shipments page, so
 // the prep sheet, dashboard and shipments page all agree. Accepts Date objects
 // or YYYY-MM-DD strings.
+/* 22 Dec 2026: the sheet date is DD/MM with no year. Stamping it with THIS year put every December order in the
+   future from 1 January, so late orders stopped turning red. The year is the latest one that puts the order on or
+   before `ref` (default today); `ahead` days of slack so a line dated tomorrow is not read as a year old. */
+function orderDay(ddmm,ref,ahead){
+  const [dd,mm]=String(ddmm||'').split('/');if(!(+dd>0)||!(+mm>0))return null;
+  const t=ref?new Date(ref):new Date();if(isNaN(t))return null;
+  const lim=t.getTime()+(ahead==null?14:ahead)*864e5;
+  for(let y=t.getFullYear()+1;y>=t.getFullYear()-1;y--){
+    const d=new Date(`${y}-${mm.padStart(2,'0')}-${dd.padStart(2,'0')}`);
+    if(!isNaN(d)&&d.getTime()<=lim)return d;}
+  return null;
+}
 function sentRollup(start,end){
   const toD=v=>typeof v==='string'?new Date(v+'T00:00:00.000Z'):v; // UTC midnight avoids BST offset issues
   const s=toD(start),e=toD(end);
@@ -1165,28 +1177,58 @@ function renderStats(){
 function renderNoBoxBanner(){
   const el=document.getElementById('noBoxBanner');
   if(!el)return;
+  /* keep a half-typed number if a repaint lands while someone is typing */
+  const act=document.activeElement;const typing=act&&act.classList&&act.classList.contains('nbxIn')&&el.contains(act)?{sid:act.dataset.sid,v:act.value}:null;
   const day={};
   allSentRows().forEach(r=>{if(!r.shipId||!r.isoDate)return;
     if(!day[r.shipId]||r.isoDate<day[r.shipId])day[r.shipId]=r.isoDate;});
   const missing=Object.keys(day).filter(sid=>!(shipBoxes[sid]>0))
     .sort((a,b)=>String(day[b]).localeCompare(String(day[a])));
   if(!missing.length){el.innerHTML='';return;}
+  const today=todayISO();
+  const old=missing.filter(sid=>day[sid]<today);
   const dshort=iso=>{const p=String(iso).split('-');return p.length===3?`${p[2]}/${p[1]}`:iso;};
   const show=missing.slice(0,8);
   const more=missing.length-show.length;
-  el.innerHTML=`<div class="nbBanner">
-    <div class="nbTop">
-      <span class="nbDot">⚠</span>
-      <b>${missing.length} shipment${missing.length===1?'':'s'} ${missing.length===1?'has':'have'} no box count</b>
-      <span class="nbSub">prep cost is understated until the boxes are entered</span>
-      <button class="nbGo" onclick="jumpToShipments('all')">Open shipments</button>
-    </div>
-    <div class="nbChips">
-      ${show.map(sid=>`<button class="nbChip" onclick="openShipment('${String(sid).replace(/'/g,"\\'")}')" title="Go to this shipment">
-        <span class="nbId">${sid}</span><span class="nbDate">${dshort(day[sid])}</span></button>`).join('')}
-      ${more>0?`<span class="nbMore">+${more} older</span>`:''}
-    </div>
+  const esc=x=>String(x).replace(/'/g,"\\'");
+  /* Jack, 21 Dec: a shipment packed today with no boxes yet is normal — calm, not a red alarm.
+     Red only once a shipment from an earlier day still has none. */
+  const tone=old.length?'nbxRed':'nbxCalm';
+  const head=old.length
+    ?`<b>${missing.length} shipment${missing.length===1?'':'s'} need${missing.length===1?'s':''} a box count</b><span class="nbxSub">prep cost is short until it’s in</span>`
+    :`<b>Boxes for today’s shipment${missing.length===1?'':'s'}</b><span class="nbxSub">type it here once it’s packed</span>`;
+  el.innerHTML=`<div class="nbxBanner ${tone}">
+      <span class="nbxLbl">${head}</span>
+      <span class="nbxChips">
+      ${show.map(sid=>`<span class="nbxChip${day[sid]<today?' late':''}">
+        <button class="nbxId" onclick="openShipment('${esc(sid)}')" title="Open this shipment">${sid}</button><span class="nbxDate">${dshort(day[sid])}</span>
+        <input class="nbxIn" data-sid="${sid}" type="number" min="1" step="1" inputmode="numeric" placeholder="boxes" aria-label="Boxes for ${sid}"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();nbxSave('${esc(sid)}',this);}">
+        <button class="nbxSave" onclick="nbxSave('${esc(sid)}',this.previousElementSibling)">Save</button></span>`).join('')}
+      ${more>0?`<button class="nbxMore" onclick="jumpToShipments('all')">+${more} older</button>`:''}
+      </span>
   </div>`;
+  if(typing){const i=el.querySelector(`.nbxIn[data-sid="${typing.sid}"]`);if(i){i.value=typing.v;i.focus();}}
+}
+/* save a box count straight from the Prep Sheet banner — no trip to Shipments */
+async function nbxSave(sid,inp){
+  const n=parseInt(inp&&inp.value,10);
+  if(!(n>0)){toast('Type how many boxes went on '+sid,'er');if(inp)inp.focus();return;}
+  if(n>200&&!confirm(n+' boxes on '+sid+'? That is a lot — press OK if it is right.'))return;
+  if(inp)inp.disabled=true;
+  const before=shipBoxes[sid];
+  shipBoxes[sid]=n;
+  try{
+    const res=await sb.from('ship_boxes').upsert({ship_id:sid,boxes:n,ship_type:(_shipTypeCache[sid]||'Standard')},{onConflict:'ship_id'});
+    if(res&&res.error)throw res.error;
+    toast(n+' box'+(n===1?'':'es')+' saved on '+sid);
+    try{logAudit('Box count added',sid+' — '+n+' box'+(n===1?'':'es')+' (Prep Sheet)');}catch(e){}
+  }catch(e){
+    if(before==null)delete shipBoxes[sid];else shipBoxes[sid]=before;
+    toast('Didn’t save the boxes for '+sid+' — check the sync badge and try again','er');
+  }
+  renderNoBoxBanner();
+  try{if(typeof renderDashboard==='function')renderDashboard();}catch(e){}
 }
 /* Jump straight to one shipment and make it obvious which one — the period
    filter is widened to All first, or the row you were sent to might not be in
@@ -1226,3 +1268,7 @@ function updateBun(id,val){
 
 // ── STATUS CLASS ──────────────────────────────────────────────────────────────
 const SC={'In-Transit':'','In Warehouse':'st-warehouse','Delivered':'st-delivered','Sent to Amazon':'st-sent','Issue':'st-issue','Returned':'st-returned'};
+
+/* b702: the side bar is icons only on a laptop — P, R, S and J say nothing to somebody new. Hover says the page. */
+(function(){const f=()=>document.querySelectorAll('.sb-item').forEach(b=>{const t=b.querySelector('span');if(t&&!b.title)b.title=t.textContent.trim();});
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',f);else f();})();

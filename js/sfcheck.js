@@ -424,16 +424,19 @@ function sfPlubIssues(){
   if(!SFRUN)return [];
   const plub=_sfPlubAsins(),out=[];
   const name=a=>{try{const p=LV3.__prodByAsin&&LV3.__prodByAsin(a);return p?p.name:a;}catch(e){return a;}};
-  const live=SFRUN.shipments.filter(s=>!/cancel/i.test(s.status||''));
+  /* 20 Dec: a plan still being made (WORKING) is not a send yet; a CANCELLED or DELETED one sent nothing,
+     so anything PLUB has on it is "more than the plan" (it used to be skipped and never flagged) */
+  const dead=s=>/cancel|delet/i.test(s.status||'');
+  const live=SFRUN.shipments.filter(s=>!/^working$/i.test(String(s.status||'').trim()));
   const L=typeof lavShipments!=='undefined'?lavShipments:[];
   const over=[],miss=[];
   live.forEach(s=>{
-    const sfBy={};(s.lines||[]).forEach(l=>{if(plub.has(l.asin))sfBy[l.asin]=(sfBy[l.asin]||0)+(parseInt(l.units)||0);});
+    const sfBy={};if(!dead(s))(s.lines||[]).forEach(l=>{if(plub.has(l.asin))sfBy[l.asin]=(sfBy[l.asin]||0)+(parseInt(l.units)||0);});
     const ls=L.filter(x=>_sfSameShip(x.shipId,s.id));
     const phBy={};ls.forEach(x=>{phBy[x.asin]=(phBy[x.asin]||0)+(parseInt(x.units)||0);});
     new Set([...Object.keys(sfBy),...Object.keys(phBy)]).forEach(a=>{
       if(!plub.has(a))return;
-      const sf=sfBy[a]||0,ph=phBy[a]||0,base={shipId:s.id,date:s.created||'',asin:a,name:name(a),sf,ph};
+      const sf=sfBy[a]||0,ph=phBy[a]||0,base={shipId:s.id,date:s.created||'',asin:a,name:name(a),sf,ph,cancelled:dead(s)};
       if(sf>ph)miss.push(Object.assign(base,{miss:sf-ph}));
       else if(ph>sf){const copy=_sfDupOf(ls.filter(x=>x.asin===a),ph-sf);
         if(copy)out.push(Object.assign(base,{id:'pldup|'+s.id+'|'+a,kind:'dup',copy}));
@@ -450,6 +453,15 @@ function sfPlubIssues(){
     out.push({id:'plmove|'+o.shipId+'|'+m.shipId+'|'+o.asin,kind:'moved',shipId:m.shipId,fromId:o.shipId,date:m.date,
       asin:o.asin,name:o.name,units:o.extra,sf:m.sf,ph:m.ph,fromSf:o.sf,fromPh:o.ph});
   });
+  /* 20 Dec: a mistyped ID — the send IS in PLUB, under an ID Amazon has never heard of that is one or two
+     characters off. Without this, "Record the send" took the parts off a second time. */
+  const allSf=new Set(SFRUN.shipments.map(s=>s.id)),near=(x,y)=>{x=String(x||'').toUpperCase();y=String(y||'').toUpperCase();
+    if(x.length!==y.length)return false;let d=0;for(let i=0;i<x.length;i++)if(x[i]!==y[i])d++;return d>0&&d<=2;};
+  miss.forEach(m=>{if(paired.has(m))return;
+    const by={};L.forEach(x=>{if(x.asin===m.asin&&x.shipId&&!allSf.has(x.shipId)&&near(x.shipId,m.shipId))by[x.shipId]=(by[x.shipId]||0)+(parseInt(x.units)||0);});
+    const ids=Object.keys(by).filter(k=>by[k]===m.miss);if(ids.length!==1)return;
+    paired.add(m);out.push({id:'plmove|'+ids[0]+'|'+m.shipId+'|'+m.asin,kind:'moved',typo:true,shipId:m.shipId,fromId:ids[0],date:m.date,
+      asin:m.asin,name:m.name,units:m.miss,sf:m.sf,ph:m.ph,fromSf:0,fromPh:by[ids[0]]});});
   miss.forEach(m=>{if(!paired.has(m))out.push(Object.assign(m,{id:'plmiss|'+m.shipId+'|'+m.asin,kind:'missing'}));});
   /* PLUB shipments SellerFuse has not read yet — where an "over" may really have gone */
   const known=new Set(live.map(s=>s.id)),gone=new Set(SFRUN.shipments.map(s=>s.id));
@@ -463,9 +475,13 @@ function sfPlubIssues(){
 }
 function _sfPlubRepaint(){_sfRepaint();try{if(window.LV3&&LV3.render)LV3.render();}catch(e){}try{renderShipments();}catch(e){}}
 function _sfLavRaw(rec){return sb.from('lavarion_shipments').insert({ship_id:rec.shipId,asin:rec.asin,sku:rec.sku||'',product_name:rec.prod||'',
-  units:rec.units,cost:rec.cost||0,sent_date:rec.date||''}).select().single().then(r=>{if(r&&r.data)rec.uuid=r.data.id;return rec;});}
-async function _sfLavUnits(ls,n){ls.units=n;if(ls.uuid)await sb.from('lavarion_shipments').update({units:n}).eq('id',ls.uuid);}
-async function _sfLavDrop(ls){const i=lavShipments.indexOf(ls);if(i>=0)lavShipments.splice(i,1);if(ls.uuid)await sb.from('lavarion_shipments').delete().eq('id',ls.uuid);}
+  units:rec.units,cost:rec.cost||0,sent_date:rec.date||''}).select().single().then(r=>{if(r&&r.error)throw r.error;if(r&&r.data)rec.uuid=r.data.id;return rec;});}
+/* b700: the database first, and a refusal stops the job — these changed the screen and never looked at the answer */
+const _sfMust=async q=>{const r=await q;if(r&&r.error)throw r.error;};
+async function _sfLavAdd(rec){lavShipments.push(rec);   /* on the list first, so its own echo is not added as a second line */
+  try{await _sfLavRaw(rec);}catch(e){const i=lavShipments.indexOf(rec);if(i>=0)lavShipments.splice(i,1);throw e;}}
+async function _sfLavUnits(ls,n){if(ls.uuid)await _sfMust(sb.from('lavarion_shipments').update({units:n}).eq('id',ls.uuid));ls.units=n;}
+async function _sfLavDrop(ls){if(ls.uuid)await _sfMust(sb.from('lavarion_shipments').delete().eq('id',ls.uuid));const i=lavShipments.indexOf(ls);if(i>=0)lavShipments.splice(i,1);}
 /* move N of a product from one shipment ID to another — whole lines change ID, a part line is split. Stock does not move. */
 async function _sfLavMove(asin,fromId,toId,n){
   const done=[];let left=n;
@@ -473,14 +489,14 @@ async function _sfLavMove(asin,fromId,toId,n){
   const exact=lines.find(x=>(parseInt(x.units)||0)===n);
   for(const ls of (exact?[exact]:lines)){
     if(left<=0)break;const u=parseInt(ls.units)||0;
-    if(u<=left){const was=ls.shipId;ls.shipId=toId;if(ls.uuid)await sb.from('lavarion_shipments').update({ship_id:toId}).eq('id',ls.uuid);
+    if(u<=left){const was=ls.shipId;if(ls.uuid)await _sfMust(sb.from('lavarion_shipments').update({ship_id:toId}).eq('id',ls.uuid));ls.shipId=toId;
       done.push({k:'id',ls,was});left-=u;}
     else{await _sfLavUnits(ls,u-left);done.push({k:'units',ls,was:u});
       const rec={shipId:toId,asin:ls.asin,sku:ls.sku||'',prod:ls.prod||'',units:left,cost:ls.cost||0,date:(typeof shipDateFor==='function'?shipDateFor(toId):'')||ls.date||''};
-      lavShipments.push(rec);await _sfLavRaw(rec);done.push({k:'new',ls:rec});left=0;}
+      await _sfLavAdd(rec);done.push({k:'new',ls:rec});left=0;}
   }
   return async()=>{for(const d of done.slice().reverse()){
-    if(d.k==='id'){d.ls.shipId=d.was;if(d.ls.uuid)await sb.from('lavarion_shipments').update({ship_id:d.was}).eq('id',d.ls.uuid);}
+    if(d.k==='id'){if(d.ls.uuid)await _sfMust(sb.from('lavarion_shipments').update({ship_id:d.was}).eq('id',d.ls.uuid));d.ls.shipId=d.was;}
     else if(d.k==='units')await _sfLavUnits(d.ls,d.was);
     else await _sfLavDrop(d.ls);}};
 }
@@ -515,14 +531,17 @@ async function sfPlubTrim(itemId){
   const it=sfPlubIssues().find(x=>x.id===itemId);
   if(!it||it.kind!=='over'){toast('That one has already been dealt with','ok');_sfPlubRepaint();return;}
   const n=it.extra,done=[];let left=n;
+  const _at=(_sfLavOn(it.shipId,it.asin).slice(-1)[0]||{}).at;
   try{setSyncStatus('syncing');
     for(const ls of _sfLavOn(it.shipId,it.asin).slice().reverse()){
       if(left<=0)break;const u=parseInt(ls.units)||0,take=Math.min(u,left);
       if(take>=u){await _sfLavDrop(ls);done.push({k:'drop',ls});}else{await _sfLavUnits(ls,u-take);done.push({k:'units',ls,was:u});}
       left-=take;}
     setSyncStatus('synced');
-  }catch(e){setSyncStatus('error');toast('Didn’t save — check the sync badge','er');_sfPlubRepaint();return;}
-  let back=null;try{back=LV3.shipRestore(it.asin,n-left,it.shipId);}catch(e){}
+  }catch(e){setSyncStatus('error');
+    if(left<n)try{LV3.shipRestore(it.asin,n-left,it.shipId,_at);}catch(x){}   /* what did come off still goes back on the shelf */
+    toast('Didn’t save — check the sync badge','er');_sfPlubRepaint();return;}
+  let back=null;try{back=LV3.shipRestore(it.asin,n-left,it.shipId,_at);}catch(e){}
   try{if(LV3.flush)await LV3.flush();}catch(e){}
   try{logAudit('PLUB send set to the shipment plan (SellerFuse check)',`${it.asin} on ${it.shipId}: ${it.ph} → ${it.sf}`+(back?` — ${back.restored} put back on the shelf`:'')+` (${_who()})`);}catch(e){}
   _sfPlubRepaint();
@@ -530,7 +549,7 @@ async function sfPlubTrim(itemId){
   const undo=async()=>{
     for(const d of done.slice().reverse()){
       if(d.k==='units')await _sfLavUnits(d.ls,d.was);
-      else{const rec=Object.assign({},d.ls);delete rec.uuid;lavShipments.push(rec);await _sfLavRaw(rec);}}
+      else{const rec=Object.assign({},d.ls);delete rec.uuid;await _sfLavAdd(rec);}}
     try{if(back&&back.restored>0)LV3.shipConsume(it.asin,back.restored);if(LV3.flush)await LV3.flush();}catch(e){}
     try{logAudit('Undone — PLUB set to the plan',`${it.asin} on ${it.shipId}: back to ${it.ph}`);}catch(e){}
     _sfPlubRepaint();};
@@ -545,11 +564,12 @@ function _sfPlubLines(items){
       `${esc(it.shipId)}${when} · the plan has ${fmt(it.sf)}, PLUB has ${fmt(it.ph)} · the parts never came off, so PLUB stock reads ${fmt(it.miss)} high`,
       nums,`<button class="btn sm go csAct good" onclick="LV3.sfShipPreset('${esc(it.asin)}',${it.miss},'${esc(it.shipId)}')" title="Opens the send screen with ${fmt(it.miss)} on ${esc(it.shipId)} — the parts come off when you confirm">Record the send</button>${sf(it.shipId)}`);
     if(it.kind==='moved')return _sfLine('WRONG SHIPMENT ID','#38bdf8',`${fmt(it.units)} × ${esc(it.name)} is on ${esc(it.fromId)} — it went on ${esc(it.shipId)}`,
-      `PLUB has ${fmt(it.fromPh)} on <b>${esc(it.fromId)}</b>, where the plan has ${fmt(it.fromSf)} · the plan for <b>${esc(it.shipId)}</b>${when} has exactly ${fmt(it.units)} more than PLUB · the stock is right, only the ID is wrong`,
+      it.typo?`PLUB has ${fmt(it.fromPh)} on <b>${esc(it.fromId)}</b> — Amazon has no shipment with that ID, and it is one or two letters off <b>${esc(it.shipId)}</b>${when}. A typing slip: the stock is right, only the ID is wrong. Do NOT record it again`
+      :`PLUB has ${fmt(it.fromPh)} on <b>${esc(it.fromId)}</b>, where the plan has ${fmt(it.fromSf)} · the plan for <b>${esc(it.shipId)}</b>${when} has exactly ${fmt(it.units)} more than PLUB · the stock is right, only the ID is wrong`,
       `Plan ${fmt(it.sf)} · PLUB ${fmt(it.ph)}`,`<button class="csAct good" onclick="sfPlubMove('${esc(it.id)}')" title="Moves the ${fmt(it.units)} from ${esc(it.fromId)} to ${esc(it.shipId)} — no parts move. Undo for 7 seconds.">Move it</button>${sf(it.shipId)}`);
     if(it.kind==='over'){const k=it.id.replace(/[^A-Za-z0-9]/g,'');
-      return _sfLine('MORE THAN THE PLAN','#fbbf24',`PLUB has ${fmt(it.ph)} × ${esc(it.name)} on ${esc(it.shipId)} — the plan has ${fmt(it.sf)}`,
-      `${esc(it.shipId)}${when} · ${fmt(it.extra)} too many. Went on another shipment? Type its ID and press Move (no parts move)${it.guess?` — <b>${esc(it.guess)}</b> is a new PLUB shipment the check hasn’t read yet`:''}. Didn’t go at all? Set to the plan puts the ${fmt(it.extra)} back on the shelf.`,
+      return _sfLine(it.cancelled?'AMAZON CANCELLED IT':'MORE THAN THE PLAN','#fbbf24',it.cancelled?`PLUB has ${fmt(it.ph)} × ${esc(it.name)} on ${esc(it.shipId)} — Amazon cancelled that shipment`:`PLUB has ${fmt(it.ph)} × ${esc(it.name)} on ${esc(it.shipId)} — the plan has ${fmt(it.sf)}`,
+      `${esc(it.shipId)}${when} · ${it.cancelled?`nothing went on it, so the ${fmt(it.extra)} are either on another shipment or still here`:`${fmt(it.extra)} too many`}. Went on another shipment? Type its ID and press Move (no parts move)${it.guess?` — <b>${esc(it.guess)}</b> is a new PLUB shipment the check hasn’t read yet`:''}. Didn’t go at all? Set to the plan puts the ${fmt(it.extra)} back on the shelf.`,
       nums,`<input id="sfMv_${k}" class="sfMvIn" placeholder="FBA15…" value="${esc(it.guess||'')}" style="width:118px"><button class="csAct go" onclick="sfPlubMove('${esc(it.id)}')" title="Moves the ${fmt(it.extra)} to the shipment typed — stock unchanged. Undo for 7 seconds.">Move</button><button class="csAct good" onclick="sfPlubTrim('${esc(it.id)}')" title="${esc(it.shipId)} goes to the plan's ${fmt(it.sf)}; the ${fmt(it.extra)} parts go back on the shelf. Undo for 7 seconds.">Set to the plan (${fmt(it.sf)})</button>${sf(it.shipId)}`);}
     return _sfLine('RECORDED TWICE','#fbbf24',`${esc(it.name)} — the same send is in PLUB twice`,
       `${esc(it.shipId)}${when} · the plan has ${fmt(it.sf)}; PLUB has ${fmt(it.ph)}`,nums,
@@ -632,8 +652,8 @@ function sfJackFacts(r){
   const v=sfLateFor(r);if(!v)return null;
   const owed=_owedUnits(r)||0,left=owed>0?owed:((typeof _leftUnits==='function')?_leftUnits(r):0);
   let sku;
-  if(v.state==='unchecked')sku=`not checked yet — the next check is ${sfNextCheck()}`;
-  else if(v.state==='clear')sku=`not on any shipment under this SKU${v.sisters?`, nothing extra under its ${fmt(v.sisters)} other SKU${v.sisters===1?'':'s'}`:', and no other SKU of it went out'}`;
+  if(v.state==='unchecked')sku=`SellerFuse has not looked at this order yet — it will on the next check, ${sfNextCheck()}`;
+  else if(v.state==='clear')sku=`Not sent to Amazon on the last check, so it is still in the warehouse or it has not arrived — not on any shipment under this SKU${v.sisters?`, nothing extra under its ${fmt(v.sisters)} other SKU${v.sisters===1?'':'s'}`:', and no other SKU of it went out'}`;
   else if(v.state==='shipped')sku=_sfOver(v.ships).length?`${_sfOverTxt(v.ships)} — the ${fmt(v.units)} PrepHub has as not sent went in that box`:`${fmt(v.units)} went out under this SKU on ${v.ships.map(s=>s.id).join(', ')} — PrepHub has no record of ${v.units===1?'it':'them'}`;
   else sku=`possibly under another SKU — ${v.ships.map(s=>`${s.sku} sent ${fmt(s.units)} on ${s.id}, PrepHub has ${fmt(s.ph)}`).join(' · ')}`;
   let bal='';
@@ -651,7 +671,7 @@ function sfJackText(r){const f=sfJackFacts(r);return f?`SellerFuse: ${f.sku}${f.
 function sfJackHtml(r){
   const f=sfJackFacts(r);if(!f)return '';
   const col=f.state==='clear'?'#86efac':f.state==='unchecked'?'var(--text3)':'#fcd34d';
-  return `<div class="jkSf"><span class="tcSf" style="margin-left:0">SELLERFUSE</span> <span style="color:${col}">${esc(f.sku)}</span>${f.bal?`<br><span class="jkSfBal">${esc(f.bal)}</span>`:''} <span class="jkSfWho">· checked by Claude ${esc(f.when)}</span></div>`;
+  return `<div class="jkSf"><span class="tcSf" style="margin-left:0">SELLERFUSE</span> <span style="color:${col}">${esc(f.sku)}</span>${f.bal?`<br><span class="jkSfBal">${esc(f.bal)}</span>`:''} <span class="jkSfWho">· ${f.state==='unchecked'?'last check':'checked by Claude'} ${esc(f.when)}</span></div>`;
 }
 /* ...and on Sarah's: only the ones that don't add up for certain — she looks and decides */
 function sfSarahHtml(){
@@ -677,7 +697,7 @@ function sfSarahHtml(){
 /* ── 5 · shipment IDs: what people paste is "SHIPMENT ID: FBA15M720K7G" ───── */
 function _cleanShipId(raw){
   const s=String(raw||'').toUpperCase().replace(/\s+/g,'');
-  const m=s.match(/FBA15[A-Z0-9]{7}/);
+  const m=s.match(/FBA1[5-9][A-Z0-9]{7}/);
   if(m)return{id:m[0],ok:true,changed:m[0]!==String(raw||'').trim()};
   return{id:String(raw||'').trim().toUpperCase(),ok:false,changed:false};
 }

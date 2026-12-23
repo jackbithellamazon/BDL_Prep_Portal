@@ -3437,3 +3437,145 @@ body.cmLock{overflow:hidden;}
 #cntMode .btn.pri:hover{filter:brightness(1.08);}
 #cntMode .cmNav .cmSave.dgr{background:var(--red);border-color:var(--red);color:#fff;}
 #page-lavarion .cntPanel{padding:16px 18px;}
+/* b698 (Jack, 14 Dec: "still buggy on my mac"): nothing in a Products cell may be wider than its column — it wraps instead of being cut */
+#page-lavarion .ndTop{flex-wrap:wrap;white-space:normal;row-gap:3px;min-width:0;}
+#page-lavarion .ndV{white-space:nowrap;}
+#page-lavarion .ndC{min-width:0;max-width:100%;}
+#page-lavarion table.prodT td{overflow-wrap:break-word;}
+#page-lavarion table.prodT td.l .pname{overflow-wrap:break-word;}
+#page-lavarion .nsC{max-width:100%;}
+#page-lavarion .nsC .nsTop{white-space:normal;}
+
+/* 20 Dec 2026 — Ship popup, two-purchase-prices screen (mx2): two equal choices, reason as one tap */
+#lav3Ov1 .mx2,#lav3Ov1 .mx2{margin-bottom:13px;}
+#lav3Ov1 .mx2Head,#lav3Ov1 .mx2Head{display:flex;gap:12px;align-items:flex-start;background:rgba(251,191,36,.07);border:1px solid rgba(251,191,36,.35);border-radius:10px;padding:12px 15px;margin-bottom:11px;}
+#lav3Ov1 .mx2Icon,#lav3Ov1 .mx2Icon{flex:0 0 26px;height:26px;border-radius:50%;background:var(--amb);color:#1a1405;display:flex;align-items:center;justify-content:center;font:800 14px var(--num);}
+#lav3Ov1 .mx2T,#lav3Ov1 .mx2T{font:800 14.5px var(--num);color:var(--text);margin-bottom:4px;}
+#lav3Ov1 .mx2Sub,#lav3Ov1 .mx2Sub{font-size:12.5px;color:var(--text);line-height:1.55;}
+#lav3Ov1 .mx2Sub.mute,#lav3Ov1 .mx2Sub.mute,#lav3Ov1 .mx2S.mute,#lav3Ov1 .mx2S.mute{color:var(--text2);}
+#lav3Ov1 .mx2Row,#lav3Ov1 .mx2Row{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch;}
+#lav3Ov1 .mx2Opt,#lav3Ov1 .mx2Opt{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:13px 15px;display:flex;flex-direction:column;min-width:0;}
+#lav3Ov1 .mx2Opt.sel,#lav3Ov1 .mx2Opt.sel{border-color:var(--amb);background:rgba(251,191,36,.07);}
+#lav3Ov1 .mx2Opt.dim,#lav3Ov1 .mx2Opt.dim{opacity:.55;}
+#lav3Ov1 .mx2K,#lav3Ov1 .mx2K{font:700 10.5px var(--num);letter-spacing:.6px;text-transform:uppercase;color:var(--text2);margin-bottom:7px;}
+#lav3Ov1 .mx2Tag,#lav3Ov1 .mx2Tag{text-transform:none;letter-spacing:0;font-weight:700;color:var(--amb);margin-left:6px;}
+#lav3Ov1 .mx2V,#lav3Ov1 .mx2V{font:800 26px var(--num);color:var(--grn);line-height:1;font-variant-numeric:tabular-nums;}
+#lav3Ov1 .mx2V.amb,#lav3Ov1 .mx2V.amb{color:var(--amb);}
+#lav3Ov1 .mx2V span,#lav3Ov1 .mx2V span{font-size:12px;font-weight:600;color:var(--text2);margin-left:5px;}
+#lav3Ov1 .mx2S,#lav3Ov1 .mx2S{font-size:12.5px;color:var(--text);margin-top:7px;line-height:1.5;}
+#lav3Ov1 .mx2Opt>.btn,#lav3Ov1 .mx2Opt>.btn{margin-top:auto;width:100%;min-height:34px;}
+#lav3Ov1 .mx2Opt>.mx2S.mute,#lav3Ov1 .mx2Opt>.mx2S.mute{margin-bottom:12px;}
+#lav3Ov1 .mx2Chips,#lav3Ov1 .mx2Chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+#lav3Ov1 .mx2Chip,#lav3Ov1 .mx2Chip{background:var(--bg3);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:7px 10px;font:600 12px var(--num);cursor:pointer;text-align:left;min-height:34px;}
+#lav3Ov1 .mx2Chip:hover,#lav3Ov1 .mx2Chip:hover{border-color:var(--amb);}
+#lav3Ov1 .mx2Chip.hot,#lav3Ov1 .mx2Chip.hot{border-color:var(--amb);background:rgba(251,191,36,.14);color:var(--amb);font-weight:800;}
+#lav3Ov1 .mx2Done,#lav3Ov1 .mx2Done{margin-top:10px;font-size:12.5px;color:var(--text);display:flex;gap:10px;align-items:center;justify-content:space-between;}
+@media(max-width:720px){#lav3Ov1 .mx2Row,#lav3Ov1 .mx2Row{grid-template-columns:1fr;}}
+
+/* 20 Dec 2026 — Ship popup top strip: three equal boxes, same height, no dead space */
+#lav3Ov1 .lvsTop{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(200px,1.5fr) minmax(160px,1.2fr);gap:12px;align-items:end;}
+#lav3Ov1 .lvsF{min-width:0;display:flex;flex-direction:column;gap:5px;}
+#lav3Ov1 .lvsF .lab{margin:0;}
+#lav3Ov1 .lvsIn{height:46px;box-sizing:border-box;font:700 16px var(--num);font-variant-numeric:tabular-nums;width:100%;}
+#lav3Ov1 .lvsNum{font-size:20px;text-align:center;font-weight:800;}
+#lav3Ov1 .lvsStat{display:flex;align-items:center;justify-content:center;gap:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);font-size:20px;font-weight:800;}
+#lav3Ov1 .lvsStat span{font:600 12px var(--num);color:var(--text2);}
+#lav3Ov1 .lvsHint{font-size:12px;color:var(--text2);margin:6px 0 13px;}
+@media(max-width:640px){#lav3Ov1 .lvsTop{grid-template-columns:1fr 1fr;}#lav3Ov1 .lvsTop .lvsF:nth-child(2){grid-column:1/-1;order:-1;}}
+
+#lav3Ov1 .mx2Head.red{background:rgba(248,113,113,.08);border-color:rgba(248,113,113,.4);}
+#lav3Ov1 .mx2Head.red .mx2Icon{background:var(--red);color:#1a0808;}
+#lav3Ov1 .mx2V.red{color:var(--red);}
+#lav3Ov1 .mx2Row.one{grid-template-columns:1fr;}
+#lav3Ov1 .lvsWays{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px;}
+#lav3Ov1 .lvsWays .btn{min-height:34px;}
+
+/* 20 Dec 2026 (late) — Ship popup to the HOUSE STYLE: one size per role. label 10/800 caps · body 12.5 · meta 11.5 ·
+   figure 15/800 · buttons 11.5/800. Rows, not half-empty cards. Overrides the earlier sh and mx2 rules above. */
+#lav3Ov1 .lvsTop{display:flex;gap:10px;align-items:stretch;margin:0 0 10px;}
+#lav3Ov1 .lvsF{display:flex;flex-direction:column;gap:4px;flex:0 0 118px;min-width:0;}
+#lav3Ov1 .lvsF.grow{flex:1 1 auto;}
+#lav3Ov1 .lvsL{font:800 10px var(--num);letter-spacing:.08em;text-transform:uppercase;color:var(--text3);}
+#lav3Ov1 .lvsIn{height:36px;box-sizing:border-box;width:100%;padding:0 11px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);font:800 15px var(--num);font-variant-numeric:tabular-nums;text-align:left;outline:none;}
+.lav3 input.lvsIn:focus{border-color:var(--accent);}
+#lav3Ov1 .lvsIn.unset{border-color:rgba(248,113,113,.55);}
+#lav3Ov1 .lvsNum{font-size:15px;text-align:left;font-weight:800;}
+#lav3Ov1 .lvsStat{display:flex;align-items:center;justify-content:flex-start;gap:8px;background:var(--bg2);border-color:var(--border);font-size:15px;font-weight:800;}
+#lav3Ov1 .lvsHint{display:none;}
+#lav3Ov1 .lvsCall{display:flex;align-items:center;gap:11px;padding:9px 13px;border-radius:9px;margin:0 0 10px;font:600 12.5px var(--sans);color:var(--text2);line-height:1.45;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.35);}
+#lav3Ov1 .lvsCall b{color:var(--text);font-weight:800;}
+#lav3Ov1 .lvsCall>div{flex:1 1 auto;min-width:0;}
+#lav3Ov1 .lvsCall.red{background:rgba(248,113,113,.08);border-color:rgba(248,113,113,.38);}
+#lav3Ov1 .lvsDot{flex:0 0 9px;height:9px;border-radius:50%;background:#fbbf24;box-shadow:0 0 0 4px rgba(251,191,36,.15);}
+#lav3Ov1 .lvsCall.red .lvsDot{background:#f87171;box-shadow:0 0 0 4px rgba(248,113,113,.15);}
+#lav3Ov1 .lvsPanel{border:1px solid var(--border);border-radius:10px;background:var(--bg2);margin:0 0 10px;overflow:hidden;}
+#lav3Ov1 .lvsHd{padding:8px 13px;background:rgba(255,255,255,.02);border-bottom:1px solid var(--border);font:800 10px var(--num);letter-spacing:.08em;text-transform:uppercase;color:var(--text3);}
+#lav3Ov1 .lvsRow{display:flex;align-items:center;gap:14px;padding:10px 13px;border-top:1px solid var(--border);}
+#lav3Ov1 .lvsHd+.lvsRow{border-top:0;}
+#lav3Ov1 .lvsRowL{flex:1 1 auto;min-width:0;}
+#lav3Ov1 .lvsT{font:800 13px var(--sans);color:var(--text);}
+#lav3Ov1 .lvsM{font:600 11.5px var(--sans);color:var(--text2);margin-top:3px;line-height:1.45;}
+#lav3Ov1 .lvsM b{color:var(--text);}
+#lav3Ov1 .lvsNums{display:flex;gap:16px;flex:0 0 auto;}
+#lav3Ov1 .lvsNums>div{display:flex;flex-direction:column;gap:2px;min-width:44px;}
+#lav3Ov1 .lvsNums i{font:800 10px var(--num);font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:var(--text3);}
+#lav3Ov1 .lvsNums b{font:800 15px var(--num);font-variant-numeric:tabular-nums;color:var(--text);}
+#lav3Ov1 .lvsNums .red b{color:#f87171;}
+#lav3Ov1 .lvsRowR{display:flex;gap:7px;flex:0 0 auto;align-items:center;}
+#lav3Ov1 .lvsBtn{height:32px;padding:0 13px;border-radius:7px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);font:800 11.5px var(--sans);cursor:pointer;white-space:nowrap;}
+#lav3Ov1 .lvsBtn:hover{border-color:var(--accent);}
+#lav3Ov1 .lvsBtn.pri{background:var(--accent);border-color:var(--accent);color:#1a1400;}
+#lav3Ov1 .lvsBtn.warn{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.5);color:#fcd34d;}
+#lav3Ov1 .lvsBtn.pri:hover,#lav3Ov1 .lvsBtn.warn:hover{filter:brightness(1.08);}
+/* two-prices screen, same scale */
+#lav3Ov1 .mx2{margin-bottom:10px;}
+#lav3Ov1 .mx2Head{padding:9px 13px;margin-bottom:10px;gap:11px;align-items:center;}
+#lav3Ov1 .mx2Icon{flex:0 0 9px;height:9px;font-size:0;background:#fbbf24;box-shadow:0 0 0 4px rgba(251,191,36,.15);}
+#lav3Ov1 .mx2T{font:800 13px var(--sans);margin-bottom:2px;}
+#lav3Ov1 .mx2Sub{font:600 11.5px var(--sans);color:var(--text2);line-height:1.45;}
+#lav3Ov1 .mx2Sub b{color:var(--text);}
+#lav3Ov1 .mx2Row{gap:10px;}
+#lav3Ov1 .mx2Opt{padding:10px 13px;border-radius:10px;}
+#lav3Ov1 .mx2K{font:800 10px var(--num);letter-spacing:.08em;margin-bottom:6px;color:var(--text3);}
+#lav3Ov1 .mx2V{font:800 15px var(--num);line-height:1.2;}
+#lav3Ov1 .mx2V span{font:600 11.5px var(--sans);margin-left:6px;}
+#lav3Ov1 .mx2S{font:600 11.5px var(--sans);color:var(--text2);margin-top:4px;}
+#lav3Ov1 .mx2S b{color:var(--text);}
+#lav3Ov1 .mx2Opt>.mx2S.mute{margin-bottom:9px;}
+#lav3Ov1 .mx2Opt>.btn{min-height:32px;font:800 11.5px var(--sans);}
+#lav3Ov1 .mx2Chips{gap:6px;margin-top:7px;}
+#lav3Ov1 .mx2Chip{min-height:30px;padding:0 11px;border-radius:7px;font:800 11.5px var(--sans);border-color:var(--border2);}
+#lav3Ov1 .mx2Done{margin-top:8px;font:600 11.5px var(--sans);}
+@media(max-width:760px){#lav3Ov1 .lvsRow{flex-wrap:wrap;}#lav3Ov1 .lvsTop{flex-wrap:wrap;}#lav3Ov1 .lvsF.grow{flex-basis:100%;order:-1;}}
+
+#lav3Ov1 .lvsRow.sel{background:rgba(251,191,36,.07);}
+#lav3Ov1 .lvsRow.dim{opacity:.5;}
+#lav3Ov1 .lvsTag{font:800 10.5px var(--sans);color:#fcd34d;background:rgba(251,191,36,.14);border:1px solid rgba(251,191,36,.4);border-radius:5px;padding:2px 7px;margin-left:8px;vertical-align:1px;}
+#lav3Ov1 .lvsBtn:disabled{opacity:.45;cursor:default;}
+
+/* b700 Ship popup — parts table: names wrap instead of cutting off, same-price batches read as one figure */
+#lav3Mod1 .ltab td.lvsNm{white-space:normal;overflow:visible;text-overflow:clip;max-width:none;line-height:1.3;font-weight:600}
+#lav3Mod1 .ltab td.lvsBat{white-space:normal;overflow:visible;text-overflow:clip;max-width:none;font-size:11.5px;font-weight:600;color:var(--text2,var(--muted));font-variant-numeric:tabular-nums;line-height:1.5}
+.lvsBatP{white-space:nowrap}.lvsBatS{opacity:.5;margin:0 5px}
+#lav3Mod1 .ltab.lvsCost th:nth-child(1){width:40%}#lav3Mod1 .ltab.lvsCost th:nth-child(2){width:11%}#lav3Mod1 .ltab.lvsCost th:nth-child(3){width:11%}#lav3Mod1 .ltab.lvsCost th:nth-child(4){width:25%}#lav3Mod1 .ltab.lvsCost th:nth-child(5){width:13%}
+#lav3Mod1 .ltab.lvsCost td{padding-top:7px;padding-bottom:7px}
+
+/* b702: Deliveries and Data ran off the right edge on a laptop, and tab names broke onto two lines.
+   Last in the file on purpose — the older tab and search rules above have the same weight. */
+#page-lavarion .lav3bar .tabs{position:static;}   /* sticky inside a two-row bar slid down over the buttons */
+#page-lavarion .tabs button,.lav3 .tabs button{white-space:nowrap;}
+@media(min-width:901px) and (max-width:1760px){
+  #page-lavarion .lav3bar,.lav3 .lav3bar{gap:8px;padding:0 12px;}
+  #page-lavarion .tabs,.lav3 .tabs{padding:0;gap:0;}
+  #page-lavarion .tabs button,.lav3 .tabs button{padding:0 8px;font-size:12.5px;}
+  #page-lavarion .tabs .cnt,.lav3 .tabs .cnt{margin-left:4px;}
+  #page-lavarion .lav3acts,.lav3 .lav3acts{gap:6px;}
+  #page-lavarion .gs input,.lav3 .gs input,#page-lavarion .gs input:focus,.lav3 .gs input:focus{width:120px;}
+}
+@media(min-width:901px) and (max-width:1490px){
+  #page-lavarion .lav3bar,.lav3 .lav3bar{flex-wrap:wrap;padding-bottom:8px;row-gap:2px;}
+  #page-lavarion .lav3acts,.lav3 .lav3acts{margin-left:0;width:100%;}
+  #page-lavarion .gs input,.lav3 .gs input,#page-lavarion .gs input:focus,.lav3 .gs input:focus{width:280px;}
+}
+@media(max-width:1090px){#page-lavarion .lav3bar .tabs{flex-wrap:wrap;height:auto;}}   /* a narrow window or a phone: a second row, never a hidden tab */
+@media(max-width:900px){#page-lavarion .lav3bar .lav3acts{flex-wrap:wrap;}}

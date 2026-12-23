@@ -603,7 +603,7 @@ async function recFromClaim(c,opts){
     batch_id:'',pack:[],added_by:_who(),created_at:recNow(),last_action_at:recNow(),
     last_action:'Added',archived:false,gone_at:null};
   REC.unshift(i);
-  await recSave(i,'Added',(opts.source==='eBay stock'?'set aside for eBay':'from a gated Amazon claim')+(c.oid?' · '+c.oid:''));
+  if((await recSave(i,'Added',(opts.source==='eBay stock'?'set aside for eBay':'from a gated Amazon claim')+(c.oid?' · '+c.oid:'')))===false){REC=REC.filter(x=>x!==i);return null;}   /* b701: never report stock that isn't there */
   try{if(_pageActive('page-recovery'))renderRecovery();}catch(e){}
   return i;
 }
@@ -725,7 +725,12 @@ function recFromClaimModal(claimId){
       <button class="recBtn pri" onclick="recFromClaimGo('${String(claimId).replace(/'/g,"\\'")}')">Add to Recovery Stock</button>
     </div>`,true);
 }
+let _rfcBusy=false;
 async function recFromClaimGo(claimId){
+  if(_rfcBusy)return;_rfcBusy=true;               /* b701: two clicks put it on Recovery twice */
+  try{await _recFromClaimGo(claimId);}finally{_rfcBusy=false;}
+}
+async function _recFromClaimGo(claimId){
   const c=(typeof claims!=='undefined'?claims:[]).find(x=>String(x.id)===String(claimId));
   if(!c)return;
   const g=id=>(document.getElementById(id)||{}).value;
@@ -746,14 +751,13 @@ async function recFromClaimGo(claimId){
     batch_id:'',pack:[],added_by:_who(),created_at:recNow(),last_action_at:recNow(),
     last_action:'Added',archived:false,gone_at:null};
   REC.unshift(i);
-  await recSave(i,'Added','from a gated Amazon claim'+(c.oid?' · '+c.oid:''));
+  if((await recSave(i,'Added','from a gated Amazon claim'+(c.oid?' · '+c.oid:'')))===false){
+    REC=REC.filter(x=>x!==i);toast('Didn’t save — it is NOT on Recovery Stock and the claim is still open. Press Add again.','er');return;}
   /* Jack, 7 Sep: "this has been removed to Recovery yet still on this page."
      Sending it to Recovery IS the decision — the claim closes with the note. */
   try{
-    if(!c.log)c.log=[];
-    c.log.push({t:getNowUK(),msg:`Sent to Recovery Stock — ${qty} × ${name.slice(0,40)} (${_who()})`});
-    c.cst='Resolved';
-    await saveClaim(c);
+    const _c=claims.find(x=>String(x.id)===String(claimId))||c;
+    await _claimDo(_c,()=>{_c.log=(_c.log||[]).concat({t:getNowUK(),msg:`Sent to Recovery Stock — ${qty} × ${name.slice(0,40)} (${_who()})`});_c.cst='Resolved';});
   }catch(e){console.warn('[recovery] claim close:',e);}
   /* Jack, 10 Sep, Corsair: "I thought this was marked as gated — why is it
      still here on this sheet?" The claim closed; the prep row stayed on the
@@ -768,11 +772,11 @@ async function recFromClaimGo(claimId){
       _pr.notes=((_pr.notes||'').trim()?(_pr.notes.trim()+'\n'):'')+`${_dd}: ${fmt(qty)} → Recovery Stock (gated) — ${_who()}`;
       if(qty>=_left){_pr.archived=true;}
       _pr._dirty=true;
-      await saveRow(_pr);
+      await _mustSave(_pr);
       try{logAudit(qty>=_left?'Filed — sent to Recovery Stock':'Part sent to Recovery Stock',`${_pr.sku||_pr.asin||''} — ${fmt(qty)} unit${qty===1?'':'s'}${qty>=_left?' · off the Prep Sheet':''}`);}catch(e){}
       try{renderPrep();}catch(e){}
     }
-  }catch(e){console.warn('[recovery] prep row:',e);}
+  }catch(e){console.warn('[recovery] prep row:',e);toast('It is on Recovery Stock, but the Prep Sheet row didn’t update — file that row by hand','er');}
   try{renderJack();renderAdmin();paintJackBadge();}catch(e){}
   recModalClose();
   toast(`${fmt(qty)} × ${name.slice(0,28)} added to Recovery Stock`,'ok');
@@ -970,7 +974,7 @@ function jackTodo(){
      row — however the date got there. It returns by itself if it slips. */
   rows.forEach(r=>{try{if(typeof _stockAnsweredCheck==='function'&&_stockAnsweredCheck(r))debounce('stockans_'+(r.uuid||r.id),()=>saveRow(r),1500);}catch(e){}
     try{if(typeof _recoveryFiled==='function'&&_recoveryFiled(r))debounce('recfiled_'+(r.uuid||r.id),()=>saveRow(r),1500);}catch(e){}
-    try{if(typeof _claimSettledRow==='function'&&_claimSettledRow(r))debounce('clsettle_'+(r.uuid||r.id),()=>saveRow(r),1500);}catch(e){}});
+    try{if(typeof _claimSettledRow==='function')_claimSettledRow(r);   /* saves itself */}catch(e){}});
   const checks=rows.filter(r=>r.resolution&&r.resolution.state==='asked'&&!_parkedOnDate(r)
     &&!_askIsSlippedDate(r)   /* a slipped date is Sarah's chase, not his question — unless she asked him after it slipped */
     &&!(typeof _rowOwner==='function'&&_rowOwner(r).finished));   /* v50.5: the one owner rule */

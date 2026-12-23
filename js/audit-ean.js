@@ -170,6 +170,8 @@ async function loadAuditPage(reset){
     const f=_auditFilters;
     /* click counts (js/usage.js) are read on What gets used, not listed here */
     q=q.neq('action','Usage').neq('action','On its way — end of day');   /* b681: the nightly save is data */
+    /* b702: lines the app writes by itself — half the page. One tick brings them back; a search always looks at everything */
+    if(!f.auto&&!f.q)q=q.not('action','in','("Refreshed after a gap","Page went stale","Rules applied on save","EAN auto (Keepa)")');
     if(f.user!=='all')q=q.eq('user_id',f.user);
     /* PLUB was called Lavarion until 13 Oct 2026 — older audit lines still say that */
     if(f.type==='PLUB')q=q.or('action.ilike.%PLUB%,action.ilike.%Lavarion%');
@@ -255,7 +257,7 @@ function renderAudit(){
       <span class="audit-r-av" style="background:${col}22;color:${col};">${esc(a.user_init||'?')}</span>
       <span class="audit-r-n" style="color:${col};">${esc(a.user_name||'Unknown')}</span>
       <span class="audit-r-a" style="color:${ac};background:${ac}14;border-color:${ac}38;">${esc(a.action)}</span>
-      <span class="audit-r-d">${esc(a.detail||'')}</span>
+      <span class="audit-r-d">${esc(String(a.detail||'').replace(/ · row [0-9a-f-]{36}/,''))}</span>
     </div>`;
   };
   // build day-aware runs

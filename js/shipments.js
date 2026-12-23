@@ -26,6 +26,37 @@ function _boxTouched(shipId,val,el){
   try{renderShipments();}catch(e){}
   try{renderNoBoxBanner();}catch(e){}
 }
+/* b700: does Amazon hold the same units, line for line? Uses SellerFuse's last read; null = not read yet, so nothing is claimed. */
+function shipVsAmazon(s){
+  const S=(typeof SFRUN!=='undefined'&&SFRUN)?SFRUN:null;if(!S||!s)return null;
+  const z=(S.shipments||[]).find(x=>_sfSameShip(x.id,s.id)&&!/cancel/i.test(x.status||''));
+  if(!z||!(z.lines||[]).length)return null;
+  const bySku={};z.lines.forEach(l=>{if(l.sku&&l.asin)bySku[l.sku]=l.asin;});   /* return lines carry a SKU but no ASIN */
+  const m={},put=(l,i,u)=>{const k=String(l.asin||bySku[l.sku]||'').trim().toUpperCase()||String(l.sku||'');const e=m[k]=m[k]||{k,n:'',u:[0,0]};
+    e.u[i]+=u;if(!e.n&&(l.prod||l.sku))e.n=l.prod||l.sku;};
+  s.skus.forEach(r=>put(r,0,+r._segUnits||0));
+  s.lavSkus.concat(s.retSkus||[]).forEach(l=>put(l,0,+l.units||0));
+  z.lines.forEach(l=>put(l,1,parseInt(l.units)||0));
+  return{at:S.at,diff:Object.values(m).filter(e=>e.u[0]!==e.u[1])};
+}
+function _shipAt(at){const d=new Date(at);return isNaN(d)?'':d.toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});}
+function _shipVsChip(v){
+  if(!v)return '';
+  return v.diff.length
+    ?`<span class="shChip shBad" title="Open it to see which lines. Checked ${_shipAt(v.at)}">${v.diff.length} line${v.diff.length===1?' differs':'s differ'}</span>`
+    :`<span class="shChip shOk" title="Every line has the same units on Amazon. Checked ${_shipAt(v.at)}">✓ Amazon</span>`;
+}
+function _shipVsBody(v){
+  if(!v||!v.diff.length)return '';
+  return `<div class="shDiff"><b>Different on Amazon</b> <span>checked ${_shipAt(v.at)}. If you changed this shipment after that, it clears at the next check.</span>
+    ${v.diff.map(e=>`<div><span class="shDn">${esc(String(e.n||e.k).slice(0,70))}</span><span>PrepHub <b>${fmt(e.u[0])}</b></span><span>Amazon <b>${fmt(e.u[1])}</b></span></div>`).join('')}</div>`;
+}
+/* what is in the box, on the closed row — most opens were only to see this */
+function _shipWhat(s){
+  const n=[...new Set(s.skus.concat(s.lavSkus,s.retSkus||[]).map(x=>String(x.prod||x.sku||'').trim()).filter(Boolean))];
+  const sh=x=>x.length>30?x.slice(0,29).trim()+'…':x;
+  return n.length?`<i>${esc(n.slice(0,3).map(sh).join(' · '))}</i>${n.length>3?`<b>+${n.length-3}</b>`:''}`:'';
+}
 function renderShipments(){
   /* Same story as renderClaims: prep actions rebuilt this page invisibly. */
   if(document.hidden||!_pageActive('page-shipments'))return;
@@ -119,6 +150,8 @@ function renderShipments(){
   // LAV only filter
   if(_shipLavOnly)shipments=shipments.filter(s=>s.hasLav);
 
+  /* every filter except the dates — what a search falls back to */
+  const _anyDate=_allDated.filter(s=>(!typeF||s.type===typeF)&&(!_shipLavOnly||s.hasLav));
   // Search
   const _match=s=>(
     s.id.toLowerCase().includes(q)||
@@ -131,16 +164,20 @@ function renderShipments(){
     if(!q)_dateEl.innerHTML='';
     else{
       const inPeriod=shipments.filter(_match).length;
-      const elsewhere=_allDated.filter(_match).length-inPeriod;
+      const elsewhere=_anyDate.filter(_match).length-inPeriod;
       /* This message used to live in the filter strip, where it did not fit —
          it overflowed the search box and got clipped, so the one thing you
          needed to read was the one thing you could not. Only the short hint
          stays here; the real message is rendered on the page, in the empty
          state, which is where you are already looking. */
       _shipElsewhere=(!inPeriod&&elsewhere)?elsewhere:0;
-      _dateEl.innerHTML=(inPeriod&&elsewhere)?`<span style="color:var(--text3)">+${elsewhere} outside this period</span>`:'';
+      _dateEl.innerHTML=(inPeriod&&elsewhere)?`<button class="shMore" onclick="setShipDateFilter('all')">+${elsewhere} on other dates</button>`:'';
     }
   }
+  /* b700: 169 searches a month, and most were for something sent on another day — the page said "nothing in this
+     period" and made you press Show all dates. Now it just shows them, and says so. */
+  const _wide=_shipElsewhere>0&&q.length>=3;
+  if(_wide)shipments=_anyDate.slice();
   if(q)shipments=shipments.filter(s=>
     s.id.toLowerCase().includes(q)||
     s.skus.some(r=>(r.sku+r.asin+r.prod+r.sup).toLowerCase().includes(q))||
@@ -250,7 +287,7 @@ function renderShipments(){
     if(!el)return;
     const period=({today:'today',yesterday:'yesterday',week:'this week','7d':'last 7 days',
       mtd:'this month',ytd:'this year',all:'all time',custom:'the dates you picked'})[_shipDateFilter]||'this period';
-    el.innerHTML=`<div class="shipBarP">Showing <b>${esc(period)}</b>${
+    el.innerHTML=`<div class="shipBarP">Showing <b>${_wide?'all dates':esc(period)}</b>${_wide?` (nothing for ${esc(period)})`:''}${
         typeF?` · ${esc(typeF)} only`:''}${_shipLavOnly?' · PLUB only':''}${q?` · matching “${esc(q)}”`:''}</div>
       <div class="shipBar">
       ${_sc('Shipments',fmt(shipments.length),'#60a5fa','shipments')}
@@ -272,7 +309,9 @@ function renderShipments(){
         : q
         ? `<div class="empty-t">Nothing matches “${esc(q)}”</div>
            <div style="font-size:13px;color:var(--text2);margin-top:7px;">No shipment on record has that ASIN, SKU or FBA ID.</div>`
-        : `<div class="empty-t">No shipments found for this period</div>`}
+        : `<div class="empty-t">No shipments found for this period</div>${_shipDateFilter==='today'&&_per.week.shipments
+            ?`<button class="shWk" onclick="setShipDateFilter('week')">Show this week (${fmt(_per.week.shipments)})</button>`
+            :_shipDateFilter==='today'?`<button class="shWk" onclick="setShipDateFilter('7d')">Show the last 7 days</button>`:''}`}
     </div>`;
     /* The bar was built AFTER this return, so an empty period did not blank it
        — it never built it at all. That is the one moment you most want to see
@@ -375,24 +414,23 @@ function renderShipments(){
     const tbg=s.type==='DG'?'var(--red-bg)':s.type==='Oversize'?'var(--amber-bg)':'var(--blue-bg)';
     // Flag shipments with no box number entered — needs a box count before it's complete.
     const noBox=!s.boxes||s.boxes<=0;
-    const _lineHit=!!q&&!s.id.toLowerCase().includes(q)&&(s.skus.some(_hit)||(s.lavSkus||[]).some(_hit)||(s.retSkus||[]).some(_hit));
+    const _vs=shipVsAmazon(s);
+    const _lineHit=shipments.length<=12&&!!q&&!s.id.toLowerCase().includes(q)&&(s.skus.some(_hit)||(s.lavSkus||[]).some(_hit)||(s.retSkus||[]).some(_hit));
     return`<div class="hgroup${_openIds.has('ship-'+safeId)||_lineHit?' open':''}" id="ship-${safeId}"${noBox?' style="border:1px solid var(--red);border-left:4px solid var(--red);background:rgba(248,113,113,.06);border-radius:8px;"':''}>
       <div class="hhead" onclick="this.parentElement.classList.toggle('open')" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;cursor:pointer;">
         <span class="hchev" style="font-size:20px;font-weight:900;line-height:1;">›</span>
-        <span class="htitle" style="font-family:var(--mono);font-size:13px;font-weight:800;letter-spacing:.04em;display:inline-flex;align-items:center;gap:4px;">
+        <span class="htitle shId">
           <span onclick="event.stopPropagation();copyShipId('${s.id}',this)" title="Click to copy this Shipment ID" style="color:var(--accent);cursor:copy;padding:1px 2px;border-radius:3px;">${s.id}</span>
           <span onclick="event.stopPropagation();copyShipId('${s.id}',this.previousElementSibling)" title="Copy Shipment ID" style="font-size:11px;opacity:.45;font-family:sans-serif;cursor:copy;">⎘</span>
         </span>
         ${noBox?`<span title="No box count entered for this shipment" style="font-size:11px;font-weight:800;padding:2px 7px;border-radius:10px;background:rgba(248,113,113,.15);color:var(--red);border:1px solid var(--red);">⚠ NO BOXES</span>`:''}
-        <span onclick="event.stopPropagation();openShipDate('${s.id.replace(/'/g,"\\'")}')"
-          title="Click to correct the shipment date — this sets the date on every line in it"
-          style="font-size:10px;color:var(--text3);cursor:pointer;border-bottom:1px dashed var(--border);padding-bottom:1px;">${dateDisp} <span style="opacity:.5">✎</span></span>
-        <span style="font-size:11px;font-weight:800;padding:2px 7px;border-radius:10px;background:${tbg};color:${tc};border:1px solid ${tc};">${s.type||'Standard'}</span>
-        ${s.hasLav?`<span style="font-size:11px;font-weight:800;padding:2px 7px;border-radius:10px;background:var(--purple-bg);color:var(--purple);border:1px solid var(--purple);">PLUB</span>`:''}
-        ${s.retUnits?`<span title="${fmt(s.retUnits)} unit${s.retUnits===1?'':'s'} coming back on this shipment${s.retValue?` · ${fmtGBP2(s.retValue)} of stock`:''} — counted in the units above, deliberately not in the COG" style="font-size:11px;font-weight:800;padding:2px 7px;border-radius:10px;background:var(--blue-bg);color:var(--blue);border:1px solid var(--blue);">RET</span>`:''}
-        <span style="font-size:10px;color:var(--blue);font-weight:700;">${skuCount} SKU${skuCount!==1?'s':''}</span>
-        <span style="font-size:10px;color:var(--green);font-weight:700;">${fmt(s.units)} units</span>
-        <span style="font-size:10px;color:var(--amber);font-weight:700;">${fmtGBP2(s.value)}</span>
+        <span class="shWhat">${_shipWhat(s)}</span>
+        <span class="shChips">${_shipVsChip(_vs)}${s.hasLav?`<span class="shChip shPl">PLUB</span>`:''}${s.retUnits?`<span class="shChip shRt" title="${fmt(s.retUnits)} unit${s.retUnits===1?'':'s'} coming back on this shipment${s.retValue?` · ${fmtGBP2(s.retValue)} of stock`:''} — counted in the units above, deliberately not in the COG">RET</span>`:''}</span>
+        <span class="shDate" onclick="event.stopPropagation();openShipDate('${s.id.replace(/'/g,"\\'")}')"
+          title="Click to correct the shipment date — this sets the date on every line in it">${dateDisp}</span>
+        <span class="shNum" style="width:54px;color:var(--blue)">${skuCount} SKU${skuCount!==1?'s':''}</span>
+        <span class="shNum" style="width:66px;color:var(--green)">${fmt(s.units)} units</span>
+        <span class="shNum" style="width:76px;color:var(--amber)">${fmtGBP2(s.value)}</span>
 
         <!-- Editable shipment type -->
         <select onclick="event.stopPropagation()" onchange="updateShipmentType('${s.id}',this.value);"
@@ -409,11 +447,12 @@ function renderShipments(){
           <input type="number" min="0" value="${s.boxes||''}" placeholder="0"
             style="width:56px;padding:2px 6px;background:var(--bg);border:1px solid ${noBox?'var(--red)':'var(--border2)'};border-radius:3px;color:var(--text);font-size:11px;font-family:var(--mono);font-weight:700;outline:none;text-align:center;"
             onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor=(+this.value>0)?'var(--border2)':'var(--red)'"
-            onchange="shipBoxes['${s.id}']=+this.value;saveShipBoxes('${s.id}',+this.value);_boxTouched('${s.id}',+this.value,this);">
+            onchange="shipBoxSet('${s.id}',this.value,this)">
         </span>
         <a href="${sfUrl}" target="_blank" onclick="event.stopPropagation()" style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:3px 10px;background:var(--btn-sf-bg);color:var(--btn-sf-text);border:1px solid var(--btn-sf-border);border-radius:4px;font-size:10px;font-weight:700;font-family:var(--mono);text-decoration:none;white-space:nowrap;">SF ↗</a>
       </div>
       <div class="hbody">
+        ${_shipVsBody(_vs)}
         ${(()=>{
           const sc=_PE.priceShip(s.id);   /* b628: at its month's rate, not the 2,000 setting */
           if(!sc.totalUnits)return'';

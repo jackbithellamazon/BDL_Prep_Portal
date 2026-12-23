@@ -3,9 +3,7 @@
 // ── MODALS ────────────────────────────────────────────────────────────────────
 function om(id){document.getElementById(id).classList.add('open');}
 function cm(id){
-  // Clean up insights keyboard handler if closing that modal
-  const m=document.getElementById('prepHistoryModal');
-  if(m&&m._kbHandler){document.removeEventListener('keydown',m._kbHandler);m._kbHandler=null;}document.getElementById(id).classList.remove('open');}
+  document.getElementById(id).classList.remove('open');}
 document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o)cm(o.id);}));
 /* Escape closes any open lv2 modal — consistent with the app's other modals */
 document.addEventListener('keydown',function(e){
@@ -20,7 +18,7 @@ function toast(msg,type='ok'){
   const c=document.getElementById('toasts');
   const t=document.createElement('div');
   t.className=`toast ${type}`;t.textContent=msg;
-  c.appendChild(t);setTimeout(()=>t.remove(),3000);
+  c.appendChild(t);setTimeout(()=>t.remove(),type==='er'?7000:3000);   /* b701: "Didn't save" was gone before it was read */
 }
 // Toast with an Undo button. Stays ~7s; clicking Undo runs onUndo() once and
 // dismisses. Used after reversible-but-destructive actions (archive, remove

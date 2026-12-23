@@ -77,6 +77,40 @@ function toggleLateFilter(){
      Incorrect — arrived and counted in, but is the wrong thing. Subtract.
    When nothing has been counted in yet the row still ships against what was
    expected, so the shortfall does come off there. */
+/* what can still turn up on a row: ordered less anything cancelled (22 Dec: booking in or shipping "all" of 5 with
+   2 cancelled counted 5 arrived) */
+function _dueUnits(r){return Math.max(0,(parseInt(r&&r.exp)||0)-(parseInt(r&&r.cancelledQty)||0));}
+/* sent, or part sent while the supplier still owes some — said once, at the moment of the send */
+function _stampSent(r,shipId){
+  const part=remainingToShip(r)>0||_owedUnits(r)>0;
+  r.status=part?'Part Sent':'Sent to Amazon';r.sent=part?'No':'Yes';r.sentDate=shipDateFor(shipId);r.sentAt=getNowUK();
+}
+/* every unit on the row is held back (damaged, cancelled) and none has gone: pressing Shipped used to mark it sent with 0 units */
+function _noneToSend(r){return remainingToShip(r)<=0&&!(_sentOut(r)>0);}
+/* one-row version of _bulkSave: "done" is only said once it is */
+function _saveThen(r,done){return _saveOk(r).then(ok=>{if(ok)done();else renderPrep();return ok;});}
+/* A bulk press used to say "26 rows shipped" whatever the database answered. Now: any row that did not save is put
+   back to what is saved, and named. */
+async function _bulkSave(list,what){
+  const bad=[];
+  await Promise.all(list.map(async r=>{let ok=false;try{ok=await _saveOk(r);}catch(e){}if(!ok)bad.push(r);}));
+  if(bad.length){
+    bad.forEach(r=>_selectedIds.add(r.uuid||r.id));
+    try{updateBulkUI();renderPrep();}catch(e){}
+    showConfirm(`${bad.length} row${bad.length===1?'':'s'} did not save`,`${what} did not go through on: ${bad.map(r=>r.sku||r.asin||'').join(' · ')}. ${bad.length===1?'It is':'They are'} back as before and still ticked — check the connection and press it again.`,()=>{},{icon:'⚠',ok:'OK',hideOk:true,cancel:'Close'});
+  }
+  return bad.length;
+}
+/* Jack, 22 Dec (two ASUS stamped on a shipment that were still on the shelf): rows with nothing booked in are named
+   before a bulk stamp counts them as arrived AND sent */
+function _askZeroIn(ids,shipId,go){
+  const z=ids.map(id=>rows.find(x=>x.uuid===String(id)||String(x.id)===String(id))).filter(r=>r&&!(parseInt(r.rcvd)>0));
+  if(!z.length){go();return;}
+  const n=z.length,e=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  showConfirm(`${n} row${n===1?' shows':'s show'} 0 arrived`,
+    z.slice(0,8).map(r=>`<b>${_dueUnits(r)}</b> × ${e(String(r.prod||r.sku||r.asin||'').slice(0,60))}`).join('<br>')+(n>8?`<br>and ${n-8} more`:'')
+    +`<br><br>Nobody has booked ${n===1?'it':'them'} in. Really in the boxes on ${e(shipId)}?`,go,{icon:'⚠',ok:'Yes, ship them all',cancel:'No, go back'});
+}
 function sendableQty(r){
   const got=parseInt(r.rcvd)||0;
   const exp=parseInt(r.exp)||0;
@@ -88,7 +122,7 @@ function sendableQty(r){
     const heldBack=/damag|incorrect|wrong|ebay/i.test(String(r.issueType||''))?issues:0;   /* eBay stock: here, but going to eBay */
     return Math.max(0,got-heldBack-away);
   }
-  return Math.max(0,exp-issues-away);
+  return Math.max(0,exp-(parseInt(r.cancelledQty)||0)-issues-away);
 }
 
 // ── SHIPMENT SEGMENTS ─────────────────────────────────────────────────────────
@@ -170,9 +204,9 @@ function applyShipDate(shipId){
   cm('shipDateModal');
   setShipmentDate(shipId,v);
 }
-function setShipmentDate(shipId,iso){
+async function setShipmentDate(shipId,iso){
   if(histGate())return;
-  let touched=0;
+  const jobs=[];
   rows.forEach(r=>{
     let hit=false;
     (r.shipSegments||[]).forEach(sg=>{if(sg.shipId===shipId){sg.date=iso;hit=true;}});
@@ -182,21 +216,20 @@ function setShipmentDate(shipId,iso){
       if(!others.length){r.sentDate=iso;}
       hit=true;
     }
-    if(hit){r._dirty=true;saveRow(r);touched++;}
+    if(hit){r._dirty=true;jobs.push(_saveOk(r));}
   });
-  lavShipments.forEach(x=>{if(x.shipId===shipId){x.date=iso;updateLavShipmentDate(x);touched++;}});
-  returnShipments.forEach(x=>{if(x.shipId===shipId){x.date=iso;
-    if(x.uuid)sb.from('returns_shipments').update({sent_date:iso}).eq('id',x.uuid)
-      .then(r=>{if(r.error)console.warn('[ship date] return',r.error);});
-    touched++;}});
-  logAudit('Shipment date',`${shipId} → ${iso} (${touched} line${touched===1?'':'s'})`);
+  /* returns load their date from `date`; only `sent_date` was written, so a return's date came back on refresh (b700) */
+  const line=(x,t,cols)=>{const was=x.date;x.date=iso;if(!x.uuid)return;
+    jobs.push((async()=>{let e=null;try{e=(await sb.from(t).update(cols).eq('id',x.uuid)).error;}catch(err){e=err;}
+      if(e){x.date=was;return false;}return true;})());};
+  lavShipments.forEach(x=>{if(x.shipId===shipId)line(x,'lavarion_shipments',{sent_date:iso});});
+  returnShipments.forEach(x=>{if(x.shipId===shipId)line(x,'returns_shipments',{date:iso,sent_date:iso});});
   renderShipments();
+  const bad=(await Promise.all(jobs)).filter(x=>x===false).length,n=jobs.length;
+  if(bad){renderShipments();toast(`${bad} of ${n} line${n===1?'':'s'} on ${shipId} didn\u2019t save the new date — press it again`,'er');return false;}
+  logAudit('Shipment date',`${shipId} → ${iso} (${n} line${n===1?'':'s'})`);
   toast(`${shipId} moved to ${new Date(iso).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`,'ok');
-}
-async function updateLavShipmentDate(x){
-  if(!x.uuid)return;
-  const r=await sb.from('lavarion_shipments').update({sent_date:x.date}).eq('id',x.uuid);
-  if(r.error)console.warn('[ship date] lav',r.error);
+  return true;
 }
 /* Becki, 20 Aug: added a Lavarion ASIN to today's shipment, pressed confirm,
    and the whole shipment jumped to yesterday and vanished off the Today tab.
@@ -243,6 +276,9 @@ function shipDateFor(shipId){
   const auth=[],fallback=[];
   (rows||[]).forEach(r=>{
     (r.shipSegments||[]).forEach(sg=>{if(sg.shipId===shipId&&sg.date)auth.push(sg.date);});
+    /* a row that keeps real segments, none of them on this shipment, says nothing about this shipment's date (21 Dec) */
+    const _own=Array.isArray(r.shipSegments)&&r.shipSegments.some(sg=>sg&&sg.shipId&&(sg.units||0)>0);
+    if(_own)return;
     if(r.shipId===shipId&&r.sentDate)fallback.push(r.sentDate);
     if((r.allShipIds||[]).includes(shipId)&&r.sentDate)fallback.push(r.sentDate);
   });
@@ -406,7 +442,7 @@ function openSendModal(r,isPartial,allowExtra){
       :isPartial
         ?`Sending partial units (${remaining} available to send${alreadyOut?`, ${alreadyOut} already shipped`:''}${r.issueQty?`, ${r.issueQty} held for issue`:''}). Enter the FBA ID for THIS shipment.`
         :`Enter the FBA Shipment ID for these ${remaining} units.${alreadyOut?` (${alreadyOut} already shipped separately)`:''}${r.issueQty?` (${r.issueQty} held for issue)`:''}`,
-    r.shipType||'Standard',
+    shipTypeFor(r),
     (shipId,type,partialUnits)=>{
       const sendQty=forcePartial?(allowExtra?(partialUnits||0):Math.min(partialUnits||0,maxUnits)):remaining;
       if(!(sendQty>0)){toast('Enter a quantity greater than 0','er');return;}
@@ -419,11 +455,10 @@ function openSendModal(r,isPartial,allowExtra){
         r.status='Part Sent';r.sent='No';
       }else{
         r.status='Sent to Amazon';r.sent='Yes';
-        if(!r.rcvd||r.rcvd===0)r.rcvd=r.exp||0;
+        if(!r.rcvd||r.rcvd===0)r.rcvd=_dueUnits(r);
       }
       r._dirty=true;
-      saveRow(r);
-      logAudit(r.status==='Part Sent'?'Part Sent':'Sent to Amazon',`${r.sku} → ${shipId} (${sendQty}u)`);
+      {const _w=r.status==='Part Sent'?'Part Sent':'Sent to Amazon';_saveThen(r,()=>logAudit(_w,`${r.sku} → ${shipId} (${sendQty}u)`));}
       renderPrep();
     },
     forcePartial,maxUnits
@@ -469,10 +504,9 @@ function markFullySent(id){
   r.status='Sent to Amazon';r.sent='Yes';
   if(!r.sentDate)r.sentDate=todayISO();
   if(!r.sentAt)r.sentAt=getNowUK();
-  if(!r.rcvd||r.rcvd===0)r.rcvd=r.exp||0;
+  if(!r.rcvd||r.rcvd===0)r.rcvd=_dueUnits(r);
   r._dirty=true;
-  saveRow(r);
-  logAudit('Sent to Amazon',`${r.sku} — marked complete (0 left)`);
+  _saveThen(r,()=>logAudit('Sent to Amazon',`${r.sku} — marked complete (0 left)`));
   renderPrep();
 }
 
@@ -546,7 +580,7 @@ function countInOpen(id,sel,val){
   document.getElementById('countInWho').textContent=r.prod||r.sku||r.asin||'this row';
   document.getElementById('countInSub').textContent=
     [r.sku,r.oid?('order '+r.oid):'',r.sup].filter(Boolean).join(' · ');
-  const exp=parseInt(r.exp)||0;
+  const exp=_dueUnits(r);   /* cancelled units are not coming */
   const q=document.getElementById('countInQty');
   q.value=exp||'';q.max='';
   const all=document.getElementById('countInAll');
@@ -560,14 +594,14 @@ function countInSet(){
   if(!_ciCtx)return;
   const r=rows.find(x=>x.uuid===String(_ciCtx.id)||String(x.id)===String(_ciCtx.id));
   const q=document.getElementById('countInQty');
-  if(r&&q){q.value=parseInt(r.exp)||0;countInPreview();q.focus();q.select();}
+  if(r&&q){q.value=_dueUnits(r);countInPreview();q.focus();q.select();}
 }
 function countInPreview(){
   if(!_ciCtx)return;
   const r=rows.find(x=>x.uuid===String(_ciCtx.id)||String(x.id)===String(_ciCtx.id));
   const box=document.getElementById('countInSay'),go=document.getElementById('countInGo');
   if(!r||!box)return;
-  const exp=parseInt(r.exp)||0;
+  const exp=_dueUnits(r);
   const raw=(document.getElementById('countInQty')||{}).value;
   const n=parseInt(raw);
   const bad=!(n>=0)||raw==='';
@@ -593,10 +627,11 @@ async function countInSave(){
   cm('countInModal');
   if(n!==(parseInt(r.rcvd)||0))r.rcvdAt=new Date().toISOString();   /* the part-arrival clock starts here too */
   r.rcvd=n;r.delivered='Yes';r.status=val;r._dirty=true;
-  logAudit('Counted in',`${r.sku||r.asin||''} — ${n} of ${r.exp||0} · status ${val}`);
-  try{await saveRow(r);}catch(e){toast('Didn\'t save — check the connection','er');}
+  const _due=_dueUnits(r);
+  if(!await _saveOk(r)){renderPrep();renderStats();return;}
+  logAudit('Counted in',`${r.sku||r.asin||''} — ${n} of ${_due} · status ${val}`);
   renderPrep();renderStats();
-  toast(`${n} counted in${n<(parseInt(r.exp)||0)?` · ${(parseInt(r.exp)||0)-n} still outstanding`:''}`,n<(parseInt(r.exp)||0)?'er':'ok');
+  toast(`${n} counted in${n<_due?` · ${_due-n} still outstanding`:''}`,n<_due?'er':'ok');
 }
 function handleStatusChange(id,sel){
   const val=sel.value;
@@ -647,7 +682,7 @@ function handleStatusChange(id,sel){
   }else{
     r._dirty=true;
     r.status=val;
-    if(val==='In Warehouse'&&(!r.rcvd||r.rcvd===0))r.rcvd=r.exp||0;
+    if(val==='In Warehouse'&&(!r.rcvd||r.rcvd===0))r.rcvd=_dueUnits(r);
     // Reverse an accidental "In Warehouse"/All-Arrived: if we're leaving
     // In Warehouse for a status that means "not counted in yet" and the
     // received qty was auto-filled to expected, clear it back to 0.
@@ -789,26 +824,31 @@ function doBulkAction(){
       _bulkUnsendAsk(_on.length,_ids,()=>{window.__bulkUnsendOk=true;try{doBulkAction();}finally{window.__bulkUnsendOk=false;}});return;}
   }
   const selected=getSelectedRows();
+  /* b700: "Issue" on a part-sent row took the units already at Amazon off the Shipments page and the sent totals */
+  const _kept=[],_sv=[];
   selected.forEach(id=>{
     const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));
+    if(r&&action!=='In Warehouse'&&action!=='Part Sent'&&_sentOut(r)>0){_kept.push(r.sku||r.asin||'');return;}
     if(r){
       r.status=action;
       if(action==='In Warehouse'){
-        if(!r.rcvd||r.rcvd===0)r.rcvd=r.exp||0;
+        if(!r.rcvd||r.rcvd===0)r.rcvd=_dueUnits(r);
       }
       // Reverting to In Warehouse from Sent to Amazon — clear shipment data
       /* 29 Oct (FBA15MSC66QL): this cleared the number but left the shipment record, so the next bulk ship
          added nothing and 12 rows read "0 shipped" against 120 units. Clear both, like the single-row undo. */
-      if(action==='In Warehouse'&&r.sent==='Yes'){
+      if(action==='In Warehouse'&&(r.sent==='Yes'||_sentOut(r)>0)){
         const _gone=normaliseSegments(r).map(s=>s.shipId).filter(Boolean).join(', ')||r.shipId||'none',_units=_sentOut(r);
         r.sent='No';r.sentDate='';r.ship=0;r.shipId='';r.allShipIds=[];r.shipSegments=[];
         try{logAudit('Shipment record erased — status reverted to In Warehouse',`${r.sku||r.asin||''} · ${_units} units · was on ${_gone} (bulk)`);}catch(e){}
       }
-      r._dirty=true;saveRow(r);logAudit('Bulk Status Update',r.sku);
+      r._dirty=true;_sv.push(r);logAudit('Bulk Status Update',r.sku);
     }
   });
   clearBulkSelect();renderPrep();
-  toast(`${selected.length} row${selected.length!==1?'s':''} updated`);
+  _bulkSave(_sv,'Set Status').then(bad=>{const n=_sv.length-bad;if(n>0&&!_kept.length)toast(`${n} row${n!==1?'s':''} updated`);});
+  if(_kept.length)showConfirm(`${_kept.length} row${_kept.length===1?' was':'s were'} left as ${_kept.length===1?'it is':'they are'}`,
+    `Units from ${_kept.length===1?'this row are':'these rows are'} already on a shipment, so the status can't be changed in bulk: ${_kept.map(x=>esc(x)).join(' · ')}. Use the status box on the row itself.${_sv.length?` The other ${_sv.length} ${_sv.length===1?'was':'were'} updated.`:''}`,()=>{},{icon:'⚠',ok:'OK',cancel:'Close'});
 }
 function clearBulkSelect(){
   _selectedIds.clear();
@@ -821,6 +861,30 @@ function clearBulkSelect(){
 
 // ── SHIPMENT ID MODAL ─────────────────────────────────────────────────────────
 let _shipIdCallback=null;
+/* b700 (Jack, 20 Dec — "any ASINs put in an oversized shipment by my UK staff are saved and remembered … it saves
+   a click"): no new table — the answer is already in the rows. Every shipment this ASIN has gone on carries the
+   type staff chose, so the popup opens on the type it USUALLY went as (a tie goes to the latest one). A row that
+   has already shipped keeps its own type. She can still change it, and whatever she picks is what is remembered
+   next time. Keepa has no size label (checked 20 Dec) — staff's own choices are the record. */
+let _shipTypeWhy='';
+function shipTypeFor(r){
+  _shipTypeWhy='';
+  if(!r)return 'Standard';
+  try{
+    if(normaliseSegments(r).length&&r.shipType)return r.shipType;
+    if(!r.asin)return r.shipType||'Standard';
+    const n={},last={};
+    rows.forEach(x=>{if(x===r||x.asin!==r.asin)return;
+      normaliseSegments(x).forEach(sg=>{const t=sg.type||x.shipType||'Standard',d=String(sg.date||'');
+        n[t]=(n[t]||0)+1;if(!last[t]||d>last[t].d)last[t]={d,id:sg.shipId};});});
+    const ks=Object.keys(n);if(!ks.length)return r.shipType||'Standard';
+    ks.sort((a,b)=>(n[b]-n[a])||(last[b].d>last[a].d?1:-1));
+    const t=ks[0];
+    if(t!=='Standard'){const tot=ks.reduce((a,k)=>a+n[k],0);
+      _shipTypeWhy=t+' — remembered: this product went as '+t+' on '+n[t]+' of its last '+tot+' shipment'+(tot===1?'':'s')+' (latest '+last[t].id+'). Change it if this one is different.';}
+    return t;
+  }catch(e){return r.shipType||'Standard';}
+}
 let _pendingPrepRender=false;
 function showShipIdModal(title,desc,defaultType,callback,isPartial,maxUnits){
   document.getElementById('shipIdModalTitle').textContent=title;
@@ -833,12 +897,32 @@ function showShipIdModal(title,desc,defaultType,callback,isPartial,maxUnits){
   const typeFi=document.getElementById('shipIdModalType').closest('.fi');
   if(typeFi)typeFi.style.display='';              // restore type field (editClaimNote hides it)
   document.getElementById('shipIdModalType').value=defaultType||'Standard';
+  {const sel=document.getElementById('shipIdModalType');let why=document.getElementById('shipIdTypeWhy');
+    if(!why&&sel){why=document.createElement('div');why.id='shipIdTypeWhy';why.style.cssText='font-size:11px;color:var(--accent);margin-top:4px;line-height:1.4;';sel.parentElement.appendChild(why);}
+    if(why){why.textContent=(_shipTypeWhy&&sel.value!=='Standard')?_shipTypeWhy:'';}
+    _shipTypeWhy='';
+    if(sel)sel.onchange=function(){const w=document.getElementById('shipIdTypeWhy');if(w)w.textContent='';};}
   // Show/hide partial units field
   const partialRow=document.getElementById('shipIdPartialRow');
   const partialInp=document.getElementById('shipIdPartialUnits');
   if(partialRow){
     partialRow.style.display=isPartial?'flex':'none';
     if(partialInp){partialInp.value='';partialInp.max=maxUnits||999;partialInp.placeholder=`1–${maxUnits||'?'} units`;}
+  }
+  /* b700 (Jack, 20 Dec): boxes asked for HERE — All Shipped / Partial Send had no box field, so every Prep Sheet
+     shipment meant a second trip to the Shipments page (Becki typed boxes on the row ~41 times in 52 days).
+     Not on the move-rows use of this popup. */
+  const bxRow=document.getElementById('shipIdBoxesRow'),bxIn=document.getElementById('shipIdModalBoxes');
+  if(bxRow&&bxIn){
+    bxRow.style.display=/^Move /.test(String(title||''))?'none':'';
+    bxIn.value='';delete bxIn.dataset.touched;
+    const bh=document.getElementById('shipIdBoxesHint');if(bh)bh.textContent='Fill it in now and there is no trip to the Shipments page.';
+    inp.oninput=function(){this.value=this.value.toUpperCase();
+      const c=_cleanShipId(this.value);
+      if(c.ok&&shipBoxes[c.id]>0){if(!bxIn.dataset.touched)bxIn.value=shipBoxes[c.id];
+        if(bh)bh.textContent='This shipment already has '+shipBoxes[c.id]+' box'+(shipBoxes[c.id]===1?'':'es')+' — change it only if these rows add boxes.';}
+      else if(bh){if(!bxIn.dataset.touched)bxIn.value='';bh.textContent='Fill it in now and there is no trip to the Shipments page.';}
+    };
   }
   _shipIdCallback=callback;
   om('shipIdModal');
@@ -863,7 +947,13 @@ function confirmShipIdModal(){
   const cb=_shipIdCallback;
   _shipIdCallback=null;
   cm('shipIdModal');
+  /* b700: the box count typed in the popup — set before the callback (which saves the shipment's type row)
+     and saved again after it, so neither order can drop it. A blank field changes nothing. */
+  const _bxRow=document.getElementById('shipIdBoxesRow'),_bxIn=document.getElementById('shipIdModalBoxes');
+  const _bx=(_bxRow&&_bxRow.style.display!=='none'&&_bxIn&&_bxIn.value.trim()!=='')?Math.max(0,parseInt(_bxIn.value)||0):null;
+  if(_bx!=null&&_bx>0&&typeof shipBoxes!=='undefined')shipBoxes[id]=_bx;
   if(cb)cb(id,type,partialUnits);
+  if(_bx!=null&&_bx>0)setTimeout(()=>{try{shipBoxes[id]=_bx;_shipTypeCache[id]=_shipTypeCache[id]||type;saveShipBoxes(id,_bx);}catch(e){}},600);
 }
 // Allow Enter key inside modal input to confirm — deferred so DOM is ready
 // ── ROW TOOLTIP ──────────────────────────────────────────────────────────────
@@ -919,32 +1009,82 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 // ── PER-ROW: ALL ARRIVED ──────────────────────────────────────────────────────
+/* Jack, 22 Dec: one press, no Confirm — and Undo for a few seconds. Undo puts back everything the press changed
+   (a save can also clear a flag or an answer), and refuses if somebody has moved the row on since. */
+const _arrAt={};
+const _arrSnap=r=>{const o={};Object.keys(r).forEach(k=>{if(k[0]!=='_'&&typeof r[k]!=='function')o[k]=JSON.stringify(r[k]);});return o;};
+/* puts back every field the press changed. A row somebody has moved on since is left alone. */
+async function _arrUndo(list){
+  const back=[],moved=[];
+  list.forEach(({key,before,after})=>{
+    const x=rows.find(y=>(y.uuid||y.id)===key);if(!x)return;
+    const now=_arrSnap(x);
+    if(['rcvd','status','ship','sent','shipSegments','cancelledQty'].some(k=>now[k]!==after[k])){moved.push(x);return;}
+    Object.keys(Object.assign({},before,after)).forEach(k=>{
+      if(before[k]===after[k]||now[k]!==after[k])return;
+      if(before[k]===undefined)delete x[k];else x[k]=JSON.parse(before[k]);});
+    x._dirty=true;back.push(x);});
+  if(!back.length){toast(moved.length>1?'These rows have changed since — nothing undone':'This row has changed since — nothing undone','er');return;}
+  renderPrep();
+  const bad=await _bulkSave(back,'Undo');
+  if(bad<back.length){back.forEach(x=>logAudit('Undo All Arrived',`${x.sku} — back to ${x.rcvd||0} received`));renderPrep();
+    toast(back.length===1?`Undone — ${back[0].rcvd||0} received`:`Undone — ${back.length-bad} rows back as they were${moved.length?` · ${moved.length} changed since, left alone`:''}`);}
+}
+function _arriveNow(r,status,said,logIt){
+  const before=_arrSnap(r),key=r.uuid||r.id;_arrAt[key]=Infinity;
+  r.rcvd=_dueUnits(r);r.status=status;r._dirty=true;
+  if(status==='In Warehouse'||/short|missing|not arrived/i.test(r.issueType||'')){r.issueType='';r.issueQty=0;}
+  renderPrep();
+  return _saveThen(r,()=>{
+    logIt();renderPrep();const after=_arrSnap(r);
+    toastUndo(said,()=>_arrUndo([{key,before,after}]),8);
+  }).finally(()=>{_arrAt[key]=Date.now();});   /* counted from when the page has caught up, not from the press */
+}
 function doAllArrived(id){
   const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));if(!r)return;
+  if(Date.now()-(_arrAt[r.uuid||r.id]||0)<900)return;   /* a double click is one press */
   // Toggle: if already all arrived, undo it
   /* Both halves of this toggle used to ignore shipments entirely: one click
      relabelled a row that was out the door as "In Warehouse", and a second
      click zeroed its received count while the FBA segments stayed attached.
      Two clicks of one button produced the impossible row. */
+  /* Jack, 22 Dec (Logitech G432: 10 ordered, 5 arrived and went, then the other 5 turned up): the tick refused
+     with "undo the send first" — the opposite of what he wanted. On a part-sent row with units still to come,
+     the tick now books in THE REST. What already went stays exactly as it is. */
+  if(_sentOut(r)>0&&(parseInt(r.rcvd)||0)<_dueUnits(r)){
+    const had=parseInt(r.rcvd)||0,want=_dueUnits(r),rest=want-had,out=_sentOut(r);
+    _arriveNow(r,'Part Sent',`${rest} more booked in — ${want-out} ready to send`,
+      ()=>logAudit('Rest arrived',`${r.sku} — received ${had} → ${want}; ${out} already sent, ${want-out} here to send`));
+    return;
+  }
+  if(_sentOut(r)>0&&remainingToShip(r)>0){
+    toast(`All ${r.rcvd} are booked in — ${remainingToShip(r)} here ready to send. Press Send more, or tick the row into your next shipment.`);
+    return;
+  }
   if(_sentOut(r)>0){
     const ids=(r.allShipIds&&r.allShipIds.length?r.allShipIds:[r.shipId]).filter(Boolean).join(', ');
     toast(`${_sentOut(r)} unit${_sentOut(r)===1?'':'s'} are already on ${ids||'a shipment'} — undo the send first (↺), then change what arrived`,'er');
     return;
   }
-  if(r.rcvd===r.exp&&r.status==='In Warehouse'){
+  if(r.rcvd===_dueUnits(r)&&r.status==='In Warehouse'){
     showConfirm('Undo All Arrived?','Resets Qty Received to 0 and Status back to In-Transit.',()=>{
       r.rcvd=0;r.status='In-Transit';
-      r._dirty=true;saveRow(r);logAudit('Undo All Arrived',r.sku);renderPrep();toast('All Arrived undone — '+r.sku.split('_')[0]);
+      r._dirty=true;renderPrep();_saveThen(r,()=>{logAudit('Undo All Arrived',r.sku);toast('All Arrived undone — '+r.sku.split('_')[0]);});
     });
   }else{
-    showConfirm(
-      'Mark All Arrived?',
-      `Sets Qty Received to ${r.exp} and Status to In Warehouse. Click again to undo.`,
-      ()=>{
-        r.rcvd=r.exp||0;r.status='In Warehouse';r.issueType='';r.issueQty=0;
-        r._dirty=true;saveRow(r);logAudit('All Arrived',r.sku);renderPrep();toast('All arrived ✈ — '+r.sku.split('_')[0]);
-      }
-    );
+    const want=_dueUnits(r),had=parseInt(r.rcvd)||0;
+    if(want<=0){toast('Nothing is due on this row — every unit is cancelled','er');return;}
+    const go=()=>_arriveNow(r,'In Warehouse',`${want} arrived — ${String(r.prod||r.sku||'').slice(0,40)}`,()=>logAudit('All Arrived',r.sku));
+    /* still asks when the press would wipe something somebody typed */
+    const _iss=(r.issueType||'').trim();
+    if(_iss||had>want||r.status==='Returned'){
+      showConfirm(_iss?`Clear “${_iss}” and book all ${want} in?`:had>want?`Book in ${want}, not ${had}?`:`Book all ${want} back in?`,
+        _iss?`This row has an issue on it (${_iss}${parseInt(r.issueQty)?' × '+parseInt(r.issueQty):''}). Booking all ${want} in clears it.`
+        :had>want?`This row says ${had} arrived, but only ${want} are due. The tick would set it to ${want}.`
+        :'This row is marked Returned. The tick puts it back In Warehouse.',go,{icon:'✈',ok:`Yes, book in ${want}`,cancel:'Cancel'});
+      return;
+    }
+    go();
   }
 }
 
@@ -953,8 +1093,8 @@ function doAllShipped(id){
   const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));if(!r)return;
   /* Nothing booked in? Ask. This used to quietly set received = expected, which
      is how stock got shipped that the app had no record of receiving. */
-  if(!r.rcvd||r.rcvd===0){
-    const want=r.exp||0;
+  if((!r.rcvd||r.rcvd===0)&&!r._sendOk){
+    const want=_dueUnits(r);
     /* This reached for LV3.confirmBox, which is not on LV3's API — so it threw
        every single time and fell through to the browser's own confirm() box.
        The guard worked; the dialog nobody wanted was the one they always got.
@@ -962,23 +1102,30 @@ function doAllShipped(id){
     showConfirm('Nothing has been booked in yet',
       `This row still shows 0 of ${want} received. Shipping it records all ${want} as arrived and sent in one go. `
       +`If the stock is here that is fine — confirm and carry on. If it is not, count it in first with the arrived tick, then ship.`,
-      ()=>{r.rcvd=want;r._dirty=true;doAllShipped(id);});
+      ()=>{r._sendOk=true;doAllShipped(id);});   /* received is raised by the send itself — backing out of the ID box used to leave it filled in */
     return;
   }
+  delete r._sendOk;
   const remaining=remainingToShip(r);
   const alreadyOut=segmentsSentTotal(r);
+  if(_noneToSend(r)){toast('Nothing to send on this row — every unit is held as an issue or cancelled','er');return;}
   // Nothing left to ship — already fully accounted for across its shipments.
   if(remaining<=0&&alreadyOut>0){
+    /* b700: the rest has not arrived yet — this used to flip the row to "Sent to Amazon" and say
+       "already fully shipped", and the heal flipped it back to Part Sent a moment later */
+    const _owe=(typeof _owedUnits==='function')?_owedUnits(r):0;
+    if(_owe>0){toast(`${alreadyOut} sent, ${_owe} still to arrive — press the green tick when ${_owe===1?'it comes':'they come'}, then send ${_owe===1?'it':'them'}`);return;}
     if(r.status!=='Sent to Amazon'){r.status='Sent to Amazon';r.sent='Yes';r._dirty=true;saveRow(r);renderPrep();}
     toast('Already fully shipped — '+r.sku.split('_')[0]);
     return;
   }
   const finalise=(shipId,type)=>{
     addSegment(r,shipId,remaining>0?remaining:sendableQty(r),type);
-    r.status='Sent to Amazon';r.sent='Yes';r.sentDate=shipDateFor(shipId);r.sentAt=getNowUK();
-    r._dirty=true;saveRow(r);
-    logAudit('All Shipped',`${r.sku} → ${shipId} (${remaining>0?remaining:sendableQty(r)}u)`);
-    renderPrep();toast('All shipped ✓ — '+r.sku.split('_')[0]);
+    _stampSent(r,shipId);
+    r._dirty=true;renderPrep();
+    const _q=remaining>0?remaining:sendableQty(r);
+    _saveThen(r,()=>{logAudit('All Shipped',`${r.sku} → ${shipId} (${_q}u)`);
+      const _o=_owedUnits(r);toast(_o>0?`${remaining} sent ✓ — ${_o} still to arrive`:'All shipped ✓ — '+r.sku.split('_')[0]);});
   };
   // PART-SENT ROW: the remaining units are going out in a SEPARATE shipment, so
   // we must ask for a NEW Shipment ID rather than silently reusing the original
@@ -988,7 +1135,7 @@ function doAllShipped(id){
     showShipIdModal(
       'Ship Remaining Units — New Shipment ID',
       `${alreadyOut} unit${alreadyOut!==1?'s':''} already shipped under: ${prior}. Enter a NEW FBA ID for the remaining ${remaining} unit${remaining!==1?'s':''}.`,
-      r.shipType||'Standard',
+      shipTypeFor(r),
       (shipId,type)=>{
         if(normaliseSegments(r).some(s=>s.shipId===shipId)){
           // Same ID re-used: warn but allow — merges into that shipment's segment.
@@ -1003,21 +1150,45 @@ function doAllShipped(id){
     return;
   }
   // FRESH ROW (no shipment yet): send everything under one new ID.
-  showShipIdModal('All Shipped — Enter Shipment ID','No Shipment ID on this row yet. Enter the FBA ID to confirm.',r.shipType||'Standard',(shipId,type)=>{
+  showShipIdModal('All Shipped — Enter Shipment ID','No Shipment ID on this row yet. Enter the FBA ID to confirm.',shipTypeFor(r),(shipId,type)=>{
     finalise(shipId,type);
   });
 }
 
 // ── BULK: ALL ARRIVED ─────────────────────────────────────────────────────────
-function doBulkAllArrived(){
+async function doBulkAllArrived(){
   const selected=getSelectedRows();
   if(!selected.length){toast('No rows selected','er');return;}
+  let _part=0,_left=0;const _sv=[],_held=[],_u=[];
   selected.forEach(id=>{
     const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));
-    if(r){r.rcvd=r.exp||0;r.status='In Warehouse';r.issueType='';r.issueQty=0;r._dirty=true;saveRow(r);logAudit('Bulk All Arrived',r.sku);}
+    if(!r)return;
+    /* b700: a row with units already on a shipment keeps its shipment status. This used to set every
+       ticked row to In Warehouse — a fully sent row read as still on the shelf */
+    const _out=_sentOut(r),had=parseInt(r.rcvd)||0,due=_dueUnits(r);
+    if(due<=0||(_out>0&&had>=due)||(had===due&&r.status==='In Warehouse'&&!r.issueType)){_left++;return;}
+    /* b701: Damaged, Returned, or more in than are due — somebody typed that. The bulk press wiped it without a word. */
+    if((r.issueType||'').trim()||had>due||r.status==='Returned'){_held.push(r);return;}
+    const key=r.uuid||r.id;_u.push({key,before:_arrSnap(r),r});
+    r.rcvd=due;
+    if(_out>0){r.status='Part Sent';_part++;}else r.status='In Warehouse';
+    r._dirty=true;_sv.push(r);
   });
-  clearBulkSelect();renderPrep();
-  toast(`✈ All Arrived — ${selected.length} row${selected.length!==1?'s':''} set to In Warehouse`);
+  clearBulkSelect();
+  _held.forEach(r=>_selectedIds.add(r.uuid||r.id));
+  renderPrep();try{updateBulkUI();}catch(e){}
+  if(_held.length)showConfirm(`${_held.length} row${_held.length===1?'':'s'} left alone`,
+    `${_held.map(r=>`${r.sku||r.asin||''} (${(r.issueType||'').trim()||(r.status==='Returned'?'Returned':`${r.rcvd} in, ${_dueUnits(r)} due`)})`).join(' · ')}. ${_held.length===1?'It has':'They have'} something noted already, so ${_held.length===1?'it is':'they are'} still ticked. If it did all arrive, press the arrived tick on the row.`,
+    ()=>{},{icon:'⚠',ok:'OK',hideOk:true,cancel:'Close'});
+  if(!_sv.length){if(!_held.length)toast('Nothing to book in — these rows are already in or sent');return;}
+  const bad=await _bulkSave(_sv,'Booking in');
+  const ok=_u.filter(x=>!_selectedIds.has(x.key));
+  if(bad>=_sv.length)return;
+  ok.forEach(x=>{const r=rows.find(y=>(y.uuid||y.id)===x.key)||x.r;x.after=_arrSnap(r);
+    logAudit('Bulk All Arrived',r.sku+(_sentOut(r)>0?` — rest booked in, ${_sentOut(r)} already sent`:''));});
+  renderPrep();
+  toastUndo(`✈ ${ok.length} row${ok.length!==1?'s':''} booked in`+(_part?` (${_part} part-sent, rest now ready to send)`:'')+(_left?` · ${_left} already in or sent, left alone`:''),
+    ()=>_arrUndo(ok.map(({key,before,after})=>({key,before,after}))),10);
 }
 
 // ── BULK: ALL SHIPPED ─────────────────────────────────────────────────────────
@@ -1028,26 +1199,29 @@ function doBulkAllShipped(){
     `All Shipped — ${selected.length} Row${selected.length!==1?'s':''}`,
     `Enter one Shipment ID to stamp across all ${selected.length} selected row${selected.length!==1?'s':''}.`,
     'Standard',
-    (shipId,type)=>{
-      const _skipped=[];
+    (shipId,type)=>_askZeroIn(selected,shipId,()=>{
+      const _skipped=[],_sv=[],_held=[];
       selected.forEach(id=>{
         const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));
         if(r){
           /* nothing left to send and not on this shipment: it is on another one — stamping it here only
              wrote "→ <ID>" into the log and moved its sent date (29 Oct) */
           if(remainingToShip(r)<=0&&_sentOut(r)>0&&!normaliseSegments(r).some(s=>s.shipId===shipId)){_skipped.push(r.sku||r.asin||'');return;}
-          if(!r.rcvd||r.rcvd===0)r.rcvd=r.exp||0;
+          if(_noneToSend(r)){_held.push(r.sku||r.asin||'');return;}
+          if(!r.rcvd||r.rcvd===0)r.rcvd=_dueUnits(r);
           const remain=remainingToShip(r);
           if(remain>0)addSegment(r,shipId,remain,type);
-          r.status='Sent to Amazon';r.sent='Yes';r.sentDate=shipDateFor(shipId);r.sentAt=getNowUK();
-          r._dirty=true;saveRow(r);logAudit('Bulk All Shipped',`${r.sku} → ${shipId} (${type})`);
+          _stampSent(r,shipId);
+          r._dirty=true;_sv.push(r);logAudit('Bulk All Shipped',`${r.sku} → ${shipId} (${type})`);
         }
       });
       if(_skipped.length)toast(`${_skipped.length} row${_skipped.length===1?' is':'s are'} already on another shipment — left as ${_skipped.length===1?'it was':'they were'}: ${_skipped.slice(0,4).join(', ')}${_skipped.length>4?'…':''}`,'er');
+      if(_held.length)toast(`Not sent, every unit is held or cancelled: ${_held.slice(0,4).join(', ')}${_held.length>4?'…':''}`,'er');
       if(shipBoxes)shipBoxes[shipId]=shipBoxes[shipId]||0;
       clearBulkSelect();renderPrep();
-      toast(`✓ ${selected.length} row${selected.length!==1?'s':''} shipped → ${shipId}`);
-    }
+      {const _ok=selected.length-_skipped.length;if(_ok>0)toast(`✓ ${_ok} row${_ok!==1?'s':''} shipped → ${shipId}`);
+        _bulkSave(_sv,'Shipping').then(bad=>{if(_ok>0&&!bad&&!(shipBoxes&&shipBoxes[shipId]>0))bxAskOpen(shipId);});}
+    })
   );
 }
 
@@ -1072,8 +1246,8 @@ function doBulkAmazonFile(){
     const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));
     if(!r)return;
     const sku=String(r.sku||'').trim();
-    /* quantity is what she actually counted in; expected only as a fallback */
-    const qty=(r.rcvd&&r.rcvd>0)?r.rcvd:(r.exp||0);
+    /* what is left to send. It used the received count, so a part-sent row (10 in, 5 already gone) asked Amazon for 10 */
+    const qty=remainingToShip(r);
     if(!sku||qty<1){skipped.push(sku||('row '+(r.id||'')));return;}
     picked.push({sku,qty});
   });
@@ -1099,7 +1273,7 @@ function doBulkAmazonFile(){
   const nUnit=Object.values(merged).reduce((x,y)=>x+y,0);
   try{logAudit('Amazon file created',`${nSku} SKUs · ${nUnit} units → ${name}`);}catch(e){}
   toast(`✓ ${name} — ${nSku} SKU${nSku===1?'':'s'}, ${fmt(nUnit)} units. Upload it in Send to Amazon → File upload.`);
-  if(skipped.length)toast(`${skipped.length} row${skipped.length===1?'':'s'} left out — no SKU or no quantity`,'er');
+  if(skipped.length)toast(`${skipped.length} row${skipped.length===1?'':'s'} left out — no SKU, or nothing left to send`,'er');
 }
 function doBulkShipId(){
   const _cs=_cleanShipId(document.getElementById('bulkShipId').value);
@@ -1109,20 +1283,146 @@ function doBulkShipId(){
   const shipType=(document.getElementById('bulkShipType')||{}).value||'Standard';
   const selected=getSelectedRows();
   if(!selected.length){toast('No rows selected','er');return;}
+  _askZeroIn(selected,shipId,()=>_bulkStampGo(selected,shipId,shipType));
+}
+function _bulkStampGo(selected,shipId,shipType){
+  const _skip=[],_sv=[];
   selected.forEach(id=>{
     const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));
     if(r){
-      if(!r.rcvd||r.rcvd===0)r.rcvd=r.exp||0;
+      /* Jack, 21 Dec (FBA15N4D2S59): a part-sent row with nothing booked in left to send got the new ID
+         stamped on it with NO units — and its old sent date (11 Nov) then became the date of the whole
+         new shipment. Nothing to send = leave the row alone and say so. */
+      if(remainingToShip(r)<=0&&segmentsSentTotal(r)>0&&!normaliseSegments(r).some(s=>s.shipId===shipId)){
+        const owed=Math.max(0,(parseInt(r.exp)||0)-(parseInt(r.rcvd)||0));
+        _skip.push((r.sku||r.asin||'')+(owed>0?` (${r.rcvd} of ${r.exp} booked in, all already sent — book in the other ${owed} first)`:' (all already sent)'));return;}
+      if(_noneToSend(r)){_skip.push((r.sku||r.asin||'')+' (every unit is held as an issue or cancelled)');return;}
+      if(!r.rcvd||r.rcvd===0)r.rcvd=_dueUnits(r);
       r.shipType=shipType;
       const remain=remainingToShip(r);
       if(remain>0)addSegment(r,shipId,remain,shipType);
       else{ // already fully allocated — just (re)stamp the primary id/type
         const ids=r.allShipIds||[];if(!ids.includes(shipId))ids.push(shipId);r.allShipIds=ids;r.shipId=shipId;
       }
-      r.status='Sent to Amazon';r.sent='Yes';r.sentDate=shipDateFor(shipId);r.sentAt=getNowUK();
-      r._dirty=true;saveRow(r);logAudit('Bulk Shipment ID',`${r.sku} → ${shipId} (${shipType})`);
+      _stampSent(r,shipId);
+      r._dirty=true;_sv.push(r);logAudit('Bulk Shipment ID',`${r.sku} → ${shipId} (${shipType})`);
     }
   });
   clearBulkSelect();renderPrep();
-  toast(`ID stamped on ${selected.length} row${selected.length!==1?'s':''} ✓`);
+  const _done=selected.length-_skip.length;
+  if(_skip.length){showConfirm(`${_skip.length} row${_skip.length===1?' was':'s were'} NOT put on ${shipId}`,
+    `Nothing was left to send on ${_skip.length===1?'this row':'these rows'}, so ${_skip.length===1?'it was':'they were'} left as ${_skip.length===1?'it was':'they were'}: `+_skip.join(' · ')
+    +`. If more units went on this shipment, book them in on the row (arrived tick), then use Send more.`,()=>{},{icon:'⚠',ok:'OK',cancel:'Close'});}
+  toast(`ID stamped on ${_done} row${_done!==1?'s':''} ✓`+(_skip.length?` — ${_skip.length} left alone`:''),_skip.length?'er':undefined);
+  _bulkSave(_sv,'Stamping '+shipId).then(bad=>{if(_done>0&&!bad&&!(shipBoxes&&shipBoxes[shipId]>0))bxAskOpen(shipId);});
+}
+/* 21 Dec 2026 (Jack, FBA15N4FH0XJ: stamped 26 rows, then went to the Shipments page, scrolled to find the
+   red NO BOXES row and typed it there — "can improve this process surely"). The box count is asked for the
+   moment the ID is stamped, while the boxes are in front of you. Later = the red banner stays, as before. */
+function bxAskOpen(sid){
+  bxAskShut();
+  const units=(rows||[]).reduce((a,r)=>a+normaliseSegments(r).filter(s=>s.shipId===sid).reduce((x,s)=>x+(+s.units||0),0),0);
+  const d=document.createElement('div');d.id='bxAsk';d.className='bxAsk';
+  d.innerHTML=`<div class="bxAskCard" role="dialog" aria-label="Box count">
+    <div class="bxAskL">Box count</div>
+    <div class="bxAskT">How many boxes went on <b>${sid}</b>?</div>
+    <div class="bxAskS">${units?units+' unit'+(units===1?'':'s')+' on it so far · ':''}prep cost needs this</div>
+    <div class="bxAskRow"><input id="bxAskIn" class="bxAskIn" type="number" min="1" inputmode="numeric" placeholder="Boxes"
+      onkeydown="if(event.key==='Enter')bxAskSave('${sid}');if(event.key==='Escape')bxAskShut()">
+      <button class="bxAskGo" onclick="bxAskSave('${sid}')">Save</button>
+      <button class="bxAskNo" onclick="bxAskShut()">Later</button></div>
+  </div>`;
+  document.body.appendChild(d);
+  setTimeout(()=>{const i=document.getElementById('bxAskIn');if(i)i.focus();},60);
+}
+function bxAskShut(){const d=document.getElementById('bxAsk');if(d)d.remove();}
+async function bxAskSave(sid){
+  const i=document.getElementById('bxAskIn');const n=parseInt(i&&i.value,10);
+  if(!(n>0)){toast('Type how many boxes','er');if(i)i.focus();return;}
+  await nbxSave(sid,i);
+  if(shipBoxes&&shipBoxes[sid]===n)bxAskShut();else if(i)i.disabled=false;
+}
+
+/* 21 Dec 2026 (Jack: "what does Becki do — anything we can improve"). The audit log, last 30 days: Becki typed in the
+   Prep Sheet search 497 times, clicked a SKU 329 times and ticked 286 rows — finding each line of a shipment one by
+   one. Jack's own FBA15N4FH0XJ (26 rows) took ~21 searches. Amazon's shipment contents already list every SKU, so:
+   paste it, and the matching open rows are ticked. Nothing is changed or saved here — it only ticks; the person still
+   checks the list and presses Stamp ID / All Shipped exactly as before. */
+let _pkl=null;
+function _pklOpenRows(){
+  return (rows||[]).filter(r=>!r.archived&&r.status!=='Sent to Amazon'&&r.status!=='Returned'&&(parseInt(r.exp)||0)>0
+    &&(remainingToShip(r)>0||!(parseInt(r.rcvd)||0)));
+}
+function pklOpen(){
+  pklShut();
+  const d=document.createElement('div');d.id='pklOv';d.className='pklOv';
+  d.onclick=e=>{if(e.target===d)pklShut();};
+  d.innerHTML=`<div class="pklCard" role="dialog" aria-label="Tick from list">
+    <div class="pklHd"><div><div class="pklL">Tick from list</div>
+      <div class="pklT">Paste the shipment's SKUs — the rows get ticked for you</div></div>
+      <button class="pklX" onclick="pklShut()">✕</button></div>
+    <div class="pklB">
+      <textarea id="pklIn" class="pklIn" placeholder="Copy the contents table from Seller Central (Send to Amazon → the shipment → Contents) and paste it here. SKUs or ASINs, any layout — one per line is fine too." oninput="pklRead()"></textarea>
+      <div id="pklOut" class="pklOut"><div class="pklHint">Nothing pasted yet.</div></div>
+    </div>
+    <div class="pklF"><span id="pklSum" class="pklSum"></span>
+      <button class="pklNo" onclick="pklShut()">Cancel</button>
+      <button id="pklGo" class="pklGo" onclick="pklTick()" disabled>Tick rows</button></div>
+  </div>`;
+  document.body.appendChild(d);
+  setTimeout(()=>{const i=document.getElementById('pklIn');if(i)i.focus();},60);
+}
+function pklShut(){const d=document.getElementById('pklOv');if(d)d.remove();_pkl=null;}
+function pklRead(){
+  const txt=(document.getElementById('pklIn')||{}).value||'';
+  const open=_pklOpenRows();
+  const bySku={},byAsin={};
+  open.forEach(r=>{const k=String(r.sku||'').trim().toLowerCase();if(k)(bySku[k]=bySku[k]||[]).push(r);
+    const a=String(r.asin||'').trim().toUpperCase();if(a)(byAsin[a]=byAsin[a]||[]).push(r);});
+  const allSku=new Set((rows||[]).map(r=>String(r.sku||'').trim().toLowerCase()).filter(Boolean));
+  const pick=new Map(),miss=[],sent=[],many=[];const seen=new Set();
+  const oldest=(a,b)=>(orderDay(a.date)||0)-(orderDay(b.date)||0);   /* DD/MM as text put 02/12 before 15/11 */
+  txt.split(/\r?\n/).forEach(line=>{
+    const toks=line.split(/[\s,;|]+/).map(t=>t.replace(/^["'(]+|["'),.:]+$/g,'')).filter(Boolean);
+    let hit=null,kind='';
+    for(const t of toks){const k=t.toLowerCase();if(bySku[k]||allSku.has(k)){hit=k;kind='sku';break;}}
+    let shown='';
+    if(hit)shown=toks.find(t=>t.toLowerCase()===hit)||hit;
+    if(!hit)for(const t of toks){const a=t.toUpperCase();if(/^B0[A-Z0-9]{8}$/.test(a)){hit=a;shown=a;kind='asin';break;}}
+    if(!hit){const sk=toks.find(t=>(t.match(/_/g)||[]).length>=3);if(sk&&!seen.has(sk.toLowerCase())){seen.add(sk.toLowerCase());miss.push(sk);}return;}
+    if(seen.has(hit))return;seen.add(hit);
+    const nums=toks.filter(t=>/^\d{1,4}$/.test(t)).map(Number);const qty=nums.length?nums[nums.length-1]:0;
+    const cand=(kind==='sku'?bySku[hit]:byAsin[hit])||[];
+    if(!cand.length){(kind==='sku'&&allSku.has(hit)?sent:miss).push(shown);return;}
+    cand.sort(oldest);
+    let use=cand;
+    if(cand.length>1&&qty>0){use=[];let got=0;for(const r of cand){if(got>=qty)break;use.push(r);got+=Math.max(remainingToShip(r),(parseInt(r.exp)||0)-segmentsSentTotal(r));}}
+    if(cand.length>1&&!qty)many.push(shown);
+    use.forEach(r=>pick.set(r.uuid||r.id,{r,q:qty,code:hit}));
+  });
+  _pkl={pick};
+  const out=document.getElementById('pklOut'),sum=document.getElementById('pklSum'),go=document.getElementById('pklGo');
+  if(!txt.trim()){out.innerHTML='<div class="pklHint">Nothing pasted yet.</div>';sum.textContent='';go.disabled=true;return;}
+  const list=[...pick.values()];
+  const units=list.reduce((a,x)=>a+Math.max(remainingToShip(x.r),(parseInt(x.r.exp)||0)-segmentsSentTotal(x.r)),0);
+  const e=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  out.innerHTML=(list.length?`<div class="pklSec">Will tick · ${list.length} row${list.length===1?'':'s'}</div>`+list.map(x=>{
+      const left=Math.max(remainingToShip(x.r),(parseInt(x.r.exp)||0)-segmentsSentTotal(x.r));
+      return `<div class="pklRow"><span class="pklN">${e(x.r.prod||'').slice(0,70)}</span><span class="pklS">${e(x.r.sku)}</span>
+        <span class="pklQ">${left} to send</span><span class="pklSt">${e(x.r.status)}</span></div>`;}).join(''):'')
+    +(many.length?`<div class="pklWarn">On more than one open row, and no unit count on the line — all of them ticked, untick the extras: ${many.map(e).join(', ')}</div>`:'')
+    +(sent.length?`<div class="pklWarn">Already sent or archived — not ticked: ${sent.map(e).join(', ')}</div>`:'')
+    +(miss.length?`<div class="pklBad">Not on the Prep Sheet: ${miss.map(e).join(', ')}</div>`:'')
+    +(!list.length&&!miss.length&&!sent.length?'<div class="pklHint">No SKUs or ASINs found in what was pasted.</div>':'');
+  sum.textContent=list.length?`${list.length} row${list.length===1?'':'s'} · ${units} unit${units===1?'':'s'}`:'';
+  go.disabled=!list.length;
+}
+function pklTick(){
+  if(!_pkl||!_pkl.pick.size)return;
+  const n=_pkl.pick.size;
+  _pkl.pick.forEach((v,id)=>_selectedIds.add(id));
+  pklShut();updateBulkUI();renderPrep();
+  try{logAudit('Ticked from a pasted list',n+' row'+(n===1?'':'s'));}catch(e){}
+  toast(n+' row'+(n===1?'':'s')+' ticked — check them, then Stamp ID');
+  setTimeout(()=>{const i=document.getElementById('bulkShipId');if(i)i.focus();},120);
 }

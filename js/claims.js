@@ -102,7 +102,9 @@ function openEditClaim(id){
   document.getElementById('cl-chasing').value=c.chasingDate||'';
   om('addClaimModal');
 }
-function saveClaimForm(){
+let _clfBusy=false;
+async function saveClaimForm(){
+  if(_clfBusy)return;
   const exp=parseInt(document.getElementById('cl-exp').value)||0;
   const rec=parseInt(document.getElementById('cl-rec').value)||0;
   const cost=parseFloat(document.getElementById('cl-cost').value)||0;
@@ -125,9 +127,23 @@ function saveClaimForm(){
     acct:(document.getElementById('cl-acct')||{}).value?.trim()||'',
     log:claimEditId?(claims.find(x=>x.id===claimEditId)||{}).log||[]:[{t:getNowUK(),msg:'Claim created'}],
   };
-  if(claimEditId){const i=claims.findIndex(x=>String(x.id)===String(claimEditId));if(i>=0)claims[i]=obj;}
-  else claims.unshift(obj);
-  saveClaim(obj);
+  /* b701: an edit changes the action it was opened from. It used to build a fresh one with no database id, so every
+     edit added a second copy and dropped the owner, the notes and the link to its row. */
+  _clfBusy=true;
+  try{
+    if(claimEditId){
+      const c=claims.find(x=>String(x.id)===String(claimEditId));
+      if(!c){toast('That action is no longer there — refresh and try again','er');return;}
+      const {id,log,raisedAt,acct,...ed}=obj;
+      if((parseInt(c.exp)||0)===exp&&(parseInt(c.rec)||0)===rec){delete ed.dif;   /* counts untouched: keep the units the issue was raised for */
+        ed.claimValue=cost===(parseFloat(c.cost)||0)?c.claimValue:cost*(parseInt(c.dif)||0);}
+      if(document.getElementById('cl-acct'))ed.acct=acct;
+      if(!(await _claimDo(c,()=>Object.assign(c,ed))))return;
+    }else{
+      claims.unshift(obj);let ok=false;try{ok=await saveClaim(obj);}catch(e){}
+      if(ok===false){claims=claims.filter(x=>x!==obj);toast('Didn’t save — your action is still in the box, press save again','er');return;}
+    }
+  }finally{_clfBusy=false;}
   cm('addClaimModal');renderClaims();updateCB();
   toast(claimEditId?'Action updated':'Action added ✓');
   logAudit('Action '+(claimEditId?'updated':'added'),obj.sku||obj.sup);

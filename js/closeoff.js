@@ -18,7 +18,7 @@ async function addVaActions(row,tasks,detail){
       task:t,detail:detail||'',by:_who(),at:now,edited:now,done:false
     });
   });
-  await saveVaActions();
+  if((await saveVaActions())===false)throw new Error('jobs not saved');   /* the callers say so */
 }
 /* Jack, 9 Sep: yes, move them. He presses the button — the app never rewrites
    live rows on its own. Match = the row's packing note still contains the exact
@@ -130,30 +130,37 @@ async function psFixRun(){
     },{icon:'\u2192',ok:'Put them right'});
 }
 /* several copies of one job, one press, one save */
-async function doneVaActions(ids){
-  const hit=(ids||[]).map(id=>VA_ACTIONS.find(x=>x.id===id)).filter(Boolean);
-  if(!hit.length)return;
-  const now=new Date().toISOString();
-  hit.forEach(a=>{a.done=true;a.doneBy=_who();a.doneAt=now;a.edited=now;});
-  await saveVaActions();
-  renderAdmin();
-  try{renderDashboard();}catch(e){}
-  logAudit('Follow-up done',hit[0].task+' · '+(hit[0].sku||hit[0].prod||'')+(hit.length>1?' · '+hit.length+' copies':''));
-}
-async function doneVaAction(id){
+async function doneVaActions(ids){return _vaDone((ids||[]).map(id=>VA_ACTIONS.find(x=>x.id===id)).filter(Boolean),true);}
+/* want = true from "Mark done": a double click used to tick it and untick it again */
+async function doneVaAction(id,want){
   const a=VA_ACTIONS.find(x=>x.id===id);if(!a)return;
-  a.done=!a.done;
-  a.doneBy=a.done?_who():'';
-  a.doneAt=a.done?new Date().toISOString():'';
-  a.edited=new Date().toISOString();
-  await saveVaActions();
+  return _vaDone([a],want===undefined?!a.done:!!want);
+}
+let _vaBusy=false;
+async function _vaDone(list,done){
+  if(_vaBusy)return;
+  const hit=list.filter(a=>!!a.done!==done);if(!hit.length)return;
+  _vaBusy=true;
+  const now=new Date().toISOString(),was=hit.map(a=>({done:a.done,doneBy:a.doneBy,doneAt:a.doneAt,edited:a.edited})),ids=hit.map(a=>a.id);
+  hit.forEach(a=>{a.done=done;a.doneBy=done?_who():'';a.doneAt=done?now:'';a.edited=now;});
+  let ok=false;try{ok=(await saveVaActions())!==false;}finally{_vaBusy=false;}
+  if(!ok)ids.forEach((id,n)=>{const a=VA_ACTIONS.find(x=>x.id===id);if(a)Object.assign(a,was[n]);});
   renderAdmin();
   try{renderDashboard();}catch(e){}
-  logAudit(a.done?'Follow-up done':'Follow-up reopened',a.task+' · '+(a.sku||a.prod||''));
+  if(ok)logAudit(done?'Follow-up done':'Follow-up reopened',hit[0].task+' · '+(hit[0].sku||hit[0].prod||'')+(hit.length>1?' · '+hit.length+' copies':''));
+  return ok;
 }
 
 // ── PROPOSING A CLOSURE ───────────────────────────────────────────────────────
 let _srtRid=null;
+/* the step that opened the close-off ("Arrived as promised") — written to the case when it is submitted, not before */
+let _srtCaseNext=null,_srtCase=null;
+/* Everything the case already knows, written out — she should not be retyping a history the app watched her create. */
+function _srtPrefill(r){
+  const c=_caseOf(r),lg=((c&&c.log)||[]).concat(_srtCase?[{at:new Date().toISOString(),by:_who(),what:_srtCase.what}]:[]);
+  if(!lg.length)return r.notes||'';
+  return lg.map(e=>`${new Date(e.at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',timeZone:'Europe/London'})} — ${e.what}${e.by?' ('+e.by+')':''}`).join('\n');
+}
 /* b664 (Jack, 6 Nov: "auto sort … newest first on Jack's and Sarah's page"): both pages open newest first */
 let _tfuSort='days',_tfuDir=-1,_admQ='',_admKind='all',_jkQ='',_jkKind='all',_jkSort='newest',_jkSup='all',_jkAcct='all';
 /* ── THE PRIORITY ORDER — built with Jack, 16 Aug, from his own worked example.
@@ -185,6 +192,7 @@ function tfuSort(k){
 }
 function _rowById(rid){return rows.find(x=>x.uuid===String(rid)||String(x.id)===String(rid));}
 function openSorted(rid,preset){
+  _srtCase=_srtCaseNext&&_srtCaseNext.rid===String(rid)?_srtCaseNext:null;_srtCaseNext=null;
   /* b672: Jack's order check answered "booked in as X" — Sorted opens his close (wrong SKU, X, his check noted) */
   {const _r0=_rowById(rid);if(!preset&&_r0&&_srtBaSku(_r0)&&typeof srtBookedAs==='function')return srtBookedAs(rid);}
   logOpened(rid,'close it off');markSeen(rid);
@@ -353,13 +361,7 @@ function openSorted(rid,preset){
 
       <div id="srtNoteWrap">
         <label class="srtLab" style="margin-top:16px;">What did you find out? <span id="srtNoteReq" style="color:var(--text3);">optional</span></label>
-        <textarea id="srtNote" class="srtNote" rows="4" oninput="srtSync()" placeholder="What the supplier said, what you checked, what actually happened…">${esc((()=>{
-          /* Everything the case already knows, written out — she should not be
-             retyping a history the app watched her create. */
-          const c=_caseOf(r);
-          if(!c||!(c.log||[]).length)return r.notes||'';
-          return c.log.map(e=>`${new Date(e.at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',timeZone:'Europe/London'})} — ${e.what}${e.by?' ('+e.by+')':''}`).join('\n');
-        })())}</textarea>
+        <textarea id="srtNote" class="srtNote" rows="4" oninput="srtSync()" placeholder="What the supplier said, what you checked, what actually happened…">${esc(_srtPrefill(r))}</textarea>
       </div>
 
       <div id="srtFixBox" style="display:none;">
@@ -690,6 +692,7 @@ function markSeen(rid){
     _seenT=setTimeout(async()=>{
       try{
         const r=await sb.from('app_settings').select('value').eq('key','row_seen').maybeSingle();
+        if(r.error)return;
         let remote={};try{remote=JSON.parse((r.data&&r.data.value)||'{}')||{};}catch(e){}
         if(remote&&typeof remote==='object'&&!Array.isArray(remote))ROW_SEEN=Object.assign({},remote,ROW_SEEN);
         await _putSetting('row_seen',ROW_SEEN);
@@ -700,6 +703,7 @@ function markSeen(rid){
 async function _saveDrafts(dropId){
   try{
     const r=await sb.from('app_settings').select('value').eq('key','srt_drafts').maybeSingle();
+    if(r.error)throw r.error;
     let remote={};try{remote=JSON.parse((r.data&&r.data.value)||'{}')||{};}catch(e){}
     if(!remote||typeof remote!=='object'||Array.isArray(remote))remote={};
     const merged=Object.assign({},remote,SRT_DRAFTS);
@@ -828,7 +832,7 @@ function srtSync(){
   if(kEl&&what){
     kEl.style.display='block';
     kEl.textContent=_gate?'Amazon order — Jack checks the account first'
-      :(kind==='biz'&&_r0&&_jackSupplier(_r0.sup)&&_resClaim(what))
+      :(kind==='biz'&&_r0&&_amazonRow(_r0)&&_resClaim(what))
       ? 'Amazon claim — Jack raises this, not you'
       : _kindWord(kind);
     const _blue=!!_gate||kind!=='ops';
@@ -1225,10 +1229,18 @@ async function submitSorted(){
     ?{why:_otherS?`“went out under ${wentAs}” — not a SKU of this product`:`“went out under ${wentAs}” — that SKU only sent what its own order${_spS===0?'':'s'} had (${fmt(_spS||0)} spare, ${fmt(_needS)} needed)`,her:_whyS,by:_who(),at:new Date().toISOString()}:null;
 
   /* "Still in transit" is not a closure at all — it just dates the row. */
+  const _ln=_srtCase&&_srtCase.rid===String(rid)?_srtCase.what:'',_pf=_srtPrefill(r),_cc=_caseOf(r);
+  if(_ln&&_cc){_cc.log=(_cc.log||[]).concat([{at:new Date().toISOString(),by:_who(),what:_ln}]);r._dirty=true;}
   if(kind==='date'){
-    r.notes=note;r.notesBy=_who();r.notesAt=new Date().toISOString();
+    /* b701: with a case open, the box is filled with its history — that went over the top of Becki's packing note.
+       What she added goes on the case. */
+    if(_cc&&(_cc.log||[]).length){
+      const add=(note.startsWith(_pf)?note.slice(_pf.length):note).trim();
+      _cc.log=_cc.log.concat([{at:new Date().toISOString(),by:_who(),what:'Still in transit — due '+due+(add?' — '+add:'')}]);
+      r.resolution=Object.assign({},r.resolution||{},{chase:_cc});
+    }else{r.notes=note;r.notesBy=_who();r.notesAt=new Date().toISOString();}
     closeSorted();
-    await setDueDate(rid,due);
+    if((await setDueDate(rid,due))===false){_unlatch();return;}
     logAudit('Still in transit',`${r.sku||r.asin||''} — due ${due}`);
     _unlatch();
     return;
@@ -1261,9 +1273,16 @@ async function submitSorted(){
     /* no typed booking-in (Jack, 29 Oct): the shipment it names is what books the units in — addSegment raises
        Qty Received to what went out, with its own audit line, as on the Prep Sheet */
     const remain=remainingToShip(r);
-    if(remain>0)addSegment(r,sid,remain,r.shipType||'Standard');
+    /* 22 Dec: some already went and nothing booked in is left. This used to write the ID on with NO units and call it
+       sent. Only what SellerFuse shows on that shipment beyond what PrepHub has there is added; otherwise say so. */
+    if(remain<=0&&segmentsSentTotal(r)>0){
+      const _v=(typeof sfLateFor==='function')?sfLateFor(r):null,_h=_v&&_v.state==='shipped'?(_v.ships||[]).find(s=>_sfSameShip(s.id,sid)):null;
+      const _n=_h?Math.min(parseInt(_h.x)||0,_owedUnits(r)):0;
+      if(!(_n>0)){_unlatch();toast(`Everything SellerFuse shows of this on ${sid} is already recorded — nothing was changed. Check the shipment ID.`,'er');return;}
+      addSegment(r,sid,_n,r.shipType||'Standard');
+    }else if(remain>0)addSegment(r,sid,remain,r.shipType||'Standard');
     else{const ids=r.allShipIds||[];if(!ids.includes(sid))ids.push(sid);r.allShipIds=ids;r.shipId=sid;}
-    r.status='Sent to Amazon';r.sent='Yes';r.sentDate=shipDateFor(sid);r.sentAt=getNowUK();
+    _stampSent(r,sid);
     try{logAudit('Shipment ID added from Admin',`${r.sku||''} → ${sid}`);}catch(e){}
   }
   r.resolution={notDup:(r.resolution&&r.resolution.notDup)||undefined,state:(kind==='ops'&&!_looksWrong)?'approved':'proposed',looksWrong:_looksWrong||undefined,kind,what,note,fix,followUps:follow,
@@ -1531,7 +1550,7 @@ function _srtAmzGate(what,r){
 /* "Went out under" is a SKU of THIS product — the same ASIN, picked from the list. kind: same (fine) · shipid
    (refused: "FBA15" + 7) · own (this line's own SKU) · other (another product's SKU) · unknown (not a SKU
    PrepHub has) — the last three need a reason in the override box. */
-const _SHIPID_RX=/FBA15[A-Z0-9]{7}/g;
+const _SHIPID_RX=/FBA1[5-9][A-Z0-9]{7}/g;   /* b700: FBA16+ when Amazon moves on */
 function _srtSkuJudge(txt,r){
   const t=String(txt||'').trim();if(!t)return{kind:'empty',sku:''};
   const lc=t.toLowerCase(),me=String((r&&r.sku)||'').trim().toLowerCase(),A=String((r&&r.asin)||'').trim().toUpperCase();
@@ -1653,7 +1672,11 @@ async function reopenResolution(rid,skipConfirm){
     r.vaNote=((r.vaNote||'').trim()?(r.vaNote.trim()+'\n'):'')+`${_who()} ${_ddUK(new Date())}: close-off undone — no need to check the shelves`;
     r.vaNoteBy=_who();r.vaNoteAt=now;}
   r._dirty=true;
-  try{await saveRow(r);}catch(e){}
+  try{await _mustSave(r);}catch(e){toast('Didn’t save — it is still closed. Check the connection and try again.','er');try{renderAdmin();renderPrep();}catch(x){}return false;}
+  /* b701: the jobs that close put on Sarah's list go with it ("Mark order as cancelled" for a cancellation that no longer stands) */
+  try{const t=Date.parse((res&&(res.approvedAt||res.at))||''),k=String(r.uuid||r.id);
+    const js=t?VA_ACTIONS.filter(a=>!a.done&&String(a.rid)===k&&Math.abs(Date.parse(a.at)-t)<120000):[];
+    if(js.length){js.forEach(a=>{a.done=true;a.doneBy=_who();a.doneAt=now;a.edited=now;a.detail=(a.detail?a.detail+' · ':'')+'close undone — not needed';});await saveVaActions();}}catch(e){}
   toast(check?`Reopened — ${check}`:put.length?'Back on the queue — the units it changed are put back':'Back on the queue');
   logAudit('Closure reopened',`${r.sku||r.asin||''} — ${put.length?'units put back: '+put.join(', '):'no units to put back'}`
     +(kept.length?` · changed since the close, left as they are: ${kept.join(', ')}`:'')+(check?` · ${check}`:''));
@@ -1914,16 +1937,18 @@ async function ackQtyFix(rid){
 function lkFind(q){
   const out=document.getElementById('lkOut');if(!out)return;
   q=String(q||'').trim().toLowerCase();
-  if(q.length<4){out.innerHTML='<div class="pmeta">Type at least 4 characters of a SKU, ASIN or order number.</div>';return;}
-  const hits=rows.filter(r=>((r.sku||'')+' '+(r.asin||'')+' '+(r.oid||'')).toLowerCase().includes(q)).slice(0,25);
-  if(!hits.length){out.innerHTML='<div class="pmeta">Nothing matches — if it was bought before the Prep Hub started (June), it was never in here.</div>';return;}
-  out.innerHTML='<div class="pmeta" style="margin-bottom:8px;">'+fmt(hits.length)+' match'+(hits.length===1?'':'es')+(hits.length===25?' (first 25)':'')+'</div>'
-    +hits.map(r=>`<div onclick="lkOpen('${r.uuid||r.id}')" style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;padding:9px 12px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;cursor:pointer;${r.archived?'opacity:.6;':''}" onmouseenter="this.style.background='var(--bg2)'" onmouseleave="this.style.background=''">
-      <span class="num" style="font-size:11px;color:var(--text3);">${esc(r.date||'—')}</span>
-      <b style="font-size:12px;">${esc((r.prod||'').slice(0,60)||r.sku||'')}</b>
-      <span class="s-sku" style="font-size:10.5px;">${esc(r.sku||'')}</span>
-      <span style="font-size:10.5px;color:var(--text2);">${esc(r.sup||'')} · ${esc(r.status||'—')} · ${fmt(r.exp||0)} ordered${r.archived?' · archived':''}</span>
-    </div>`).join('');
+  if(q.length<4){out.innerHTML='<div class="lkNote">Type at least 4 characters. Example: the last 7 digits of an Amazon order number.</div>';return;}
+  const _w=q.split(/\s+/);   /* b702: product names too, words in any order, newest first */
+  const hits=rows.filter(r=>{const t=((r.sku||'')+' '+(r.asin||'')+' '+(r.oid||'')+' '+(r.prod||'')).toLowerCase();return _w.every(x=>t.includes(x));})
+    .sort((a,b)=>String(b.createdISO||'').localeCompare(String(a.createdISO||''))).slice(0,25);
+  if(!hits.length){out.innerHTML='<div class="lkNote">Nothing matches — if it was bought before the Prep Hub started (June), it was never in here.</div>';return;}
+  out.innerHTML='<div class="lkNote">'+fmt(hits.length)+' match'+(hits.length===1?'':'es')+(hits.length===25?' (newest 25)':'')+'</div>'
+    +hits.map(r=>`<button type="button" class="lkRow${r.archived?' old':''}" onclick="lkOpen('${r.uuid||r.id}')">
+      <span class="lkD">${esc(r.date||'—')}</span>
+      <span class="lkP"><b>${esc(r.prod||r.sku||'')}</b><i>${esc(r.sku||'')}${r.oid?' · '+esc(r.oid):''}</i></span>
+      <span class="lkS">${esc(r.sup||'')}${r.acct?' · '+esc(r.acct):''}</span>
+      <span class="lkN">${fmt(r.exp||0)} ordered<i>${esc(r.status||'—')}${r.archived?' · archived':''}</i></span>
+    </button>`).join('');
 }
 function lkStory(r){
   const seg=(r.shipSegments||[]).map(s=>`${fmt(s.units||0)} units → shipment ${s.shipId||'?'}${s.date?' on '+s.date:''}`);

@@ -25,7 +25,7 @@ function _adminItems(){
     /* a question about missing stock that the stock has answered — filed, off both pages */
     try{if(typeof _stockAnsweredCheck==='function'&&_stockAnsweredCheck(r))debounce('stockans_'+(r.uuid||r.id),()=>saveRow(r),1500);}catch(e){}
     try{if(typeof _recoveryFiled==='function'&&_recoveryFiled(r)){debounce('recfiled_'+(r.uuid||r.id),()=>saveRow(r),1500);return;}}catch(e){}
-    try{if(typeof _claimSettledRow==='function'&&_claimSettledRow(r))debounce('clsettle_'+(r.uuid||r.id),()=>saveRow(r),1500);}catch(e){}
+    try{if(typeof _claimSettledRow==='function')_claimSettledRow(r);   /* saves itself */}catch(e){}
     try{if(typeof _rowOwner==='function'&&_rowOwner(r).finished)return;}catch(e){}
     const _partShip=(typeof _partShipStale==='function')&&_partShipStale(r);   /* some went, the rest never followed — Sarah asks the warehouse */
     const _flag=(typeof _liveFlag==='function')?_liveFlag(r):'';   /* a flag raised on the row with nothing open on it */
@@ -375,22 +375,18 @@ function snoozeChase(rid){
 
 // One-tap follow-up actions for Sarah's Admin — the answers to "has anyone
 // contacted the supplier?" and "what's next?" live on the claim itself.
-function adminMarkReviewed(id){
+async function adminMarkReviewed(id){
   const c=claims.find(x=>String(x.id)===String(id));if(!c)return;
-  c.cst='Open';
-  if(!c.log)c.log=[];
-  c.log.push({t:getNowUK(),msg:'Reviewed — plan to be actioned'});
-  saveClaim(c);updateCB();renderAdmin();renderClaims();
+  if(!(await _claimDo(c,()=>{c.cst='Open';c.log=(c.log||[]).concat({t:getNowUK(),msg:'Reviewed — plan to be actioned'});})))return;
+  updateCB();renderAdmin();renderClaims();
   toast('Marked reviewed — now decide the next action');
   logAudit('Issue reviewed',c.sku||c.sup||'');
 }
-function adminQuickChase(id){
+async function adminQuickChase(id){
   const c=claims.find(x=>String(x.id)===String(id));if(!c)return;
-  if(!c.log)c.log=[];
-  c.log.push({t:getNowUK(),msg:'Chased (quick log from Admin)'});
-  c.lastChase=todayISO();
-  if(c.cst==='Needs Attention'||c.cst==='Open')c.cst='Chasing';
-  saveClaim(c);updateCB();renderAdmin();renderClaims();
+  if(!(await _claimDo(c,()=>{c.log=(c.log||[]).concat({t:getNowUK(),msg:'Chased (quick log from Admin)'});
+    c.lastChase=todayISO();if(c.cst==='Needs Attention'||c.cst==='Open')c.cst='Chasing';})))return;
+  updateCB();renderAdmin();renderClaims();
   toast('Chase logged — status: '+c.cst);
   logAudit('Issue chased',c.sku||c.sup||'');
 }
@@ -787,8 +783,8 @@ function _jackSupplier(sup){
 }
 function _resKind(v,row){
   const k=_resKindRaw(v);
-  if(k==='ops'&&_resClaim(v)&&row&&_jackSupplier(row.sup))return 'biz';
-  if(v==='no-refund'&&row&&!_jackSupplier(row.sup))return 'ops';   // she owns other suppliers
+  if(k==='ops'&&_resClaim(v)&&row&&_amazonRow(row))return 'biz';
+  if(v==='no-refund'&&row&&!_amazonRow(row))return 'ops';   // she owns other suppliers
   return k;
 }
 const _kindWord=k=>k==='gated'?'Gated — always Jack\'s decision'
@@ -844,6 +840,7 @@ const saveAdminCheck=()=>_putSetting('admin_checkin',ADMIN_CHECK);
 async function saveVaActions(){
   try{
     const r=await sb.from('app_settings').select('value').eq('key','va_actions').maybeSingle();
+    if(r.error)throw r.error;      /* b701: a failed read is not an empty list — this wrote over everyone else's jobs */
     let remote=[];try{remote=JSON.parse((r.data&&r.data.value)||'[]')||[];}catch(e){}
     const byId={};
     (Array.isArray(remote)?remote:[]).forEach(a=>{byId[a.id]=a;});
@@ -852,7 +849,7 @@ async function saveVaActions(){
       byId[a.id]=(old&&new Date(old.edited||0)>new Date(a.edited||0))?old:a;
     });
     VA_ACTIONS=Object.values(byId).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
-  }catch(e){}
+  }catch(e){console.warn('[prephub] jobs read',e);toast('That job didn’t save — check the connection and try again','er');return false;}
   return _putSetting('va_actions',VA_ACTIONS);
 }
 

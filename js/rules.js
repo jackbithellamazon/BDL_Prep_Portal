@@ -205,9 +205,24 @@ function _liveFlag(r){
    In-Transit with a red flag on it. Closing the CLAIM never settled the ROW.
    Units that were claimed as never-arrived and paid for are not coming: they come
    off the row the same way a cancelled unit does, and the row files itself. */
+/* b702: money somebody still owes. "Resolved, not marked paid" used to be the whole test, so gated and eBay stock (nobody
+   owes for those) and refunds already recorded as received were in the total — £1,677 on 22 Dec, about £476 really owed. */
+/* b705: the money came back — ticked Yes, or closed with "Refund received / confirmed". Only the tick used to count */
+function claimPaid(c){
+  if(!c||(c.cst||'')!=='Resolved'||!['No','Yes'].includes(c.reimbursed||'No'))return false;
+  return c.reimbursed==='Yes'||c.outcome==='refunded'||(c.log||[]).some(l=>/^Refund (received|confirmed)/i.test(String((l&&l.msg)||'')));
+}
+function claimOwed(c){
+  if(!c||(c.cst||'')!=='Resolved'||(c.reimbursed||'No')!=='No')return false;
+  if(/gated|ebay/i.test(c.issT||'')||/ebay/i.test(c.gatedDecision||'')||/ebay|recovery|refunded/i.test(c.outcome||''))return false;
+  const l=(c.log||[]).slice(-1)[0];
+  return !/refund (received|confirmed)|sorted outside the app/i.test(String((l&&l.msg)||''));
+}
+/* b701: the claim is only marked settled once the row has saved. Two redraws before that took the units off twice */
+const _clSettling=new Set();
 function _refundedClaims(r){
   if(!r)return [];
-  return (typeof claims!=='undefined'?claims:[]).filter(c=>c&&!c.settledOnRow&&String(c.prepRowId)===String(r.uuid||r.id)
+  return (typeof claims!=='undefined'?claims:[]).filter(c=>c&&!c.settledOnRow&&!_clSettling.has(String(c.uuid||c.id))&&String(c.prepRowId)===String(r.uuid||r.id)
     &&c.cst==='Resolved'&&/not arrived|missing/i.test(String(c.issT||''))
     &&(c.outcome==='refunded'||(c.log||[]).some(l=>/^Refund (received|confirmed)/i.test(String(l.msg||'')))));
 }
@@ -238,7 +253,11 @@ function _claimSettledRow(r){
   r._dirty=true;
   try{logAudit('Row settled by its claim',`${r.sku||r.asin||''} — ${fmt(took)} unit${took===1?'':'s'} refunded (claim closed ${cs[0].resolvedAt||''})`);}catch(e){}
   const _cs=_settleAfterSave.splice(0);
-  try{saveRow(r).then(ok=>{if(ok)_cs.forEach(c=>{c.settledOnRow=new Date().toISOString();try{saveClaim(c);}catch(e){}});});}catch(e){}
+  const _ks=_cs.map(c=>String(c.uuid||c.id));_ks.forEach(k=>_clSettling.add(k));
+  _saveOk(r).then(ok=>{
+    if(!ok){setTimeout(()=>_ks.forEach(k=>_clSettling.delete(k)),60000);return;}   /* the row is back as it was — tried again in a minute */
+    _ks.forEach(k=>{const c=claims.find(x=>String(x.uuid||x.id)===k);if(c){c.settledOnRow=new Date().toISOString();saveClaim(c);}});
+  }).catch(()=>{});
   return true;
 }
 /* "Asked" with a due-date chase means a date was promised and the row waits on

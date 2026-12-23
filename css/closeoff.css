@@ -240,7 +240,7 @@
   background:rgba(255,255,255,.08);color:var(--text);}
 .iqSecWhy{font-size:11.5px;font-weight:600;color:var(--text2);}
 .iqSecMoney{margin-left:auto;font:800 13px var(--mono);color:#fbbf24;}
-.iqAct{flex:0 0 210px;font-size:12.5px;font-weight:800;
+.iqAct{flex:0 0 236px;font-size:12.5px;font-weight:800;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* the product takes the slack instead, so the action sits next to the thing
    it is telling you to act on rather than a screen away from it */

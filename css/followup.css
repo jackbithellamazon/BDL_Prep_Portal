@@ -304,7 +304,7 @@
 /* 18 rows deep the column meanings scroll away — freeze the header row to the
    top of the page's scrollport. border-collapse drops cell borders on sticky
    cells, so the rule is drawn with a box-shadow instead. */
-.kbBtn{position:absolute;right:14px;margin-top:-26px;width:22px;height:22px;border-radius:50%;cursor:pointer;
+.kbBtn{flex:none;margin-left:auto;padding:0;width:26px;height:26px;border-radius:50%;cursor:pointer;
   background:var(--bg3);border:1px solid var(--border2);color:var(--text2);font-size:12px;font-weight:800;line-height:1;}
 .kbBtn:hover{background:var(--bg4);color:var(--text);}
 .kb-hint .kbX{margin-left:auto;background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;}
