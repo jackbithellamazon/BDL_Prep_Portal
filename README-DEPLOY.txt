@@ -1,3 +1,66 @@
+b712 (27 Dec 2026) — v58.3
+Push this whole folder on top of what's live. It includes everything in b707 to b711. No SQL.
+- Part send: a blank, a 0 or too many keeps the pop-up open and says what to change. The shipment ID and boxes are not lost.
+- Amazon file: stock nobody has counted in is left out, and named.
+- 2027 orders: 3 in and 2 of 5 cancelled settles itself.
+- PLUB: a part opened from a hamper has a Back button.
+- Qty Received takes a whole number, +2 or -2. Anything else keeps the old count.
+- Booking in more than was ordered is asked first (sheet, bundle box, Edit Row).
+- PLUB Components: Receive books in the real order. With several open, it asks which.
+- Bulk Clear puts the shipment type back to Standard.
+- Edit Row: the Prep Status box is gone. It was never saved.
+- Keyboard help corrected.
+Files: index.html, js/core, plub, prep, sheet-sync, stock-moves, tests/checks.
+
+b711 (26 Dec 2026) — v58.2
+Push this whole folder on top of what's live. It includes everything in b707 to b710. No SQL.
+Ready for the barcode scanner:
+- Codes with capital letters (Amazon labels, some tracking numbers) now count as scans. b710 only knew number-only barcodes.
+- The barcode on a case finds the single item. A product QR code works. A web-link QR is refused with a message.
+- A scan that finds nothing says why: finished already, on hold with Jack, hidden by a filter, an Amazon label, or not on the sheet.
+- Scanning works on the Dashboard, Prep Sheet, Shipments and Find any order. No count box on any page takes a barcode.
+- Shipments and Find any order can be searched by barcode.
+Files: index.html, js/closeoff, prep, scan, shipments, tests/checks.
+
+b710 (26 Dec 2026) — v58.1
+Push this whole folder on top of what's live. It includes everything in b707, b708 and b709. No SQL.
+- Search: words in any order (ssd sandisk), and the account in the same box (eu3 sonicare). Clicking the box selects what is there, so the next search replaces it.
+- The account is in big letters on every line, to match the parcel label.
+- Booking in: a button that hides everything from Shipped Qty on. A note on a line still shows, under the product. Remembered on each laptop.
+- Tick counted today: one press ticks every line counted in today that is still here.
+- Counts: two laptops booking in the same line no longer lose one of the counts. If PrepHub can't be sure, it says so and changes nothing.
+- A barcode typed or scanned into a count box is refused. A scan on the Prep Sheet goes to the search.
+- Orders dated 2027 on: CANCELLED on the sheet comes off the list, 2 of 5 cancelled leaves 3, and taking the mark off puts it back. If some are already in or sent, or there is an open case, nothing changes and it is listed in Sync issues.
+- Prep Sheet tidied: one set of text sizes, the product name lines up with its heading, SAS sits beside the ASIN, narrower headings, and Jack's order check is said once instead of twice.
+- Booking in also hides the big number tiles and shows the newest line of a note.
+Files: index.html, css/followup, js/core, db, prep, scan (new), sheet-sync, stock-moves, tests/checks.
+
+b709 (26 Dec 2026) — v58.0
+Push this whole folder on top of what's live. It includes everything in b707 and b708. No SQL.
+Ready for the 2027 purchase sheet:
+- A tab with only its headings is a good read. Sync Now used to say it failed.
+- Subscribe & Save orders are read as Subscribe & Save again (35 days before late, not 20). The heading had changed on the Q4 tab.
+- Settings no longer warns that the 2026 and 2027 sheets clash. It warns only if the same tab is added twice.
+- A new sheet starts with the right tick column filled in.
+- If a sheet is locked, Sync says PrepHub is not allowed to open it, on the Prep Sheet and in PLUB.
+Files: index.html, js/plub, js/sheet-sync, tests/checks.
+
+b708 (26 Dec 2026) — v57.9
+Push this whole folder on top of what's live. It includes everything in b707. No SQL.
+- Prep Sheet: the second tile is now Delivered Today: units, SKUs, ASINs, orders and COG booked in today. It used to repeat the £ from the In Transit tile.
+  An order that comes in two goes counts only the part that came today. Press the tile to see just those rows.
+Files: index.html, js/core, js/db, js/plub, tests/checks.
+
+b707 (23 Dec 2026) — v57.8
+Push this whole folder on top of what's live. No SQL.
+- Orders stop getting stuck. A late Amazon order comes straight to Jack; a shop goes to him after 2 chases or 7 days; Becki gets 7 days
+  to find a delivery, then it goes to Jack to claim. Each card says "Came by itself" and why. Days are in Settings.
+- "Already sent" only closes once SellerFuse shows the shipment; until then the card says it is waiting.
+- "Have you seen the money?" before anything goes to Sarah as cancelled or refunded. Not yet = stays on Jack's list.
+- Jack's Admin shows today's 10 biggest first. Show all is one press; search and filters still look at everything.
+- 32-inch screen: bigger text, no stretched rows. Laptops are unchanged.
+Files: index.html, css/unify, js/admin-queue, boot, closeoff, jack-admin, plub, prep, prep-cost, recovery, rules, sarah-admin, tests/checks.
+
 b706 (22 Dec 2026) — v57.7
 - Jack's Admin: "Old refunds — did the money come back?" lists closed claims nobody ticked as paid. Money's back / Nothing owed / Ask Sarah to chase (shops only) / Write it off. Undo on each. Same total as the Dashboard's "£ still owed".
 Files: index.html, css/unify, js/jack-admin, plub, tests/checks. No SQL.

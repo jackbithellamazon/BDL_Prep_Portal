@@ -3,15 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BDL PrepHub v57.7</title>
+<title>BDL PrepHub v58.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/base.css?v=b706">
-<link rel="stylesheet" href="css/prep.css?v=b706">
-<link rel="stylesheet" href="css/modals.css?v=b706">
-<link rel="stylesheet" href="css/closeoff.css?v=b706">
-<link rel="stylesheet" href="css/pages.css?v=b706">
-<link rel="stylesheet" href="css/plub.css?v=b706">
-<link rel="stylesheet" href="css/followup.css?v=b706">
+<link rel="stylesheet" href="css/base.css?v=b712">
+<link rel="stylesheet" href="css/prep.css?v=b712">
+<link rel="stylesheet" href="css/modals.css?v=b712">
+<link rel="stylesheet" href="css/closeoff.css?v=b712">
+<link rel="stylesheet" href="css/pages.css?v=b712">
+<link rel="stylesheet" href="css/plub.css?v=b712">
+<link rel="stylesheet" href="css/followup.css?v=b712">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.7/dist/umd/supabase.min.js"></script>
 </head>
 <body>
@@ -22,11 +22,11 @@
      this is what actually protects the data: the public anon key in this
      file is useless without a valid login.
      ════════════════════════════════════════════════════════════════════ -->
-<link rel="stylesheet" href="css/auth.css?v=b706">
+<link rel="stylesheet" href="css/auth.css?v=b712">
 <div id="authGate">
   <div class="ag-card">
     <div class="ag-logo">BDL <em>PrepHub</em></div>
-    <div style="font-size:10px;font-weight:700;color:var(--accent);letter-spacing:.4px;margin-bottom:10px">v57.7</div>
+    <div style="font-size:10px;font-weight:700;color:var(--accent);letter-spacing:.4px;margin-bottom:10px">v58.3</div>
     <div class="ag-sub">Sign in to continue</div>
     <label for="agEmail">Email</label>
     <input id="agEmail" type="email" autocomplete="username" placeholder="you@example.com"
@@ -60,7 +60,7 @@
 <!-- SIDEBAR -->
 <nav class="sb" id="sb">
   <div class="sb-head">
-    <div class="sb-logo">BDL <em>PrepHub</em><span class="ver">v57.7</span></div>
+    <div class="sb-logo">BDL <em>PrepHub</em><span class="ver">v58.3</span></div>
     <button class="sb-tog" onclick="toggleSb()">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="1" y1="3" x2="13" y2="3"/><line x1="1" y1="7" x2="13" y2="7"/><line x1="1" y1="11" x2="13" y2="11"/></svg>
     </button>
@@ -171,7 +171,7 @@
       <!-- Row 1: Search -->
       <div class="search-box" style="width:100%;position:relative;">
         <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="4"/><line x1="10" y1="10" x2="13" y2="13"/></svg>
-        <input placeholder="Search SKU, ASIN, product, supplier, account…" id="prepSrch" oninput="onPrepSearch()" onkeydown="if(event.key==='Escape'){this.value='';onPrepSearch();this.blur();}" autocomplete="off" name="prepSrch_nosave" style="width:100%;">
+        <input placeholder="Search, or eu3 sonicare" data-u="Search SKU, ASIN, product, supplier, account…" title="Name, SKU, ASIN, barcode, order number, supplier or account. Words in any order, and an account can go in the same box: eu3 sonicare" id="prepSrch" onfocus="setTimeout(()=>this.select(),0)" oninput="onPrepSearch()" onkeydown="if(event.key==='Escape'){this.value='';onPrepSearch();this.blur();}" autocomplete="off" name="prepSrch_nosave" style="width:100%;">
       </div>
       <!-- Row 2: Controls + Bulk -->
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -183,6 +183,7 @@
       <select class="fsel" id="prepStF" onchange="filterPrep()">
         <option value="">All Statuses</option>
         <option value="__toArrive">Still to arrive (any status)</option>
+        <option value="__inToday">Delivered today, still here</option>
         <option value="__onShelf">On the shelf, not sent (any status)</option>
         <option value="__issue">Issue still open (any status)</option>
         <option value="__late">Late, not sorted (any status)</option>
@@ -192,6 +193,8 @@
       <button id="showIssuesBtn" onclick="toggleIssuesFilter()" style="padding:5px 10px;background:rgba(248,113,113,.15);border:1px solid rgba(248,113,113,.4);color:#f87171;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">⚑ Issues</button>
       <button id="showLateBtn" onclick="toggleLateFilter()" style="padding:5px 10px;background:rgba(251,146,60,.15);border:1px solid rgba(251,146,60,.4);color:#fb923c;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;" title="In transit past the late clock (20 days, 35 for Subscribe &amp; Save) with units still owed and no delivery date ahead — the same rows as the dashboard's Stuck list">⏱ Late</button>
       <button id="showSSBtn" onclick="toggleSubSaveFilter()" title="Show only Subscribe &amp; Save orders — they run to a longer clock than everything else" style="padding:5px 10px;background:rgba(96,165,250,.13);border:1px solid rgba(96,165,250,.4);color:#60a5fa;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">S&amp;S</button>
+      <button id="bkViewBtn" class="bkBtn" onclick="bkViewToggle()">Booking in</button>
+      <button id="cntTodayBtn" class="bkBtn go" onclick="cntTodayTick()" title="Ticks every line counted in today that is still here, ready for the shipment" style="display:none;">Tick counted today</button>
       <button id="tickListBtn" onclick="pklOpen()" title="Paste the SKUs (or ASINs) from Amazon's shipment contents — it ticks the matching rows for you, no searching one by one" style="padding:5px 10px;background:var(--bg2);border:1px solid var(--accent);color:var(--accent);border-radius:4px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap">☰ Tick from list</button>
       <button id="showReadyBtn" onclick="toggleReadyFilter()" style="padding:5px 10px;background:rgba(74,222,128,.13);border:1px solid rgba(74,222,128,.4);color:#4ade80;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">Ready to clear 0</button>
       <button id="showArchivedBtn" onclick="toggleArchivedView()" title="Show rows that were sent to Amazon and archived" style="padding:5px 10px;background:var(--bg2);border:1px solid rgba(96,165,250,.4);color:var(--text3);border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">Show Archived</button>
@@ -248,8 +251,7 @@
       <span><span class="kbd">↑↓←→</span> Navigate</span>
       <span><span class="kbd">Enter</span> Edit cell</span>
       <span><span class="kbd">Space</span> Open dropdown</span>
-      <span><span class="kbd">1–7</span> Set status</span>
-      <span><span class="kbd">0–9</span> Type number</span>
+      <span><span class="kbd">0–9</span> Search</span>
       <span><span class="kbd">Tab</span> Next cell</span>
       <span><span class="kbd">Esc</span> Cancel</span>
       <span><span class="kbd">C</span> Copy value</span>
@@ -259,11 +261,11 @@
     <div class="tbl-wrap">
       <table id="prepTable">
         <thead><tr>
-          <th style="width:22px;font-size:10px;color:var(--text3);line-height:1.15;">#<br><span style="font-size:9.5px;opacity:.6;">sheet</span></th>
+          <th style="width:22px;font-size:10px;color:var(--text3);line-height:1.15;">#</th>
           <th style="width:24px;"><input type="checkbox" id="selectAll" onchange="toggleSelectAll(this.checked)"></th>
           <th style="width:46px;" title="Mark what has turned up">Arrived</th>
           <th style="width:28px;" title="Open in SellerAmp">SAS</th>
-          <th class="th-left" style="min-width:100px;cursor:pointer;user-select:none;" onclick="sortTable('date');document.getElementById('prepSortF').value='date';">Date ↕<br><span style="font-weight:400;font-size:11px;">Order ID · Supplier</span></th>
+          <th class="th-left" style="min-width:100px;cursor:pointer;user-select:none;" onclick="sortTable('date');document.getElementById('prepSortF').value='date';">Date ↕<br><span style="font-weight:400;font-size:11px;">Order ID · Account</span></th>
           <th class="th-left" style="min-width:200px;">Product Name · ASIN · SKU</th>
           <th style="width:76px;" title="Dangerous goods and bundling — set on the Purchase Sheet, changed in Edit Row">DG ·<br>Bundle</th>
           <th style="width:62px;">Expected<br>Qty</th>
@@ -383,7 +385,7 @@
     <div id="settingsCols" data-tab="timings">
       <div class="setHead">
         <div><div class="setTitle">Settings</div><div class="setSub">Every number the app runs on, in plain English</div></div>
-        <div class="setBuild" title="What this browser is running">Build <b>v57.7</b></div>
+        <div class="setBuild" title="What this browser is running">Build <b>v58.3</b></div>
       </div>
       <div class="setBody">
         <nav class="setNav" id="setTabs">
@@ -413,6 +415,8 @@
             <div class="setCard blu"><h3>Sarah’s Admin</h3><p class="setWhy">She works the page every Monday, so nothing shouts before a week has passed.</p>
               <div class="setRow"><div class="l"><b>A case goes red after</b><span>working days with nothing recorded on it</span></div><div class="unit"><input class="fi-in tmIn" id="tm-caseWorkDays" type="number" min="1"><span>working days</span></div></div>
               <div class="setRow"><div class="l"><b>A warehouse question goes red after</b><span>working days unanswered</span></div><div class="unit"><input class="fi-in tmIn" id="tm-queryRedDays" type="number" min="1"><span>working days</span></div></div>
+              <div class="setRow"><div class="l"><b>A shop gets</b><span>from Sarah’s first contact, or 2 chases with no reply — then it goes to Jack</span></div><div class="unit"><input class="fi-in tmIn" id="tm-shopDays" type="number" min="1"><span>days</span></div></div>
+              <div class="setRow"><div class="l"><b>Becki gets</b><span>to find an Amazon order that says delivered — then it goes to Jack to claim</span></div><div class="unit"><input class="fi-in tmIn" id="tm-beckiDays" type="number" min="1"><span>days</span></div></div>
               <div class="setRow"><div class="l"><b>Sorted rows stay undoable for</b><span>then they file themselves — the same window Jack’s approvals get</span></div><div class="unit"><input class="fi-in tmIn" id="tm-undoHours" type="number" min="1"><span>working hours</span></div></div>
             </div>
             <div class="setCard vio"><h3>Recovery Stock</h3><p class="setWhy">When a unit sitting in recovery starts to count as earning nothing, then as needing clearing.</p>
@@ -801,14 +805,6 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
       <div class="fi"><label class="fl">Priority Flag</label>
         <select class="fi-in" id="f-pri"><option value="No">No</option><option value="Yes">🔴 Yes</option></select>
       </div>
-      <div class="fi"><label class="fl">Prep Status</label>
-        <select class="fi-in" id="f-prepStatus">
-          <option value="Pending">Pending</option>
-          <option value="Ready for Prep">Ready for Prep</option>
-          <option value="In Prep">In Prep</option>
-          <option value="Sent to Amazon">Sent to Amazon</option>
-        </select>
-      </div>
       <div class="fi"><label class="fl">Shipment ID</label>
         <input class="fi-in" type="text" id="f-shipId" placeholder="e.g., SHP-001234">
       </div>
@@ -937,30 +933,31 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
 
 <div class="toasts" id="toasts"></div>
 
-<script src="js/core.js?v=b706"></script>
-<script src="js/rules.js?v=b706"></script>
-<script src="js/prep.js?v=b706"></script>
-<script src="js/claims.js?v=b706"></script>
-<script src="js/sarah-admin.js?v=b706"></script>
-<script src="js/closeoff.js?v=b706"></script>
-<script src="js/recovery.js?v=b706"></script>
-<script src="js/jack-admin.js?v=b706"></script>
-<script src="js/admin-queue.js?v=b706"></script>
-<script src="js/dashboard.js?v=b706"></script>
-<script src="js/plub-bridge.js?v=b706"></script>
-<script src="js/insights.js?v=b706"></script>
-<script src="js/prep-cost.js?v=b706"></script>
-<script src="js/audit-ean.js?v=b706"></script>
-<script src="js/usage.js?v=b706"></script>
-<script src="js/sfcheck.js?v=b706"></script>
-<script src="js/ui.js?v=b706"></script>
-<script src="js/stock-moves.js?v=b706"></script>
-<script src="js/shipments.js?v=b706"></script>
-<script src="js/sheet-sync.js?v=b706"></script>
-<script src="js/db.js?v=b706"></script>
-<script src="js/issues.js?v=b706"></script>
-<script src="js/returns.js?v=b706"></script>
-<script src="js/boot.js?v=b706"></script>
+<script src="js/core.js?v=b712"></script>
+<script src="js/rules.js?v=b712"></script>
+<script src="js/prep.js?v=b712"></script>
+<script src="js/scan.js?v=b712"></script>
+<script src="js/claims.js?v=b712"></script>
+<script src="js/sarah-admin.js?v=b712"></script>
+<script src="js/closeoff.js?v=b712"></script>
+<script src="js/recovery.js?v=b712"></script>
+<script src="js/jack-admin.js?v=b712"></script>
+<script src="js/admin-queue.js?v=b712"></script>
+<script src="js/dashboard.js?v=b712"></script>
+<script src="js/plub-bridge.js?v=b712"></script>
+<script src="js/insights.js?v=b712"></script>
+<script src="js/prep-cost.js?v=b712"></script>
+<script src="js/audit-ean.js?v=b712"></script>
+<script src="js/usage.js?v=b712"></script>
+<script src="js/sfcheck.js?v=b712"></script>
+<script src="js/ui.js?v=b712"></script>
+<script src="js/stock-moves.js?v=b712"></script>
+<script src="js/shipments.js?v=b712"></script>
+<script src="js/sheet-sync.js?v=b712"></script>
+<script src="js/db.js?v=b712"></script>
+<script src="js/issues.js?v=b712"></script>
+<script src="js/returns.js?v=b712"></script>
+<script src="js/boot.js?v=b712"></script>
 <!-- SHIPMENT ID MODAL -->
 <div class="overlay" id="shipIdModal">
   <div class="modal" style="max-width:420px;">
@@ -990,7 +987,7 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
       <div class="fi" id="shipIdPartialRow" style="display:none;">
         <label class="fl">Units to Send Now</label>
         <input class="fi-in" type="number" id="shipIdPartialUnits" min="1" placeholder="Enter units">
-        <div style="font-size:10px;color:var(--text3);margin-top:4px;">Leave blank to send all available units</div>
+        <div style="font-size:10px;color:var(--text3);margin-top:4px;">Type how many are going in this shipment</div>
       </div>
     </div>
     <div class="mf">
@@ -1466,13 +1463,13 @@ CREATE POLICY "app_settings_all" ON app_settings FOR ALL USING (true) WITH CHECK
 <div class="overlay lav3" id="lav3Ov2" style="align-items:center;justify-content:center;"><div class="mod" id="lav3Mod2"></div></div>
 <div class="lav3"><div id="lav3Toast"></div></div>
 
-<script src="js/plub.js?v=b706"></script>
+<script src="js/plub.js?v=b712"></script>
 
 </div><!-- /#appShell -->
 
-<link rel="stylesheet" href="css/unify.css?v=b706" id="modern-unify">
-<link rel="stylesheet" href="css/prep-cost.css?v=b706">
-<link rel="stylesheet" href="css/plub-overrides.css?v=b706" id="lv2-hard-overrides">
+<link rel="stylesheet" href="css/unify.css?v=b712" id="modern-unify">
+<link rel="stylesheet" href="css/prep-cost.css?v=b712">
+<link rel="stylesheet" href="css/plub-overrides.css?v=b712" id="lv2-hard-overrides">
 
 </body>
 </html>
