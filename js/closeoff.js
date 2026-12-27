@@ -865,8 +865,9 @@ function srtSync(){
   if(uWrap)uWrap.style.display=wantUnits?'block':'none';
   /* the Amazon gate, said out loud */
   {const gb=document.getElementById('srtAmzGate');
-   if(gb){gb.style.display=_gate?'block':'none';
-     gb.innerHTML=!_gate?'':_gate.why==='not-arrived'
+   const _sfW=_gate?'':_srtSfWait(what,_rG);
+   if(gb){gb.style.display=_gate||_sfW?'block':'none';
+     gb.innerHTML=_sfW?`<b>Not in SellerFuse yet.</b> ${esc(_srtSfWaitTxt(_sfW))}`:!_gate?'':_gate.why==='not-arrived'
        ?`<b>Jack checked the account: it did not arrive.</b>${_gate.check&&_gate.check.note?` &ldquo;${esc(_gate.check.note)}&rdquo;`:''} &ldquo;${esc(_resText(what))}&rdquo; says it did, so it goes back to him with what you found. Nothing closes and no units move until he answers.`
        :`<b>Amazon order &mdash; Jack hasn&rsquo;t checked the account yet.</b> Only he can see whether it was delivered, so &ldquo;${esc(_resText(what))}&rdquo; goes to him first, with your note. Nothing closes and no units move until he answers &mdash; then it comes back to you to close.`;}}
   /* b672: "Arrived and correct" where it can't do what she wants — said before she presses, with the right one a press away */
@@ -1269,7 +1270,7 @@ async function submitSorted(){
     if(!_cs.ok){toast('That isn\u2019t an FBA shipment ID — it looks like FBA15 and 7 letters/numbers','er');_unlatch();return;}
     /* Jack, 29 Oct: "SF would say if it has — only we say it hasn't until we're told otherwise" */
     if(!_sfShowsOnShip(r,sid)){_unlatch();
-      toast(`SellerFuse doesn’t show ${String(r.prod||r.sku||'this product').slice(0,40)} on ${sid} — it stays late. If it went, it shows on Jack’s Fix-it list after the next check.`,'er');return;}
+toast(_srtSfWaitTxt(sid),'er');return;}
     /* no typed booking-in (Jack, 29 Oct): the shipment it names is what books the units in — addSegment raises
        Qty Received to what went out, with its own audit line, as on the Prep Sheet */
     const remain=remainingToShip(r);
@@ -1533,6 +1534,13 @@ function _srtTrapToast(t){return t.kind==='booked-as'
 function srtTrapUse(){const r=_rowById(_srtRid),t=_srtArrivedTrap('arrived-ok',r);if(!t)return;
   if(t.kind==='booked-as'){srtPick('wrong-sku');try{srtSkuTake(t.sku);}catch(e){}return;}
   if(t.found){srtPick('sent-not-stamped');const el=document.getElementById('srtShipId');if(el)el.value=t.found.id;try{srtSync();}catch(e){}}}
+/* b707: "Already sent" with a real shipment ID SellerFuse doesn't show (yet). Nothing closes; she is told when to try again. */
+function _srtSfWait(what,r){
+  if(what!=='sent-not-stamped'||!r)return'';
+  const c=_cleanShipId(((document.getElementById('srtShipId')||{}).value)||'');
+  return c.id&&c.ok&&!_sfShowsOnShip(r,c.id)?c.id:'';
+}
+function _srtSfWaitTxt(id){return `SellerFuse doesn’t show this on ${id} yet, so it can’t close. The next check is ${typeof sfNextCheck==='function'?sfNextCheck():'the next run'} — try again after it, or check the ID.`;}
 function _srtAmzGate(what,r){
   if(!what||!r||!_SRT_HERE.includes(what))return null;
   if(!(typeof _amazonRow==='function'&&_amazonRow(r)))return null;
@@ -1542,7 +1550,8 @@ function _srtAmzGate(what,r){
   /* b627: "Already sent" with SellerFuse showing this product on the shipment typed in — Amazon has them, so the
      account check has nothing to add (Jack, 29 Oct: "SF would say if it has") */
   if(what==='sent-not-stamped'){const _sid=(typeof _cleanShipId==='function')?_cleanShipId(((document.getElementById('srtShipId')||{}).value)||'').id:'';
-    if(_sid&&typeof _sfShowsOnShip==='function'&&_sfShowsOnShip(r,_sid))return null;}
+    if(_sid&&typeof _sfShowsOnShip==='function'&&_sfShowsOnShip(r,_sid))return null;
+    if(_srtSfWait(what,r))return null;}   /* b707: typed, not in SellerFuse yet — it waits for the next check, not for Jack */
   const c=_amzJackCheck(r);
   if(c&&!c.no)return null;
   return{why:c?'not-arrived':'unchecked',check:c};
@@ -1939,7 +1948,7 @@ function lkFind(q){
   q=String(q||'').trim().toLowerCase();
   if(q.length<4){out.innerHTML='<div class="lkNote">Type at least 4 characters. Example: the last 7 digits of an Amazon order number.</div>';return;}
   const _w=q.split(/\s+/);   /* b702: product names too, words in any order, newest first */
-  const hits=rows.filter(r=>{const t=((r.sku||'')+' '+(r.asin||'')+' '+(r.oid||'')+' '+(r.prod||'')).toLowerCase();return _w.every(x=>t.includes(x));})
+  const hits=rows.filter(r=>{const t=((r.sku||'')+' '+(r.asin||'')+' '+(r.oid||'')+' '+(r.prod||'')).toLowerCase();return _w.every(x=>t.includes(x))||_eanHit(r,q);})
     .sort((a,b)=>String(b.createdISO||'').localeCompare(String(a.createdISO||''))).slice(0,25);
   if(!hits.length){out.innerHTML='<div class="lkNote">Nothing matches — if it was bought before the Prep Hub started (June), it was never in here.</div>';return;}
   out.innerHTML='<div class="lkNote">'+fmt(hits.length)+' match'+(hits.length===1?'':'es')+(hits.length===25?' (newest 25)':'')+'</div>'

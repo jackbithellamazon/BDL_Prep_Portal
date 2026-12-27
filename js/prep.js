@@ -66,7 +66,7 @@ function renderPrepRows(data){
     // Auto-flag late rows if not already actioned — set directly, debounced save
     /* A row with a resolution has been dealt with — re-flagging it "Late"
        on the next repaint is how closed work kept reappearing as open. */
-    if(isStuck&&!r.transitAction&&!r.resolution&&(typeof _owedUnits!=='function'||_owedUnits(r)>0)){
+    if(isStuck&&!r.transitAction&&!Object.keys(r.resolution||{}).some(k=>k!=='sheetCancel')&&(typeof _owedUnits!=='function'||_owedUnits(r)>0)){
       r.transitAction='Late — Needs Chasing';
       r._dirty=true;
       debounce('autoflag_'+r.id,()=>saveRow(r),2000);
@@ -142,7 +142,7 @@ function renderPrepRows(data){
         <div style="font-size:10px;color:var(--text3);">${_rowIx+1}</div>
         ${r.sheetRow
           ? `<div style="font-size:12px;font-weight:800;color:var(--accent);" title="Line ${r.sheetRow} on the Purchase Sheet">${r.sheetRow}</div>`
-          : `<div style="font-size:10px;color:var(--text3);font-style:italic;" title="No Purchase Sheet line recorded — set it in Edit Row">—</div>`}
+          : ''}
       </td>
       <td style="text-align:center;"><input type="checkbox" class="bulk-check" data-rk="${r.uuid||r.id}" ${_selectedIds.has(r.uuid||r.id)?'checked':''} onchange="if(this.checked)_selectedIds.add('${r.uuid||r.id}');else _selectedIds.delete('${r.uuid||r.id}');updateBulkUI();"></td>
       <td style="text-align:center;white-space:nowrap;"><button onclick="doAllArrived('${r.uuid||r.id}')" title="All arrived — one press books the full order in. Undo shows for 8 seconds." style="background:var(--btn-blue-bg);border:1px solid var(--btn-blue-border);color:var(--btn-blue-text);border-radius:3px;width:18px;height:18px;font-size:11px;cursor:pointer;padding:0;line-height:1;">✈</button> <button onclick="doAllShipped('${r.uuid||r.id}')" title="All Shipped — sets Shipped = Received, prompts for Shipment ID" style="background:var(--btn-green-bg);border:1px solid var(--btn-green-border);color:var(--btn-green-text);border-radius:3px;width:18px;height:18px;font-size:11px;cursor:pointer;padding:0;line-height:1;">✓</button></td>
@@ -150,10 +150,10 @@ function renderPrepRows(data){
       <td class="sasCell">${r.issueType&&r.issueType!=='—'?`<span data-issue="1" class="sasFlag" title="Issue: ${r.issueType}${r.issueQty?' — '+r.issueQty+' unit'+(r.issueQty===1?'':'s'):''}">⚑</span>`:''}<a class="sas-btn" href="${r.sas}" target="_blank">SAS</a></td>
       <td class="td-left">
         <div class="stack-date" style="gap:1px;">
-          <div class="s-date" style="font-size:12px;"${r.dateFromSku?' title="No date on the Purchase Sheet — this is the order date in the SKU"':''}>${r.date}${r.dateFromSku?'<span style="font-size:9.5px;font-weight:700;color:var(--text3);margin-left:4px;">SKU</span>':''}</div>
-          <div class="s-oid" style="font-size:11px;" onclick="copyVal('${r.oid.replace(/'/g,"\\'")}',this)">${r.oid||`<span style="color:var(--text3);font-style:italic;font-size:11px;">no order id</span>`}</div>
-          <div class="s-sup" style="font-size:10px;">${r.sup}</div>
-          ${r.acct?`<div style="font-size:11px;color:var(--text3);margin-top:1px;">${r.acct}</div>`:''}
+          <div class="s-date"${r.dateFromSku?' title="No date on the Purchase Sheet — this is the order date in the SKU"':''}>${r.date}${r.dateFromSku?'<span style="font-size:9.5px;font-weight:700;color:var(--text3);margin-left:4px;">SKU</span>':''}<span class="s-sup">${r.sup||''}</span></div>
+          <div class="s-oid" onclick="copyVal('${r.oid.replace(/'/g,"\\'")}',this)">${r.oid||`<span style="color:var(--text3);font-style:italic;font-size:11px;">no order id</span>`}</div>
+          ${r.acct?`<div class="s-acct">${esc(r.acct)}</div>`:''}
+          ${r.resolution&&r.resolution.sheetCancel&&r.resolution.sheetCancel.review&&_cxOpen(r)?`<div class="s-cx" title="${esc('The sheet says: '+r.resolution.sheetCancel.raw+'. '+r.resolution.sheetCancel.review)}">Cancelled on the sheet? Check</div>`:''}
           ${r.expectedDelivery?`<div style="font-size:11px;color:${new Date()>new Date(r.expectedDelivery)?'#ff5555':'#ffaa33'};margin-top:1px;">📅 ${new Date(r.expectedDelivery).toLocaleDateString('en-GB',{day:'2-digit',month:'short'})}</div>`:''}
         </div>
       </td>
@@ -162,8 +162,9 @@ function renderPrepRows(data){
           <div class="s-title" onclick="copyVal('${r.prod.replace(/'/g,"\\'")}',this)"
             data-tip="${(r.prod||'').replace(/"/g,'&quot;')}" onmouseenter="showRowTip(event,this)" onmouseleave="hideRowTip()"
             style="max-width:none;">${cpIco()}<span class="s-titleTxt">${shortTitle(r.prod)}</span></div>
-          <div class="s-asin" onclick="copyVal('${r.asin}',this)">${cpIco()}${r.asin}</div>
+          <div class="s-idline"><div class="s-asin" onclick="copyVal('${r.asin}',this)">${cpIco()}${r.asin}</div>${r.sas?`<a class="sas-btn" href="${r.sas}" target="_blank" title="Open in SellerAmp">SAS</a>`:''}</div>
           <div class="s-sku" onclick="copyVal('${r.sku}',this)">${cpIco()}${r.sku}</div>
+          ${r.notes||r.vaNote?`<div class="bkNotes">${r.notes?`<div title="${esc(r.notes)}"><b>Packing:</b> ${esc(_noteLast(r.notes))}</div>`:''}${r.vaNote?`<div title="${esc(r.vaNote)}"><b>VA note:</b> ${esc(_noteLast(r.vaNote))}</div>`:''}</div>`:''}
         </div>
       </td>
       <td class="dgbun">${(()=>{
@@ -202,7 +203,7 @@ function renderPrepRows(data){
            phantom "+43 extra" came from. */
         ? `<input class="ci ci-num" type="number" min="0" value="${itemsOf(r.rcvd,r)}" id="rcvIt-${r.id}"
              title="Count the individual items out of the box — ${packOf(r)} of them make one Amazon unit"
-             onchange="setRcvdItems('${r.uuid||r.id}',${r.id},+this.value)"
+             onchange="setRcvdItems('${r.uuid||r.id}',${r.id},this.value)"
              style="${rcvdColor?'color:'+rcvdColor:''}" tabindex="-1">
            <div class="expPack" id="rcvSub-${r.id}" title="Individual items counted in, and the Amazon units they make up">${
              r.rcvd?`<b>${r.rcvd}</b> unit${r.rcvd!==1?'s':''}`:`items<br>&times;${packOf(r)} per bundle`}</div>`
@@ -229,7 +230,7 @@ function renderPrepRows(data){
           if(_ocAsked(r))return `<div class="qryTag jk" title="${esc((r.resolution.ordChk||{}).by||'Becki')} couldn’t find it on the shelves — Jack is checking every order of this product on the accounts for a cancellation. Nothing to do until he answers; if it turns up, book it in as normal and it clears.">With Jack &middot; checking every order</div>
             <div style="display:flex;gap:4px;justify-content:center;margin-top:4px;"><button class="qryAsk" onclick="ocUndo('${_ocJs(_asinKey(r.asin))}')" title="Pressed by mistake — it comes back here with Not here, and off Jack’s list">Undo</button></div>`;
           if(_isAmzDel(r)&&r.resolution.amzDelivered.how==='order-check'){const _nd=parseInt(r.resolution.amzDelivered.need)||_owedUnits(r);   /* b667 */
-            return `<div class="qryTag amz" title="Jack checked every order of this product on the accounts — every other order adds up, so these are worth looking for. Found them? Book them in — it clears itself. Not here? Press the button: it goes straight to Jack to claim, with his check as the evidence."><b>Jack checked every order of this product (last 60 days) — Amazon delivered them all.</b><br>So it’s here somewhere, or Amazon never really sent it. <b>Look for ${fmt(_nd)}.</b></div>
+            return `<div class="qryTag amz" title="Jack checked every order of this product on the accounts — every other order adds up, so these are worth looking for. Found them? Book them in — it clears itself. Not here? Press the button: it goes straight to Jack to claim, with his check as the evidence."><b>Look for ${fmt(_nd)}.</b> Jack checked every order${_ockWhen(r)}: Amazon delivered them all</div>
             <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:4px;"><button class="qryAsk qryNot" onclick="amzNotHere('${r.uuid||r.id}')" title="Checked the shelves, back stock and anywhere else — not here. It goes straight to Jack to claim.">Not here</button></div>`;}
           if(_isAmzDel(r))return `<div class="qryTag amz" title="Amazon say this was delivered. Found it on the shelves? Book it in and send it on the next shipment — the flag clears itself, nothing to press. Not here? Press the button and it goes to Jack to raise with Amazon.">Becki — Amazon say delivered, check the shelves</div>
             <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:4px;"><button class="qryAsk qryNot" onclick="amzNotHere('${r.uuid||r.id}')" title="Checked the shelves, back stock and anywhere else — it is not here. It goes straight to Jack to raise with Amazon.">Not here</button>${_ocCan(r)?`<button class="qryAsk qryOc" onclick="ocAsk('${r.uuid||r.id}')" title="Not on the shelves — before it is claimed, Jack checks every order of this product on the accounts for a cancellation. Every order of it you are looking for goes with it.">Ask Jack to check all orders</button>`:''}</div>`;
@@ -240,7 +241,7 @@ function renderPrepRows(data){
           const _aq=_rs.query;
           if(_aq&&_aq.answer==='more-coming'&&r.expectedDelivery&&String(r.expectedDelivery).slice(0,10)>=todayISO())return `<div class="qryTag ok" title="${esc(_aq.answeredBy||'')} answered ${_qryWhen(_aq.answeredAt)}: more is still coming${_aq.reply?' — “'+esc(_aq.reply)+'”':''}. See the VA Note.">&#10003; Due ${new Date(r.expectedDelivery).toLocaleDateString('en-GB',{day:'2-digit',month:'short'})}</div>`;
           if(_qryOwed(r)>0&&!['Delivered','In Warehouse','Returned'].includes(r.status)&&!/missing|not arrived/i.test(String(r.issueType||'')))return `<button class="qryAsk" onclick="openQuery('${r.uuid||r.id}')" title="Not an issue — a question for Sarah: is more of this still on the way?">? ask</button>${(typeof jkCancBtn==='function')?jkCancBtn(r):''}`;
-          return '';})()}${asinChkTile(r,'sheet')}
+          return '';})()}${_ockSaid(r)?'':asinChkTile(r,'sheet')}
       </td>
       <td><input class="ci ci-num" type="number" value="${r.ship}" onchange="uf('${r.uuid||r.id}','ship',+this.value);debounce('stats',renderStats);" tabindex="-1"></td>
       <td style="padding:4px;">
@@ -420,6 +421,16 @@ function asinCheckFor(r){
   const mine=String(r.oid||'').trim()||('row:'+(r.uuid||r.id));
   return{c,covered:done.has(mine),n:(c.orders||[]).length,
     newer:_asinOrders60(A).filter(o=>!done.has(o.key||o.oid)).length};
+}
+/* b710: the blue "Look for N" box and the green tick said the same thing twice. The box now carries the date
+   (Jack can still click it to take the tick off) and any newer order his check does not cover. */
+/* b710: notes are added to at the bottom, so the clamp was showing the oldest line and cutting off the newest */
+function _noteLast(t){const L=String(t||'').split(/\n+/).map(x=>x.trim()).filter(Boolean);return L.length<2?(L[0]||''):L[L.length-1]+' (+'+(L.length-1)+' older)';}
+function _ockSaid(r){return typeof _isAmzDel==='function'&&_isAmzDel(r)&&r.resolution.amzDelivered.how==='order-check'&&r.resolution.amzDelivered.kind!=='leftover'&&!_ocAsked(r)&&!!(asinCheckFor(r)||{}).covered;}
+function _ockWhen(r){
+  if(!_ockSaid(r))return '';
+  const k=asinCheckFor(r),jack=typeof _isJack==='function'&&_isJack(),day=new Date(k.c.at).toLocaleDateString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short'});
+  return ` on <span${jack?` class="ockDay" onclick="asinChkUndoAsk('${esc(String(r.uuid||r.id))}')" title="Click to take the tick off"`:''}>${day}</span>${k.newer?` (${fmt(k.newer)} newer not checked)`:''}`;
 }
 function asinChkTile(r,where){
   if(!r||!r.asin)return '';
@@ -930,7 +941,7 @@ function ocAllDel(A){
   return _ocSetAns(A,(ans,orders,now)=>{orders.forEach(o=>{if(o.amz&&!(ans[o.key]&&ans[o.key].a))ans[o.key]={a:'d',by:_who(),at:now};});});
 }
 const _ocBusy=new Set();
-async function ocSend(A){
+async function ocSend(A,money){
   A=_asinKey(A);if(_ocBusy.has(A))return;   /* b662: a second press while it sends does nothing */
   const P0=_ocPlan(A);if(!P0)return;
   if(!P0.ready){toast(P0.etaMissing?'Put Amazon’s date on the order that isn’t delivered yet':'Answer every order first','er');return;}
@@ -1026,8 +1037,8 @@ async function ocSend(A){
       r.vaNote=((r.vaNote||'').trim()?(r.vaNote.trim()+'\n'):'')+`${who} ${dd}: checked every order — ${x.route==='cancelled'?'this one was cancelled':'it was booked against another order'}. No need to check the shelves`;
       r.vaNoteBy=who;r.vaNoteAt=now;
       const ok=x.route==='cancelled'
-        ?await jackAnswered(id,`${head} This order was cancelled — the money is back by itself. Note the sheet and close it.${extraTxt}`,
-          {meant:'cancelled',restGone:{why:'cancelled',ordered:parseInt(r.rcvd)||0,owed:x.cx,at:now}})
+        ?await jackAnswered(id,`${head} This order was cancelled — ${_moneySaid(money)}. Note the sheet and close it.${extraTxt}`,
+          {meant:'cancelled',restGone:{why:'cancelled',ordered:parseInt(r.rcvd)||0,owed:x.cx,money:money||undefined,at:now}})
         :_ba?await jackAnswered(id,`${head} Nothing is missing on this one: ${srcTxt(x)} — ${x.moved===1?'that unit is':'those are'} this order’s. Close it with one tick: booked in as ${srcs.map(s=>s.oid||s.sku).join(', ')}.${extraTxt}`,
           {meant:'booked-as',bookedAs:{at:now,by:who,srcs}})
         :await jackAnswered(id,`${head} Nothing is missing on this one: ${srcTxt(x)} — ${x.moved===1?'that unit is':'those are'} this order’s. Record ${x.moved===1?'it':'them'} as this order’s (sent under that SKU if already gone) and note any cancelled order on the Purchase Sheet.${x.cx?` ${fmt(x.cx)} of this order ${x.cx===1?'was':'were'} cancelled too.`:''}${extraTxt}`,
@@ -1276,7 +1287,8 @@ function _ocClaimMsg(r){
   const q=(r&&r.resolution)||{},d=(q.ordChk||{}).done||{},n=(typeof _amzClaimUnits==='function'?_amzClaimUnits(r):0)||_owedUnits(r);
   if(q.what==='amz-claim')return `Order ${r.oid||''}: ${n} x ${String(r.prod||'').slice(0,90)}${r.asin?` (ASIN ${r.asin})`:''} ${n===1?'was':'were'} never delivered. Please refund the ${n} unit${n===1?'':'s'}.`;   /* b668 */
   return `Order ${r.oid||''}: ${n} x ${String(r.prod||'').slice(0,90)}${r.asin?` (ASIN ${r.asin})`:''} ${n===1?'shows':'show'} as delivered, but ${n===1?'it never':'they never'} arrived. `
-    +(d.n?`We have checked every other delivery of this item from the same weeks and they all arrived in full, and we have searched our warehouse. `:'We have searched our warehouse. ')
+    +(((q.amzDelivered||{}).done||{}).how==='timed-out'?(d.n?'We have checked every other delivery of this item from the same weeks and they all arrived in full. ':'')   /* b707: Becki never answered */
+      :d.n?`We have checked every other delivery of this item from the same weeks and they all arrived in full, and we have searched our warehouse. `:'We have searched our warehouse. ')
     +`Please refund the ${n} missing unit${n===1?'':'s'}.`;
 }
 function ocCopyClaim(rid,el){const r=_rowById(rid);if(!r)return;try{copyVal(_ocClaimMsg(r),el);}catch(e){}}
@@ -1535,18 +1547,33 @@ function _blockRcvdBelowSent(r,want){
 /* Jack, 5 Sep: "8 arrive today, 2 tomorrow — she types +2, it becomes 10."
    A leading + or − adds to what is already booked in; a plain number still
    replaces it, exactly as before. */
-function ufRcvdTyped(id,rid,exp,el){
+/* b712: more than was ordered is asked, never refused (extras do turn up). Only when the count is going UP past it */
+function _askOver(r,n,yes){
+  const due=_dueUnits(r),was=parseInt(r.rcvd)||0;
+  if(n<=was||n<=due||due<=0)return false;
+  showConfirm(`Did ${n} really arrive?`,`Only ${due} ${due===1?'was':'were'} due on ${r.sku||r.asin||'this order'}. The count is still ${was}.`,yes,{icon:'⚠',ok:`Yes, ${n} arrived`,cancel:'No, go back'});
+  return true;
+}
+function ufRcvdTyped(id,rid,exp,el,sure){
   const raw=String(el.value||'').trim();
   const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));if(!r)return;
-  const was=parseInt(r.rcvd)||0;
+  const was=parseInt(r.rcvd)||0,hadAdd=r._rcvdAdd,hadTo=r._rcvdTo;
+  if(/^[+\-\u2212]?\d{8,}$/.test(raw)){el.value=was;toast('That was a barcode, not a count. The count is still '+was+'.','er');return;}   /* b710 */
+  /* b712: "8+2" was saved as 8, and letters or an emptied box as 0 */
+  if(!/^[+\-−]?\d+$/.test(raw)){el.value=was;toast(raw===''?`The count is still ${was}. Type 0 if none arrived.`:`"${raw.slice(0,20)}" is not a count. Type the total, or +2 to add 2. The count is still ${was}.`,'er');return;}
+  const add=/^[+\-−]/.test(raw),to=Math.max(0,(add?was:0)+parseInt(raw.replace('−','-'),10));
+  if(!sure&&_askOver(r,to,()=>{el.value=raw;ufRcvdTyped(id,rid,exp,el,true);})){el.value=was;return;}
   let v;
   if(/^[+\-−]\d+$/.test(raw)){v=Math.max(0,was+parseInt(raw.replace('−','-'),10));
+    r._rcvdAdd=was===((r._base&&parseInt(r._base.qty_received))||0)?v-was:(r._rcvdAdd!=null?r._rcvdAdd+(v-was):null);r._rcvdTo=v;
     try{logAudit('Received added to',`${r.sku||r.asin||''} — ${was} ${raw.replace('−','-')} = ${v} (typed on the sheet)`);}catch(e){}}
   else{v=Math.max(0,parseInt(raw,10)||0);
+    r._rcvdAdd=null;
     /* 23 Oct 2026: a typed number was the one booking-in route with no record */
     if(v!==was)try{logAudit('Received typed',`${r.sku||r.asin||''} — ${was} → ${v} (typed on the sheet)`);}catch(e){}}
   el.value=v;
-  uf(id,'rcvd',v);updateDiffCell(rid,v,exp);debounce('stats',renderStats);
+  uf(id,'rcvd',v);if((parseInt(r.rcvd)||0)!==v){r._rcvdAdd=hadAdd;r._rcvdTo=hadTo;}   /* refused: forget it */
+  updateDiffCell(rid,v,exp);debounce('stats',renderStats);
 }
 function uf(id,field,val){
   const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));
@@ -1640,7 +1667,25 @@ function _prepSrchText(r){
   r._srchEan=r.ean||'';
   return r._srch;
 }
+/* b710: the words in any order ("ssd sandisk"), and the account in the same box ("eu3 sonicare").
+   Everything the old search found is still found: that check runs first. */
+const _ACQ=/(^|\s)(eu|biz)\s*0?(\d+)(?=\s|$)/i;
 function _prepMatch(r,q){
+  if(_prepMatch1(r,q))return true;
+  const words=s=>{
+    if(!s||_prepMatch1(r,s))return true;
+    const w=s.split(/\s+/).filter(Boolean);if(w.length<2)return false;
+    const t=[r.prod,r.sku,r.asin,r.sup,r.acct,r.oid].join(' ').toLowerCase();
+    return w.every(x=>t.includes(x));};
+  const m=_ACQ.exec(q);
+  if(m){const a=/^(eu|biz)\s*0?(\d+)/i.exec(String(r.acct||'').trim());
+    return !!a&&a[1].toLowerCase()===m[2].toLowerCase()&&+a[2]===+m[3]&&words(q.replace(_ACQ,' ').replace(/\s+/g,' ').trim());}
+  return words(q);
+}
+/* b711: a whole barcode, typed or scanned, with or without its leading 0 */
+function _eanHit(r,q){const d=/^[\d\s-]+$/.test(q)?q.replace(/\D/g,'').replace(/^0+/,''):'';
+  return d.length>=7&&String((r&&r.ean)||'').replace(/\D/g,'').replace(/^0+/,'')===d;}
+function _prepMatch1(r,q){
   const t=_prepSrchText(r);
   if(t.includes(q))return true;
   if(/^[\d\s-]+$/.test(q)){                                    // a number, perhaps typed with spaces
@@ -1980,6 +2025,7 @@ function renderPrep(){
   if(document.hidden||!_pageActive('page-prep')){_dirtyR.prep=true;return;}
   /* restored bulk ticks (they survive a hard refresh now) need their counter
      bar woken too, not just the checkboxes */
+  try{bkViewPaint();cntTodayPaint();}catch(e){}   /* b710 */
   if(_selectedIds.size)setTimeout(()=>{try{updateBulkUI();}catch(e){}},0);
   _dirtyR.prep=false;
   sortRows();
@@ -2107,7 +2153,6 @@ function openEdit(id){
      pn.title=sar?'Packing Notes are Becki\u2019s \u2014 what to do with the box. What you found out goes in VA Notes below.':'';}}
   const exD=document.getElementById('f-expectedDelivery');if(exD)exD.value=r.expectedDelivery||'';
   const srEl=document.getElementById('f-sheetRow');if(srEl)srEl.value=r.sheetRow||'';
-  _selKeep('f-prepStatus',r.prepStatus||'Pending');
   tbq();
   _editSnap={id:String(id),sent:_sentOut(r),v:{}};
   Object.values(_EDIT_F).forEach(f=>{const el=document.getElementById(f);if(el)_editSnap.v[f]=el.value;});
@@ -2119,7 +2164,7 @@ let _editSnap=null;
 const _EDIT_F={date:'f-date',oid:'f-oid',sup:'f-sup',acct:'f-acct',prod:'f-prod',asin:'f-asin',ean:'f-ean',dg:'f-dg',sku:'f-sku',vat:'f-vat',
   exp:'f-exp',aqty:'f-aqty',bun:'f-bun',bqty:'f-bqty',subSave:'f-subSave',status:'f-status',rcvd:'f-rcvd',issueType:'f-issueType',issueQty:'f-issueQty',
   ship:'f-ship',shipId:'f-shipId',sent:'f-sent',reimb:'f-reimb',pri:'f-pri',notes:'f-notes',vaNote:'f-vaNotes',expectedDelivery:'f-expectedDelivery',
-  sheetRow:'f-sheetRow',prepStatus:'f-prepStatus'};
+  sheetRow:'f-sheetRow'};
 function clearForm(){
   document.querySelectorAll('#addModal option[data-extra]').forEach(o=>o.remove());
   /* f-ean was never cleared: Add New Row after editing a row saved the last
@@ -2128,7 +2173,6 @@ function clearForm(){
   document.getElementById('f-sup').value='';
   ['f-bun','f-sent','f-reimb','f-pri','f-subSave'].forEach(i=>{const el=document.getElementById(i);if(el)el.value='No';});
   document.getElementById('f-status').value='In-Transit';
-  document.getElementById('f-prepStatus').value='Pending';
   document.getElementById('f-issueType').value='';
   document.getElementById('f-dg').value='';
   const vatC=document.getElementById('f-vat');if(vatC)vatC.value='';
@@ -2742,7 +2786,7 @@ function deleteEditRow(){
   );
 }
 
-function saveRowForm(){
+function saveRowForm(sure){
   const dv=document.getElementById('f-date').value;
   let df='';if(dv){const p=dv.split('-');df=`${p[2].padStart(2,'0')}/${p[1].padStart(2,'0')}`;}
   const sentVal=document.getElementById('f-sent').value;
@@ -2786,7 +2830,6 @@ function saveRowForm(){
     vaNote:(document.getElementById('f-vaNotes')||{}).value||'',
     expectedDelivery:(document.getElementById('f-expectedDelivery')||{}).value||'',
     sheetRow:(document.getElementById('f-sheetRow')||{}).value||'',
-    prepStatus:(document.getElementById('f-prepStatus')||{}).value||'Pending',
     shipId:document.getElementById('f-shipId').value,
     createdAt:existing?.createdAt||getNowUK(),
     createdISO:existing?.createdISO||todayISO(),
@@ -2806,6 +2849,8 @@ function saveRowForm(){
     r.sentDate=r.sent==='Yes'?(existing.sentDate||todayISO()):(existing.sent==='Yes'?'':(existing.sentDate||''));
     if(moved)toast('Someone changed what was sent on this row while it was open. Their shipment is kept, and your other edits are saved.');
   }
+  /* b712: the same question as the sheet. Cancel leaves the form open as it was */
+  if(sure!==true&&_askOver({rcvd:existing?existing.rcvd:0,exp:r.exp,cancelledQty:existing?existing.cancelledQty:0,sku:r.sku},parseInt(r.rcvd)||0,()=>saveRowForm(true)))return;
   // Reconcile segments with any manual ship/shipId changes made in the form.
   (function reconcileSegs(){
     const segs=normaliseSegments(r);
@@ -2866,4 +2911,31 @@ function saveRowForm(){
   (wasEdit?_saveOk(r):saveRow(r)).then(ok=>{if(ok===false)renderPrep();else toast(wasEdit?'Row updated ✓':'Row added ✓');});
   if(!wasEdit)ensureRowEan(r);   // new row → auto-fetch its EAN (cached per ASIN)
   cm('addModal');renderPrep();
+}
+
+/* ── b710: BOOKING IN VIEW ── just what is needed to open a box and count it. Shipment ID, notes, transit and edit are
+   one press away; a note on a line still shows, under the product. Remembered on this laptop. */
+function bkViewPaint(){
+  const on=lsGet('prep_bkview')==='1',p=document.getElementById('page-prep'),b=document.getElementById('bkViewBtn');
+  if(p)p.classList.toggle('bkView',on);
+  if(b){b.textContent=on?'Full sheet':'Booking in';b.classList.toggle('on',on);
+    b.title=on?'Show every column again':'Only the columns you need to open a box and count it';}
+}
+function bkViewToggle(){lsSet('prep_bkview',lsGet('prep_bkview')==='1'?'0':'1');bkViewPaint();}
+/* counted in today, still here, on no shipment: one press ticks them for the shipment. A press, not by itself, so
+   nothing is ever ticked that nobody asked for — ticks live on until they are used. */
+function _cntToday(){return rows.filter(r=>r&&!r.archived&&!_offPrepSheet(r)&&_inToday(r)>0&&remainingToShip(r)>0);}
+function cntTodayPaint(){
+  const b=document.getElementById('cntTodayBtn');if(!b)return;
+  const n=_cntToday().filter(r=>!_selectedIds.has(r.uuid||r.id)).length;
+  b.style.display=n?'':'none';b.textContent=`Tick counted today · ${n}`;
+}
+function cntTodayTick(){
+  const L=_cntToday();if(!L.length){cntTodayPaint();return;}
+  const ids=new Set(L.map(r=>r.uuid||r.id)),before=[..._selectedIds].filter(x=>!ids.has(x)).length;
+  prepShowEverything();
+  const st=document.getElementById('prepStF');if(st)st.value='__inToday';   /* so what is ticked is what is on screen */
+  ids.forEach(x=>_selectedIds.add(x));filterPrep();updateBulkUI();
+  const u=L.reduce((a,r)=>a+remainingToShip(r),0);
+  toast(`${L.length} line${L.length===1?'':'s'} ticked, ${fmt(u)} unit${u===1?'':'s'}`+(before?`. ${before} you ticked earlier ${before===1?'is':'are'} still ticked too`:''));
 }

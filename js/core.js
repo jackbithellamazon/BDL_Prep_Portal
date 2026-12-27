@@ -276,10 +276,13 @@ function sellableExp(qty,bun,bqty){
    and never silently swallows a part-pack: 93 bottles of a 2-pack is 46 units
    and one loose bottle, and the loose one is said out loud because it is real
    stock that cannot be sent. */
-function setRcvdItems(rid,domId,items){
+function setRcvdItems(rid,domId,items,sure){
   const r=rows.find(x=>x.uuid===String(rid)||String(x.id)===String(rid));
   if(!r)return;
+  if(+items>=1e7){toast('That was a barcode, not a count. Nothing was changed.','er');try{renderPrep();}catch(e){}return;}   /* b710 */
+  if(!/^\d+$/.test(String(items).trim())){toast(`Type how many items arrived, as a number. The count is still ${parseInt(r.rcvd)||0} unit${(parseInt(r.rcvd)||0)===1?'':'s'}.`,'er');try{renderPrep();}catch(e){}return;}   /* b712 */
   const{units,loose,pack}=unitsFromItems(items,r);
+  if(!sure&&_askOver(r,units,()=>setRcvdItems(rid,domId,items,true))){try{renderPrep();}catch(e){}return;}
   uf(rid,'rcvd',units);
   updateDiffCell(domId,units,r.exp||0);
   const sub=document.getElementById('rcvSub-'+domId);
@@ -1093,9 +1096,51 @@ function _stMatches(r,st){
   if(st==='__toArrive')return _toArrive(r)>0;
   if(st==='__onShelf')return _onShelf(r)>0;
   if(st==='__issue')return _issueOpen(r)>0;
+  if(st==='__inToday')return !r.archived&&_inToday(r)>0;
   return r.status===st;
 }
+/* b708 (Jack, 26 Dec: "these 2 counteract each other — 2nd one be delivered today, units, SKU"): what was booked in
+   TODAY. A row only keeps the LAST time its Received changed, so 15 on Monday and 25 today must count 25, not 40:
+   _bkWas holds what each row had before its first booking of the day. This browser's own saves fill it (_trBookLog);
+   a row another laptop booked in is looked up once in the booked-in log, all waiting rows in one read. */
+let _bkWas={day:'',was:new Map(),tried:new Map(),t:0};
+function _bkDayReset(){const d=todayISO();if(_bkWas.day!==d){clearTimeout(_bkWas.t);_bkWas={day:d,was:new Map(),tried:new Map(),t:0};}return _bkWas;}
+function _bkNote(uuid,was){const b=_bkDayReset();if(uuid&&!b.was.has(uuid))b.was.set(uuid,parseInt(was)||0);}
+function _bkIsToday(r){if(!r||!r.rcvdAt)return false;const t=new Date(r.rcvdAt);return !isNaN(t)&&ukDayISO(t)===todayISO();}
+function _inToday(r){
+  if(!_bkIsToday(r))return 0;
+  const w=_bkDayReset().was.get(r.uuid);
+  return Math.max(0,(parseInt(r.rcvd)||0)-(w||0));
+}
+function _deliveredToday(){
+  const skus=new Set(),asins=new Set(),ords=new Set();let units=0,value=0,here=0;const ask=[];
+  const b=_bkDayReset();
+  rows.forEach(r=>{
+    if(!_bkIsToday(r))return;
+    if(r.uuid&&!b.was.has(r.uuid)&&(b.tried.get(r.uuid)||0)<2)ask.push(r.uuid);
+    const n=_inToday(r);if(!(n>0))return;
+    units+=n;value+=(parseSKU(r.sku).cogs||0)*n;if(!r.archived)here++;
+    if(r.sku)skus.add(r.sku);if(r.asin)asins.add(r.asin);if(r.oid)ords.add(r.oid);
+  });
+  if(ask.length)_bkLookUp(ask);
+  return{units,value,skus:skus.size,asins:asins.size,orders:ords.size,here};
+}
+function _bkLookUp(ids){
+  const b=_bkDayReset();if(b.t||typeof sb==='undefined'||!sb)return;
+  b.t=setTimeout(async()=>{
+    ids.forEach(u=>b.tried.set(u,(b.tried.get(u)||0)+1));
+    try{
+      const from=new Date(Date.now()-26*3600e3).toISOString();
+      const{data,error}=await sb.from('audit_log').select('detail,created_at').eq('action','Booked in').gte('created_at',from).order('created_at',{ascending:true}).limit(1000);
+      if(!error&&_bkWas===b)(data||[]).forEach(x=>{
+        if(ukDayISO(new Date(x.created_at))!==b.day)return;
+        const m=String(x.detail||'').match(/received (\d+) → \d+ .*row ([0-9a-f-]{36})/i);if(m)_bkNote(m[2],m[1]);});
+    }catch(e){}
+    if(_bkWas===b){b.t=0;try{renderStats();}catch(e){}}
+  },3000);
+}
 function renderStats(){
+  try{cntTodayPaint();}catch(e){}   /* b710 */
   {const _stEl=document.getElementById('prepStats');
    if(_histStreaming&&_stEl&&_stEl.children.length)return;}
   const _T=_transitTotals();
@@ -1124,6 +1169,7 @@ function renderStats(){
   /* b684: "overdue" is its own tile now (LATE) — said once, with who has it */
   const _tExtra=(_T.claimed?` · ${fmt(_T.claimed)} units being claimed`:'');
   const _LT=_lateTotals();
+  const _DT=_deliveredToday();
   const _ltWho=[['becki','Becki'],['jack','Jack'],['sarah','Sarah'],['none','snoozed']].filter(([k])=>_LT.by[k]>0).map(([k,t])=>`${t} ${fmt(_LT.by[k])}`).join(' · ');
   const _ltSub=_LT.units?[`${fmt(_LT.orders)} order${_LT.orders===1?'':'s'} · ${fmtGBP2(_LT.value)}`,_ltWho,
       _LT.parked?`+${fmt(_LT.parked)} parked on a date`:'',_LT.claimable?`<b>${fmt(_LT.claimable)} still claimable</b>`:''].filter(Boolean).join(' · ')
@@ -1160,7 +1206,8 @@ function renderStats(){
     mk('In Transit',fmt(inTransitUnits)+' units',`${fmt(inTransitSkus)} SKUs · ${fmt(inTransitAsins)} ASINs · ${fmtGBP2(inTransitValue)} COG${_tExtra}`,'#38bdf8','filter:__toArrive')+
     /* Jack, 26 Oct: the two small tiles ("On the shelf, not sent" / "Booked in today") — "go back".
        The stock on the shelf still shows on the Dashboard's Active Inventory. */
-    mk('COG In Transit',fmtGBP2(inTransitValue),`stock value locked in transit`,'#fbbf24','filter:__toArrive')+
+/* b708: it said the same £ as the tile beside it — now what came in today */
+    mk('Delivered Today',fmt(_DT.units)+' units',_DT.units?`${fmt(_DT.skus)} SKU${_DT.skus===1?'':'s'} · ${fmt(_DT.asins)} ASIN${_DT.asins===1?'':'s'} · ${fmt(_DT.orders)} order${_DT.orders===1?'':'s'} · ${fmtGBP2(_DT.value)} COG`:'nothing booked in yet today','#fbbf24',_DT.here?'filter:__inToday':'')+
     /* b684 — between "on its way" and "gone out", as Jack asked */
     mk('Late — not sorted',fmt(_LT.units)+' units',_ltSub,_LT.units?'#f87171':'#94a3b8',_LT.units?'filter:__late':'')+
     mk('Sent Today',fmt(sentTodayUnits)+' units',`${shipWord(todayRoll.shipments)} · ${fmt(sentTodaySkus)} SKU lines · ${fmtGBP2(valueToday)} COG`,'#4ade80','today')+

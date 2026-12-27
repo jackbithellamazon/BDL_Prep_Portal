@@ -142,7 +142,7 @@ function _pcHero(d,p){
 const _pcTips={};
 function pcTip(el,k){const pl=el.closest('.pcPlot'),t=pl&&pl.querySelector('.pcTip');if(!t||!_pcTips[k])return;
   t.innerHTML=_pcTips[k];t.style.display='block';
-  const A=pl.getBoundingClientRect(),B=el.getBoundingClientRect(),w=t.offsetWidth;let x=B.right-A.left+6;if(x+w>A.width)x=B.left-A.left-w-6;t.style.left=Math.max(0,x)+'px';}
+  const A=pl.getBoundingClientRect(),B=el.getBoundingClientRect(),Z=pl.currentCSSZoom||1,w=t.offsetWidth*Z;let x=B.right-A.left+6;if(x+w>A.width)x=B.left-A.left-w-6;t.style.left=Math.max(0,x)/Z+'px';}
 function pcTipHide(){document.querySelectorAll('.pcTip').forEach(t=>t.style.display='none');}
 const PC_MEAS={cost:['Cost','What prep cost each month, inc. VAT',v=>_pc0(v)],unit:['Per unit','Prep cost per unit sent, inc. VAT. Lower is better',v=>'£'+v.toFixed(2)],
   stock:['Stock per £1','Stock value sent for every £1 of prep. Higher is better',v=>'£'+v.toFixed(v<10?1:0)]};

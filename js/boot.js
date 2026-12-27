@@ -55,6 +55,8 @@ function bootApp(){
     if(prepBtn)goPage('prep',prepBtn);
     BootLoad.done();
     try{acStart();}catch(e){console.warn('[autoclear] start',e);}
+    /* b707: the hand-overs wait for SellerFuse and the archive — look once they are in */
+    setTimeout(()=>{try{jackTodo();renderJack();renderAdmin();renderPrep();}catch(e){}},32000);
   }).catch(e=>{console.warn('boot',e);BootLoad.fail();});
 }
 

@@ -623,6 +623,7 @@ async function countInSave(){
   const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));
   const n=parseInt((document.getElementById('countInQty')||{}).value);
   if(!r||!(n>0)){toast('Enter how many were counted in','er');return;}
+  if(n>=1e7){toast('That is a barcode, not a count. Type how many turned up.','er');const q=document.getElementById('countInQty');if(q){q.value=_dueUnits(r)||'';q.focus();q.select();}countInPreview();return;}   /* b710 */
   _ciCtx=null;
   cm('countInModal');
   if(n!==(parseInt(r.rcvd)||0))r.rcvdAt=new Date().toISOString();   /* the part-arrival clock starts here too */
@@ -787,6 +788,7 @@ function getSelectedRows(){
 function updateBulkUI(){
   try{sessionStorage.setItem('bulkSel',JSON.stringify([..._selectedIds]));}catch(e){}
   const selected=_selectedIds.size;
+  try{cntTodayPaint();}catch(e){}   /* b710 */
   const bulkEl=document.getElementById('bulkActions');
   const countEl=document.getElementById('bulkCount');
   if(selected>0){
@@ -857,6 +859,7 @@ function clearBulkSelect(){
   updateBulkUI();
   document.getElementById('bulkActionDropdown').value='';
   const sid=document.getElementById('bulkShipId');if(sid)sid.value='';
+  const sty=document.getElementById('bulkShipType');if(sty)sty.value='Standard';   /* b712: DG stayed picked for the next shipment */
 }
 
 // ── SHIPMENT ID MODAL ─────────────────────────────────────────────────────────
@@ -907,7 +910,7 @@ function showShipIdModal(title,desc,defaultType,callback,isPartial,maxUnits){
   const partialInp=document.getElementById('shipIdPartialUnits');
   if(partialRow){
     partialRow.style.display=isPartial?'flex':'none';
-    if(partialInp){partialInp.value='';partialInp.max=maxUnits||999;partialInp.placeholder=`1–${maxUnits||'?'} units`;}
+    if(partialInp){partialInp.value='';partialInp.style.borderColor='';partialInp.max=maxUnits||999;partialInp.placeholder=maxUnits>0&&maxUnits<9999?`1–${maxUnits} units`:'How many units';}
   }
   /* b700 (Jack, 20 Dec): boxes asked for HERE — All Shipped / Partial Send had no box field, so every Prep Sheet
      shipment meant a second trip to the Shipments page (Becki typed boxes on the row ~41 times in 52 days).
@@ -941,7 +944,17 @@ function confirmShipIdModal(){
   const partialRow=document.getElementById('shipIdPartialRow');
   const partialInp=document.getElementById('shipIdPartialUnits');
   const isPartialMode=partialRow&&partialRow.style.display!=='none';
-  const partialUnits=(isPartialMode&&partialInp)?(parseInt(partialInp.value)||null):null;
+  /* b712: the units are checked BEFORE the pop-up shuts. It used to shut first, so a blank or a wrong number lost the
+     shipment ID and boxes just typed, and too many was quietly cut down to what was left */
+  let partialUnits=null;
+  if(isPartialMode&&partialInp){
+    const raw=String(partialInp.value).trim(),max=parseInt(partialInp.max)||0;
+    const stop=m=>{partialInp.style.borderColor='var(--red)';partialInp.focus();toast(m,'er');};
+    partialInp.style.borderColor='';
+    if(!/^\d+$/.test(raw)||!(+raw>0)){stop('Type how many units are going');return;}
+    if(max>0&&max<9999&&+raw>max){stop('Only '+max+' available to send. Change the number.');return;}
+    partialUnits=+raw;
+  }
   // Capture the callback locally BEFORE clearing/closing so nothing can race
   // it to null between close and invocation.
   const cb=_shipIdCallback;
@@ -1241,7 +1254,7 @@ function doBulkAllShipped(){
 function doBulkAmazonFile(){
   const selected=getSelectedRows();
   if(!selected.length){toast('Tick the rows you are sending first','er');return;}
-  const picked=[],skipped=[];
+  const picked=[],skipped=[],uncounted=[];
   selected.forEach(id=>{
     const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));
     if(!r)return;
@@ -1249,9 +1262,12 @@ function doBulkAmazonFile(){
     /* what is left to send. It used the received count, so a part-sent row (10 in, 5 already gone) asked Amazon for 10 */
     const qty=remainingToShip(r);
     if(!sku||qty<1){skipped.push(sku||('row '+(r.id||'')));return;}
+    /* b712: with nothing booked in, "left to send" is what was ORDERED, so Amazon was told to expect stock nobody had counted */
+    if(!((parseInt(r.rcvd)||0)>0)){uncounted.push(sku);return;}
     picked.push({sku,qty});
   });
-  if(!picked.length){toast('Nothing usable — those rows have no SKU or no quantity','er');return;}
+  if(uncounted.length)toast(`${uncounted.length} left out, not counted in yet: ${uncounted.slice(0,4).join(', ')}${uncounted.length>4?` and ${uncounted.length-4} more`:''}`,'er');
+  if(!picked.length){if(!uncounted.length)toast('Nothing usable — those rows have no SKU or no quantity','er');return;}
   /* one line per SKU: Amazon adds duplicates together, but a single line reads
      better on screen when she checks it */
   const merged={};

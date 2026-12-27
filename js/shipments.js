@@ -65,7 +65,7 @@ function renderShipments(){
   const q=((document.getElementById('shipSrch')||{}).value||'').trim().toLowerCase();
   /* Jack, 22 Oct: "when I paste in the SKU highlight it on the shipments" — the line
      itself, not just the shipment it sits in */
-  const _hit=x=>!!q&&((x.sku||'')+' '+(x.asin||'')+' '+(x.prod||'')).toLowerCase().includes(q);
+  const _hit=x=>!!q&&(((x.sku||'')+' '+(x.asin||'')+' '+(x.prod||'')).toLowerCase().includes(q)||_eanHit(x,q));   /* b711: barcode too */
   const typeF=(document.getElementById('shipTypeF')||{}).value||'';
   const{s:dateFrom,e:dateTo}=getShipDateRange();
 
@@ -155,7 +155,7 @@ function renderShipments(){
   // Search
   const _match=s=>(
     s.id.toLowerCase().includes(q)||
-    s.skus.some(r=>(r.sku+r.asin+r.prod+r.sup).toLowerCase().includes(q))||
+    s.skus.some(r=>(r.sku+r.asin+r.prod+r.sup).toLowerCase().includes(q)||_eanHit(r,q))||
     s.lavSkus.some(ls=>((ls.sku||'')+(ls.asin||'')+(ls.prod||'')).toLowerCase().includes(q))||
     (s.retSkus||[]).some(rs=>((rs.sku||'')+(rs.asin||'')+(rs.prod||'')).toLowerCase().includes(q))
   );
@@ -180,7 +180,7 @@ function renderShipments(){
   if(_wide)shipments=_anyDate.slice();
   if(q)shipments=shipments.filter(s=>
     s.id.toLowerCase().includes(q)||
-    s.skus.some(r=>(r.sku+r.asin+r.prod+r.sup).toLowerCase().includes(q))||
+    s.skus.some(r=>(r.sku+r.asin+r.prod+r.sup).toLowerCase().includes(q)||_eanHit(r,q))||
     s.lavSkus.some(ls=>((ls.sku||'')+(ls.asin||'')+(ls.prod||'')).toLowerCase().includes(q))||
     (s.retSkus||[]).some(rs=>((rs.sku||'')+(rs.asin||'')+(rs.prod||'')).toLowerCase().includes(q))
   );
@@ -330,7 +330,7 @@ function renderShipments(){
     const hits=[];
     shipments.forEach(s=>{
       const add=(u,name,sku)=>{if(u>0)hits.push({date:s.minDate||s.date,ship:s.id,units:u,name,sku:sku||''});};
-      s.skus.forEach(r=>{if(((r.sku||'')+(r.asin||'')+(r.prod||'')+(r.sup||'')).toLowerCase().includes(q))
+      s.skus.forEach(r=>{if(((r.sku||'')+(r.asin||'')+(r.prod||'')+(r.sup||'')).toLowerCase().includes(q)||_eanHit(r,q))
         add(r._segUnits||r.ship||r.exp||0, r.prod||r.sku, r.sku);});
       s.lavSkus.forEach(l=>{if(((l.sku||'')+(l.asin||'')+(l.prod||'')).toLowerCase().includes(q))
         add(l.units||0, l.prod||l.sku, l.sku);});
