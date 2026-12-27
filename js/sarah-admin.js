@@ -19,6 +19,7 @@ function _adminItems(){
   const out=[];
   rows.forEach(r=>{
     if(r.archived)return;
+    try{if(typeof _autoHand==='function')_autoHand(r);}catch(e){}   /* b707: late Amazon, quiet shop, Becki's 7 days → Jack */
     try{if(typeof _pcTick==='function'&&_pcTick(r))return;}catch(e){}   /* b683: a part still coming is in — the row is changing hands */
     /* v50.5: the one owner rule (js/rules.js) decides "finished" for every page —
        a finished row is nobody's job here, whatever the older tests below say. */
@@ -705,7 +706,7 @@ function _prepRowLate(r){
   if(exp&&!isNaN(exp)&&typeof _parkedOnDate==='function'&&_parkedOnDate(r))return false;   /* promised day still running — one rule everywhere */
   return true;
 }
-const TM_DEF={lateDays:20,ssLateDays:35,partDays:2,refundDays:30,caseWorkDays:5,queryRedDays:2,undoHours:48,recListedAmber:46,recListedRed:90,recUnlistedAmber:14,recUnlistedRed:30};
+const TM_DEF={lateDays:20,ssLateDays:35,partDays:2,refundDays:30,caseWorkDays:5,queryRedDays:2,undoHours:48,shopDays:7,beckiDays:7,recListedAmber:46,recListedRed:90,recUnlistedAmber:14,recUnlistedRed:30};
 let TM=Object.assign({},TM_DEF);
 function _tmApply(v){
   if(v&&typeof v==='object')Object.keys(TM_DEF).forEach(k=>{const n=parseInt(v[k]);if(Number.isFinite(n)&&n>0)TM[k]=n;});

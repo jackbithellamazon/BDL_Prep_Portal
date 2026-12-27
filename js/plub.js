@@ -15,7 +15,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 window.LV3=(function(){
 'use strict';
-const BUILD='v57.7 · lav3 · 2026-12-22 · b706';
+const BUILD='v58.0 · lav3 · 2026-12-26 · b709';
 console.log('[PLUB] build',BUILD);
 
 let READY=false;          // true once the new tables are confirmed to exist
@@ -4364,9 +4364,9 @@ function q4ChartHover(ev,el){
     ?`<span>Sent <b>${s[4]?fmt(s[4]):'none'}</b>${s[4]?' that day':''}${s[4]&&!q4Wd(d)?' (weekend — a bonus)':''}</span><span>Complete <b>${pc(s[1])}</b> · ${fmt(s[5])} of ${fmt(M.max)}</span>`
     :`${s[2]!=null?`<span>At your realistic pace <b>~${pc(s[2])}</b></span>`:''}${s[6]!=null&&s[7]!=null&&Math.floor(s[6])!==Math.floor(s[7])?`<span>Range <b>~${pc(s[7])} – ${pc(s[6])}</b></span>`:''}${s[3]!=null?`<span>Needed by then <b>${pc(s[3])}</b></span>`:''}${s[2]==null&&s[3]==null&&s[6]==null?'<span>—</span>':''}`);
   tip.hidden=false;
-  const bx=box.getBoundingClientRect(),px=r.left-bx.left+x*r.width/M.W,tw=tip.offsetWidth;
-  tip.style.left=Math.max(4,Math.min(bx.width-tw-4,px+(px+tw+18>bx.width?-tw-14:14)))+'px';
-  tip.style.top=Math.round(r.top-bx.top+M.T0*r.height/M.H+6)+'px';
+  const bx=box.getBoundingClientRect(),px=r.left-bx.left+x*r.width/M.W,Z=box.currentCSSZoom||1,tw=tip.offsetWidth*Z;   /* b707: rects are screen pixels, left/top are the page's own */
+  tip.style.left=Math.max(4,Math.min(bx.width-tw-4,px+(px+tw+18>bx.width?-tw-14:14)))/Z+'px';
+  tip.style.top=Math.round((r.top-bx.top+M.T0*r.height/M.H+6)/Z)+'px';
 }
 let _q4SetOpen=false,_q4RecOpen=false;
 /* b673 (Jack, 9 Nov: "collapse this"): the buy list folds — folded until opened, remembered in this browser */
@@ -6705,7 +6705,7 @@ function openProduct(id){
       ${p.recipe.map(r=>{const c=comp(r.c);if(!c)return'';
         const h=onHand(c),can=c.untracked?'∞':fmt(Math.floor(h/r.q));
         const cn60=compNeed60(c),cs60=compShort60(c);const isLim=a.limiter===c.id;
-        return `<tr class="${isLim?'lim':''}" onclick="LV3.cm('lav3Ov1');LV3.openComp('${c.id}')" style="cursor:pointer">
+        return `<tr class="${isLim?'lim':''}" onclick="LV3.openComp('${c.id}','${p.id}')" style="cursor:pointer">
           <td class="l"><b>${esc(c.name)}</b>
             <span class="chip ${c.kind}">${c.kind==='packaging'?'Pack':'Comp'}</span>
             ${c.untracked?'<span class="chip">not tracked</span>':''}
@@ -7555,7 +7555,7 @@ function vComponents(){
                 const cases=EL&&EL.cases?EL.cases:0;
                 const primary=eq>0
                   ? `<button class="btn sm pri" title="Log an order for this part — the Planner's quantity" onclick="LV3.openLogOrder('${c.id}')">${cases?`Order ${fmt(cases)} case${cases===1?'':'s'}`:`Order ${fmt(eq)}`}</button>`
-                  : (oo?`<button class="btn sm" title="Book in what has arrived" onclick="LV3.openAddBatch('${c.id}','component')">Receive</button>`
+                  : (oo?`<button class="btn sm" title="Book in what has arrived" onclick="LV3.openReceiveFor('${c.id}')">Receive</button>`
                        :`<button class="btn sm" title="Book in stock you already have" onclick="LV3.openAddBatch('${c.id}','component')">+ Batch</button>`);
                 return primary+`<button class="btn sm dots" title="Adjust, add to a build list, archive or delete" onclick="LV3.rowMenu(event,'component','${c.id}')">⋯</button>`;
               })()}</div></td></tr>`;}).join('')
@@ -7649,7 +7649,13 @@ function _cpSuppliers(c){
     if(cost>0){if(!s.last||String(l.date||'')>=String(s.last.date||''))s.last={date:l.date,cost,oid:l.oid||''};if(s.min==null||cost<s.min)s.min=cost;}});
   return Object.values(m).filter(s=>s.last).sort((a,b)=>a.last.cost-b.last.cost||String(b.last.date).localeCompare(String(a.last.date)));
 }
-function openComp(id){
+/* b712: which product the part was opened from, so there is a way back. Kept while the pop-up is redrawn (after a
+   receive or a correction), forgotten once the part is opened from anywhere else */
+let _compFrom=null;
+function openComp(id,from){
+  if(from)_compFrom={c:id,p:from};
+  else if(_compFrom&&(_compFrom.c!==id||!$('lav3Ov1').classList.contains('on')))_compFrom=null;
+  const back=_compFrom?prod(_compFrom.p):null;
   const c=comp(id),uses=usedIn(id),cq=caseOfO(c);
   const ls=realLayers(c).slice().sort((a,b)=>a.date.localeCompare(b.date));
   const live=arrLayers(c).filter(x=>x.rem>0),lastL=live.slice(-1)[0]||null,lastB=ls.filter(l=>+l.cost>0).slice(-1)[0]||null;
@@ -7696,6 +7702,7 @@ function openComp(id){
     ${cq?`<span class="chip cpCaseChip" title="The case size — set on Edit">case of ${fmt(cq)}</span>`:`<button class="btn sm" style="margin-left:4px" onclick="LV3.editComp('${c.id}')" title="How many come in one case — it is asked once and kept">+ case size</button>`}
     <button class="x" onclick="LV3.cm('lav3Ov1')">&#10005;</button></div>
   <div class="mb">
+    ${back?`<button class="btn sm" id="cpBack" style="margin-bottom:12px" onclick="LV3.openProduct('${back.id}')">&larr; Back to ${esc(back.name)}</button>`:''}
     <div class="cpTiles">${tiles}</div>
     ${supHtml}
     <div class="cpSec"><span class="lab">Stock batches — the oldest goes out first</span>${c.scoop?`<span class="chip" title="Scooped from a bin: nobody counts how many bags a KG makes, so this count is a guess. It never limits Can build or blocks a send — the countable parts do. It still counts toward COG, and the Q4 buy list shows it in KG bags of ${SCOOP_PER}. Turn it off on Edit.">scooped — never limits a build</span>`:''}
@@ -8123,6 +8130,22 @@ function ordCsIn(lid,cq,from){_csSync('rcv-'+lid,'rcv-'+lid+'-c','rcv-'+lid+'-l'
 function dlvCsIn(i,from){const x=(window._dlv||[])[i],cq=x?caseOfO(x.o):0;if(!cq)return;
   _csSync('dlv-q-'+i,'dlv-q-'+i+'-c','dlv-q-'+i+'-l',cq,from);if(from==='c')dlvSum();}
 function dlvCs(i){dlvCsIn(i,'u');}
+/* b712: Receive on the Components list added a brand new batch and left the order open, so the same boxes were
+   still "on order". It books in the real order now; with more than one open, it asks which */
+function openReceiveFor(cid){
+  if(lavGate(()=>openReceiveFor(cid)))return;
+  const c=comp(cid);if(!c)return;
+  const ls=(c.layers||[]).filter(l=>_lnComing(l)).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+  if(!ls.length){toast('Nothing is on order for this part','er');return;}
+  if(ls.length===1){openReceive('component',cid,ls[0].id);return;}
+  $('lav3Mod2').className='mod slim';
+  $('lav3Mod2').innerHTML=`<div class="mh"><h3>Which order arrived?</h3><button class="x" onclick="LV3.cm('lav3Ov2')">&#10005;</button></div>
+    <div class="mb" id="rcvPick"><div class="pmeta" style="margin-bottom:10px">${esc(c.name)} has ${ls.length} orders on the way.</div>
+    ${ls.map(l=>`<button class="btn" style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;text-align:left;margin-bottom:7px;padding:10px 12px;height:auto;white-space:normal"
+      onclick="LV3.openReceive('component','${esc(String(cid))}','${esc(String(l.id))}')"><span><b>${esc(l.sup||'No supplier')}</b>
+      <span class="pmeta" style="display:block;margin-top:2px">${l.oid&&l.oid!=='—'?esc(l.oid)+' · ':''}ordered ${dshort(l.date)}</span></span><b style="white-space:nowrap">${fmt(outQty(l))} to come</b></button>`).join('')}</div>`;
+  om('lav3Ov2');
+}
 function openReceive(kind,oid,lid){
   if(lavGate(()=>openReceive(kind,oid,lid)))return;
   const found=findLayer(kind,oid,lid);
@@ -9047,6 +9070,8 @@ async function lavFetchCsv(sheetId,tab){
   if(!res.ok)throw new Error(`HTTP ${res.status}`);
   const json=await res.json();
   if(json&&json.error)return null;              // tab missing — not an error worth shouting about
+  /* b709: a sheet it may not open comes back as Google's sign-in page, which used to read as "missing columns" */
+  if(json&&/^\s*<(!doctype|html)/i.test(String(json.csv||'')))throw new Error('PrepHub is not allowed to open this sheet, or the link is wrong. In Google Sheets press Share and set "Anyone with the link" to Viewer');
   return (json&&json.csv)?String(json.csv):null;
 }
 let _lastPurchSync=0;
@@ -16372,7 +16397,7 @@ function paint(){
 const API={go,render:paint,boot,__needOf:p=>needOf(p),__suggestFor:p=>suggestFor(p),__nameScore:(a,b)=>nameScore(a,b),__b686:{idealOf,idealCell},__b685:{shelfEmpty,lossLine,sendUrgency,prodLine,needCell,profitCell,profitDayOf,q4LineOf},q4SetSort,q4SortPref,dupConfirm,pdInStock,q4Calc,q4SetTarget,q4SetFirst,q4FirstMap,q4Holds,q4SentOf,q4SetRate,q4RateOf,q4Rates,q4HoursDay,q4SetHoursDay,q4SetOpen,q4BuyFold,q4BuyIsShut,q4Pick,q4History,q4ChartHover,q4Jump,q4ProgPref,q4DayY,compSupplierOf:c=>compSupplier(c),q4RecOpen,q4DayShort:d=>q4DayLabel(d).replace(/^\S+ /,''),q4Toggle,q4ToggleAll,q4SetSendBy,q4Track,q4One,q4SendBy,q4WeeksOf,q4CopyBuy,q4BuyView,q4StaffMsg,q4BuyShape,q4TargetAtMap,__onHand:o=>onHand(o),__parseRows:(rows,tab)=>{const was=_parseSkips;_parseSkips={date:0,qty:0};try{const r=parseSheetRows(rows,tab);return{rows:r,skips:Object.assign({},_parseSkips)};}finally{_parseSkips=was;}},q4PlanFill,q4LimHtml,__layers:()=>LAYERS,__purch:()=>PURCH,
   prodFit,pfApply,openProduct,editProduct,setType,setSold30,rowMenu,closeRowMenu,dupeAsins,setSort,saveProductForce,addRecipeRow,rcChange,rcSearch,rcPick,rcMake,recipePreview,copyRecipe,saveProduct,delProduct,togRow,setArchived,
   openShip,drawShip,doShip,copyCog,shipSetQty,shipOverride,shipOvPick,shipExtraPick,shipQty,shipFba,setQ,selOne,selAll,selClear,selType,selVat,
-  openComp,editComp,saveComp,delComp,pickKind,openAddBatch,abPreview,doAddBatch,selArchive,selDelete,cselOne,cselAll,cselClear,cselKind,cselTrack,cselArchive,cselDelete,markArrived,openAdjust,doAdjust,adjPreview,corrUndo,corrEdit,corrSave,corrPick,corrPickList,setCorr,corrAll,corrFound,
+  openComp,editComp,saveComp,delComp,pickKind,openAddBatch,openReceiveFor,abPreview,doAddBatch,selArchive,selDelete,cselOne,cselAll,cselClear,cselKind,cselTrack,cselArchive,cselDelete,markArrived,openAdjust,doAdjust,adjPreview,corrUndo,corrEdit,corrSave,corrPick,corrPickList,setCorr,corrAll,corrFound,
   openLink,saveAlloc,clearAlloc,quickLink,killPurch,guessMode,forgetAlias,pFilter,togglePurchAll,syncPurchases,applyAllSuggestions,dropReview,clearReview,linkOrder,dropOrder,addAllocRow,allocSum,useSuggestion,fillRest,
   openBulkComp,bcPreview,bcSave,bcMode,bcAddRow,bcDelRow,openBulkProd,bpPreview,bpSave,bpMode,bpAddRow,bpDelRow,
   openBulkRecipe,brMode,brPreview,brSave,brAddProd,brDelProd,brAddPart,brDelPart,brMakeMissing,

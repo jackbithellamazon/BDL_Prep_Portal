@@ -82,8 +82,29 @@ function parseCSVLine(line){
   return result;
 }
 
+/* b709 (26 Dec): the Q4 2026 tab and the 2027 sheet call the first column "S&S", older tabs "S&S (AC)" — so
+   Subscribe & Save orders came in as normal ones (63 on the Q4 tab) and went late after 20 days, not 35. Headings are now
+   matched without brackets, stars or capitals. A heading spelt exactly the old way still wins. */
+const _HEADS=['SKU','Date','Asin','Name','Order Id','Bought From','Account','DG','VAT','S&S (AC)','Total units **','Quanity Bought *',
+  'In a Bundle?','How Many In a Bundle?','VA Note','Location'];
+const _headKey=h=>String(h||'').toLowerCase().replace(/\(.*?\)/g,'').replace(/[*?]/g,'').replace(/\s+/g,' ').trim();
+function _sameHeads(parsed,extra){
+  if(!parsed.length)return parsed;
+  const own=Object.keys(parsed[0]).filter(k=>k&&k!=='_csvLine'),by={};
+  own.forEach(h=>{const k=_headKey(h);if(k&&!by[k])by[k]=h;});
+  _HEADS.concat(extra||[]).forEach(want=>{
+    if(!want||own.includes(want))return;
+    const has=by[_headKey(want)];
+    if(has)parsed.forEach(row=>{row[want]=row[has];});
+  });
+  return parsed;
+}
+/* Google answers a sheet it may not open with its sign-in PAGE, not an error */
+const _notASheet=csv=>/^\s*<(!doctype|html)/i.test(String(csv||''));
+const _NO_ACCESS='PrepHub is not allowed to open this sheet, or the link is wrong. In Google Sheets press Share and set "Anyone with the link" to Viewer, then sync again.';
 function processImportRows(parsed){
   if(histGate())return;
+  _sameHeads(parsed);
   const status=document.getElementById('importStatus');
 
   // Existing SKUs in PrepHub — for dupe check
@@ -204,7 +225,6 @@ function confirmImport(){
       reimb:'No',
       notes:'', // packing notes are portal-only — never imported from sheet
       pri:'No',
-      prepStatus:'Pending',
       createdISO:todayISO(),
       createdAt:getNowUK(),
       importedFrom:'Purchase Sheet',
@@ -607,6 +627,8 @@ function renderSyncIssues(){
     ? 'The sheet could not be read, so <b>nothing was checked</b>. Anything ticked since the last good sync is not here yet.'
     : (unread
       ? 'A sheet could not be read, and other rows are ticked on the sheet but are <b>not</b> in PrepHub.'
+      : SYNC_ISSUES.some(i=>/^Cancelled on the sheet/.test(i.why))
+      ? 'Some of these did not come through. The ones marked cancelled are in PrepHub and need a person to look.'
       : 'These rows are ticked on the sheet but are <b>not</b> in PrepHub. Nothing is lost \u2014 they simply have not come through.');
   const hd='padding:7px 12px;font-size:10px;font-weight:800;color:var(--text3);letter-spacing:.05em;text-transform:uppercase;background:var(--bg3);';
   el.innerHTML=`<div style="background:var(--bg2);border:1px solid rgba(251,191,36,.45);border-radius:8px;overflow:hidden;">
@@ -654,6 +676,33 @@ async function recordSyncIssues(source,list){
      and every page load filed it again: 72 times on Amuk_4.56_12086_0_PS_09
      since 7 Sep, each a whole-row write, a note line and an audit line.
      Recovery Stock is a deliberate end too. */
+/* b710: the cancel mark the Purchases app writes at the START of Notes. Anything looser is a person's note and is ignored */
+function _cxMark(notes,qty){const t=String(notes||'').trim();let m;
+  if(/^CANCELLED(,|$)/.test(t))return{raw:'CANCELLED',n:qty};
+  if((m=/^(\d+) of (\d+) cancelled(,|$)/.exec(t)))return{raw:m[1]+' of '+m[2],n:+m[1],odd:+m[2]!==qty||+m[1]>=+m[2]};
+  if((m=/^\u00A3([\d.]+) back(,|$)/.exec(t)))return{raw:m[0].replace(/,$/,''),back:true};
+  return null;}
+/* only orders dated 2027 on: the 2026 sheet stays exactly as it was */
+function _cxYear(d){const m=/\/(\d{4}|\d{2})\s*$/.exec(String(d||'').trim());if(!m)return false;const y=+m[1];return (y<100?2000+y:y)>=2027;}
+/* still something for a person to settle: some of it is neither here nor cancelled */
+function _cxOpen(r){return !r.archived&&r.sent!=='Yes'&&(r.resolution.sheetCancel.raw.indexOf('back')>0||(parseInt(r.rcvd)||0)+(parseInt(r.cancelledQty)||0)<(parseInt(r.exp)||0));}
+function _cxApply(r,mk,bqty){const rec=r.resolution&&r.resolution.sheetCancel;
+  if(!mk){if(rec&&!rec.gone){
+      /* the mark was a mistake: what this rule did, it takes back. Anything a person did is left */
+      if(rec.auto&&(parseInt(r.cancelledQty)||0)===rec.n){r.cancelledQty=0;if(rec.arch)r.archived=false;
+        r.resolution={...r.resolution,sheetCancel:{raw:rec.raw,n:0,gone:1}};return true;}
+      r.resolution={...r.resolution,sheetCancel:{...rec,gone:1,review:'the cancel mark was taken off the sheet'}};return true;}return false;}
+  if(rec&&rec.raw===mk.raw&&!rec.gone)return false;
+  const b=Math.max(1,parseInt(bqty)||1),n=mk.back?0:mk.n/b,cx=parseInt(r.cancelledQty)||0,mine=rec?rec.n:0;
+  const got=(parseInt(r.rcvd)||0)>0||_sentOut(r)>0,st=r.resolution&&r.resolution.state;let why='',auto=0,arch=0;
+  if(mk.back)why='money back, not marked cancelled';
+  else if(mk.odd||n%1)why='the numbers do not fit this line';
+  else if(cx===n&&cx>0)why='';
+  else if(got&&Math.max(parseInt(r.rcvd)||0,_sentOut(r))+n>(parseInt(r.exp)||0))why='some already booked in or sent';   /* b712: 3 in + 2 of 5 cancelled = 5, nothing to ask */
+  else if(st&&st!=='rejected')why='there is an open case on it';
+  else if(cx&&cx!==mine)why='a person already cancelled a different number';
+  else{r.cancelledQty=n;auto=1;if(n>=(parseInt(r.exp)||0)){arch=!r.archived||(rec&&rec.arch)?1:0;r.archived=true;}else if(rec&&rec.arch)r.archived=false;}
+  r.resolution={...(r.resolution||{}),sheetCancel:{raw:mk.raw,n:n||0,...(auto?{auto}:{}),...(arch?{arch}:{}),...(why?{review:why}:{})}};return true;}
 function _syncKeepClosed(existing){
   if(!existing)return false;
   if(existing.resolution&&existing.resolution.state&&existing.resolution.state!=='rejected')return true;
@@ -746,6 +795,7 @@ async function runSheetSync(manual){
       const json=await res.json();
       if(json.error)throw new Error(json.error);
       if(!json.csv)throw new Error('No CSV returned from Edge Function');
+      if(_notASheet(json.csv))return{err:_NO_ACCESS};
       return{csv:json.csv};
     }catch(e){return{err:'Could not fetch sheet: '+(e.message||e)}}
   };
@@ -788,14 +838,26 @@ async function runSheetSync(manual){
     setSheetSyncLog(msg,true);addSyncHistory(msg,false);totalErrors++;continue;
   }
   if(!parsed.length){
-    const msg='['+srcLabel+'] Sheet appears empty';
-    setSheetSyncLog(msg,true);addSyncHistory(msg,false);totalErrors++;continue;
+    /* b709: a new quarter has its headings and no orders yet. That is a good read of an empty tab, not a failure.
+       A tab without the headings is still a failure, and now says so on the Settings page too. */
+    const _hs=parseCSVLine(String(csv).replace(/[\r\n]+/g,' ')).map(_headKey);
+    if(_hs.includes(_headKey(col||'Added To Prep Portal'))&&_hs.includes('sku')){
+      addSyncHistory('['+srcLabel+'] Read fine \u2014 no orders on this tab yet',true,true);
+      recordSyncIssues(srcLabel,[]);
+      continue;
+    }
+    const msg='['+srcLabel+'] This tab came back blank, without its headings';
+    setSheetSyncLog(msg,true);addSyncHistory(msg,false);totalErrors++;
+    recordSyncIssues(srcLabel,[{sku:'\u2014 whole tab \u2014',oid:'',why:'This tab came back blank',
+      detail:'Not even the headings came through, so nothing was checked. Look at the tab name in Settings and at the sheet itself.'}]);
+    continue;
   }
 
   // Find trigger column
   const triggerCol=col||'Added To Prep Portal';
   const headers=parsed.length?Object.keys(parsed[0]).filter(k=>k!=='_csvLine'):[];
-  const triggerFound=headers.includes(triggerCol);
+  _sameHeads(parsed,[triggerCol]);
+  const triggerFound=headers.includes(triggerCol)||triggerCol in parsed[0];
   if(!triggerFound){
     const msg=`[${srcLabel}] ⚠ Trigger column "${triggerCol}" not found in sheet. Headers: ${headers.slice(0,6).join(', ')}${headers.length>6?'…':''}`;
     setSheetSyncLog(msg,true);addSyncHistory(msg,false);totalErrors++;
@@ -803,7 +865,7 @@ async function runSheetSync(manual){
        a log line to say so. Put it where somebody will actually look. */
     recordSyncIssues(srcLabel,[{sku:'\u2014 whole tab \u2014',oid:'',
       why:'The tick column is named wrong',
-      detail:`This source looks for a column called "${triggerCol}", but this tab has no such header. Open the source in Settings and set the Trigger column to the exact header on the sheet \u2014 on the 2026 tracker that is "Added To PrepHub".`}]);
+      detail:`This source looks for a column called "${triggerCol}", but this tab has no such header. Open the source in Settings and set the Trigger column to the exact header on the sheet \u2014 on the 2026 and 2027 sheets that is "Added To PrepHub".`}]);
     continue;
   }
 
@@ -847,7 +909,7 @@ async function runSheetSync(manual){
   const _claimedRows=new Set();   // one existing row can only be claimed by ONE sheet line per pass
 
   window._noOidSeen={};
-  const toAdd=[],toUpdate=[],toDeactivate=[],toReactivate=[];
+  const toAdd=[],toUpdate=[],toDeactivate=[],toReactivate=[],_cxSave=[];
   /* every row the sheet says YES to, and what became of it */
   const _eligible=[],_issues=[];
   const _flag=(sku,oid,why,detail)=>_issues.push({sku:sku||'(blank SKU)',oid:oid||'',why,detail:detail||''});
@@ -970,7 +1032,12 @@ async function runSheetSync(manual){
          somebody to notice the count is wrong three days later. */
       if(qty===0)_flag(sku,oid,'Came through with 0 units',
         'No number in the quantity column for this row, so PrepHub shows 0 expected. Put the quantity on the sheet and sync again.');
-      if(!existing)toAdd.push({fields,syncId});
+      const _mk=_cxYear(row['Date'])?_cxMark(row['Notes'],qty):null;
+      if(existing&&_cxApply(existing,_mk,fields.bun==='Yes'?fields.bqty:1)){existing._dirty=true;_cxSave.push(existing);}
+      {const _c=existing&&existing.resolution&&existing.resolution.sheetCancel;
+       if(_c&&_c.review&&_cxOpen(existing))_flag(sku,oid,'Cancelled on the sheet — needs a look','The sheet says "'+_c.raw+'", but '+_c.review+'. PrepHub changed nothing. Check it and put the numbers right on the row.');}
+      if(!existing)toAdd.push({fields,syncId,_mk});
+      else if(existing.resolution&&existing.resolution.sheetCancel&&!existing.resolution.sheetCancel.gone&&existing.archived){}
       else if(existing.sent==='Yes'||existing.status==='Sent to Amazon'){}  // already sent — never touch
       /* A row someone deliberately closed off must not be resurrected by the
          next sync just because the line is still on the sheet. Before this,
@@ -1132,8 +1199,9 @@ async function runSheetSync(manual){
   }
 
   // ADD
-  const _addRows=toAdd.map(({fields,syncId})=>({fields,row:{uuid:(window.crypto&&crypto.randomUUID?crypto.randomUUID():undefined),_minted:!!(window.crypto&&crypto.randomUUID),id:++nid,sheetSyncId:syncId,...fields,notes:'',rcvd:0,issueType:'',issueQty:0,status:'In-Transit',ship:0,shipId:'',sent:'No',sentDate:'',reimb:'No',pri:'No',archived:false,shipSegments:[],allShipIds:[],createdISO:todayISO(),createdAt:getNowUK(),importedFrom:'Sheet Sync',sheetRow:''}}));
-  _addRows.forEach(x=>rows.push(x.row));
+  const _addRows=toAdd.map(({fields,syncId,_mk})=>({fields,_mk,row:{uuid:(window.crypto&&crypto.randomUUID?crypto.randomUUID():undefined),_minted:!!(window.crypto&&crypto.randomUUID),id:++nid,sheetSyncId:syncId,...fields,notes:'',rcvd:0,issueType:'',issueQty:0,status:'In-Transit',ship:0,shipId:'',sent:'No',sentDate:'',reimb:'No',pri:'No',archived:false,shipSegments:[],allShipIds:[],createdISO:todayISO(),createdAt:getNowUK(),importedFrom:'Sheet Sync',sheetRow:''}}));
+  _addRows.forEach(x=>{if(x._mk)_cxApply(x.row,x._mk,x.fields.bun==='Yes'?x.fields.bqty:1);rows.push(x.row);});
+  for(const r of _cxSave)await saveRow(r);
   /* Failures used to be undone with rows.pop() — fine when saves ran one at a
      time, silently wrong the moment they overlap, because pop() removes
      whatever happens to be last rather than the row that actually failed.
@@ -1439,11 +1507,10 @@ function renderSyncSourcesList(force){
   }
   clearTimeout(_srcOwedT);
   if(!_ssSources.length){el.innerHTML='<div style="font-size:10px;color:var(--text3);padding:8px 0;">No sources configured — click + Add Source</div>';return;}
-  // Two ACTIVE sources sharing one trigger column would double-pull the same
-  // ticked rows from two different sheets — surface that as a clear warning
-  // right on the cards involved, rather than letting it fail silently.
-  const activeCols={};
-  _ssSources.forEach(s=>{if(s.active&&s.col){const k=s.col.trim().toLowerCase();(activeCols[k]=activeCols[k]||[]).push(s.id);}});
+  /* b709: only when it is the SAME sheet and the SAME tab. The 2026 and 2027 sheets both use "Added To PrepHub", and
+     the old warning told Jack to rename one of them, which would have stopped its orders coming in. */
+  const activeCols={},_pulls=s=>_srcTabs(s).map(t=>[_srcSheetId(s),t.toLowerCase(),_headKey(s.col)].join('|'));
+  _ssSources.forEach(s=>{if(s.active&&s.col&&_srcSheetId(s))_pulls(s).forEach(k=>{(activeCols[k]=activeCols[k]||[]).push(s.id);});});
   // Kick off tab discovery per sheet the first time sources render, so the
   // chips grade themselves (and typos surface) without opening the picker.
   _ssSources.forEach(s=>{const sid=_srcSheetId(s);
@@ -1458,11 +1525,10 @@ function renderSyncSourcesList(force){
      untouched, so nothing about what is saved changes. */
   const _live=_ssSources.filter(x=>x.active), _off=_ssSources.filter(x=>!x.active);
   const card=(src,i)=>{
-    const key=(src.col||'').trim().toLowerCase();
-    const clash=src.active&&key&&activeCols[key]&&activeCols[key].length>1;
+    const clash=src.active&&src.col&&_srcSheetId(src)&&_pulls(src).some(k=>(activeCols[k]||[]).length>1);
     return `
     <div style="background:var(--bg3);border:1px solid ${clash?'rgba(248,113,113,.55)':(src.active?'rgba(96,165,250,.4)':'var(--border)')};border-radius:6px;padding:10px 12px;">
-      ${clash?`<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;padding:6px 8px;background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);border-radius:5px;font-size:11px;color:#f87171;font-weight:700;">⚠ Same trigger column as another active source — both will pull the same ticked rows. Give this one its own column.</div>`:''}
+      ${clash?`<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;padding:6px 8px;background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);border-radius:5px;font-size:11px;color:#f87171;font-weight:700;">⚠ Another source already reads this same tab. Remove one of them.</div>`:''}
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
         <input value="${esc(src.label)}" onchange="setSyncSourceField('${src.id}','label',this.value)"
           title="Click to rename this source \u2014 e.g. 2026 Purchase Tracker" class="srcName"
@@ -1548,7 +1614,7 @@ function renderSyncSourcesList(force){
           Reads <b style="color:#60a5fa;">${_srcTabs(src).length?esc(_srcTabs(src).join(', ')):'(no tab set)'}</b>
           from <b>${(()=>{const id=_srcSheetId(src);return id?(id.slice(0,10)+'…'):'(no sheet)';})()}</b>,
           and brings in every row where <b style="color:#4ade80;">${esc(src.col||'Added To Prep Portal')}</b> says <b style="color:#4ade80;">Yes</b>${src.from?` and the date is <b>${esc(src.from)}</b> or later`:''}.
-          Quantity is read from <b>Total units **</b>, falling back to <b>Quanity Bought *</b> when that says N/A.
+          Quantity is read from <b>Total units</b>, or <b>Quanity Bought</b> when that is empty or N/A.
           Rows whose SKU contains a space are treated as notes and skipped.
         </div>
       </div>
@@ -1612,7 +1678,7 @@ async function _fetchTabCsv(sheetId,tab){
   const efUrl=`${SUPA_URL}/functions/v1/sheet-sync?sheetId=${encodeURIComponent(sheetId)}&tab=${encodeURIComponent(tab)}`;
   const res=await fetch(efUrl,{cache:'no-store',headers:{'Authorization':`Bearer ${SUPA_KEY}`}});
   const json=res.ok?await res.json():{error:'http '+res.status};
-  return (json&&json.csv&&!json.error)?String(json.csv):null;
+  return (json&&json.csv&&!json.error&&!_notASheet(json.csv))?String(json.csv):null;
 }
 async function _verifyTab(sheetId,tab){
   const key=sheetId+'|'+tab;
@@ -1814,13 +1880,11 @@ function _renderTabPickerList(id){
 }
 function addSyncSource(){
   const id='src_'+Date.now();
-  // A brand-new source must never silently share a trigger column with an
-  // existing one — that would double-pull the same rows from two sheets.
-  // Give it a unique blank-ish default and flag it for the user to set.
+  /* b709: every year's sheet uses the same tick column, so it is filled in already. With no link and no tab it reads nothing. */
   const n=_ssSources.length+1;
-  _ssSources.push({id,label:'New Source '+n,url:'',tab:'',col:'',active:true});
+  _ssSources.push({id,label:'New sheet '+n,url:'',tab:'',col:'Added To PrepHub',active:true});
   renderSyncSourcesList(true);sheetSyncDirty();
-  toast('New source added — set its own Sheet URL and Trigger column before enabling');
+  toast('New sheet added \u2014 paste its link, add its tab, then press Save sources');
 }
 function removeSyncSource(id){
   if(!confirm('Remove this sync source?'))return;

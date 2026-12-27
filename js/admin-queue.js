@@ -283,7 +283,7 @@ async function raiseQuery(){
 function _amazonRow(r){
   if(!r)return false;
   if(typeof _jackSupplier==='function'&&_jackSupplier(r.sup))return true;
-  return /^\d{3}-\d{7}-\d{7}$/.test(String(r.oid||'').trim());
+  return /^\d{3}-\d{7}-\d{7}$/.test(String(r.oid||'').replace(/^[#\s]+/,'').trim());
 }
 /* saveRow signals failure by RETURNING FALSE, not by throwing — so a plain
    try/catch around it is dead code and the caller sails on to a green toast
@@ -646,10 +646,12 @@ async function undoSend(kind,id){
   if(r.resolution.state!=='asked'){toast('This one is a proposed closure — undo it from the popup','er');return;}
   const keep=r.resolution.chase||null;
   if(keep)keep.log=(keep.log||[]).concat([{at:new Date().toISOString(),by:_who(),what:'Pulled back from Jack'}]);
+  const _off=(typeof _autoOf==='function'&&_autoOf(r))?{autoOff:new Date().toISOString()}:{};   /* b707: not straight back to him */
   const _kq=r.resolution.query||null,_pv=r.resolution.askPrev||null;
   /* b701: back exactly as it was before she asked — his earlier answer with it */
   if(_pv)r.resolution=Object.assign({},_pv,keep?{chase:keep}:{},_kq?{query:_kq}:{});
   else r.resolution=(keep||_kq)?Object.assign({state:'working'},keep?{chase:keep}:{},_kq?{query:_kq,kind:'query',what:'uk-query'}:{}):null;
+  if(r.resolution)Object.assign(r.resolution,_off);
   r._dirty=true;
   try{await _mustSave(r);}catch(e){toast('Didn\'t save — nothing was recorded','er');return;}
   logAudit('Ask withdrawn',r.sku||r.asin||'');

@@ -729,6 +729,7 @@ function _trBookLog(r,base,sent){
   const b=base||{};
   if('qty_received' in sent){
     const was=parseInt(b.qty_received)||0,now=parseInt(sent.qty_received)||0;
+    if(was!==now)try{_bkNote(r.uuid,was);}catch(e){}   /* b708: today's tile */
     if(was!==now)logAudit('Booked in',`${r.sku||r.asin||''} — received ${was} → ${now} · order ${r.oid||'-'} · row ${r.uuid}${b.rcvd_at?' · was stamped '+b.rcvd_at:''}`);
   }
   if(sent.archived===true&&b.archived!==true){
@@ -738,8 +739,34 @@ function _trBookLog(r,base,sent){
 }
 async function saveRow(r){
   const k=_svKey(r),s=_svBusy.get(k)||{n:0,w:[]};s.n++;_svBusy.set(k,s);
-  try{return await _saveRowNow(r);}
+  /* b710: one save at a time per row. Two overlapping saves of one count used to look like two laptops */
+  const run=(s.p||Promise.resolve()).catch(()=>{}).then(()=>_saveRowNow(r));s.p=run;
+  try{return await run;}
   finally{s.n--;if(s.n<=0){if(_svBusy.get(k)===s)_svBusy.delete(k);s.w.splice(0).forEach(f=>{try{f();}catch(e){}});}}
+}
+/* b710: a count only saves if the database still holds the count this laptop started from.
+   "+25" is added to whatever is there now; a typed total that no longer fits stops and says so. */
+async function _saveCount(r,send){
+  if(!r._base)return sb.from('prep_rows').update(send).eq('id',r.uuid).select('id');
+  const _at=t=>{const n=Date.parse(t||'');return isNaN(n)?0:n;};   /* the database writes the same moment another way (+00:00, not Z) */
+  const _add=()=>r._rcvdAdd!=null&&r._rcvdTo===(parseInt(send.qty_received)||0);   /* a real +25, not one left over from before */
+  for(let i=0;i<6;i++){
+    const was=(r._base&&r._base.qty_received);
+    let q=sb.from('prep_rows').update(send).eq('id',r.uuid);
+    q=was==null?q.is('qty_received',null):q.eq('qty_received',was);
+    const res=await q.select('id');
+    if(res.error){r._addUnsure=true;return res;}          /* no answer: it may or may not have landed */
+    if(res.data&&res.data.length){r._addUnsure=false;return res;}
+    const cur=await sb.from('prep_rows').select('*').eq('id',r.uuid).maybeSingle();
+    if(cur.error)return{data:null,error:cur.error};
+    if(!cur.data)return{data:[],error:null};
+    const now=parseInt(cur.data.qty_received)||0;
+    if(_at(send.rcvd_at)&&_at(cur.data.rcvd_at)===_at(send.rcvd_at)&&now===(parseInt(send.qty_received)||0)){r._addUnsure=false;r._rcvdAdd=null;r._base.qty_received=cur.data.qty_received;continue;}   /* ours landed, the reply was lost: go round again so the rest of this save goes too */
+    if(now===(parseInt(was)||0)){r._base.qty_received=cur.data.qty_received;continue;}   /* blank and 0 are the same count */
+    if(!_add()||r._addUnsure){const s2=cur.data;r._addUnsure=false;r._base=null;Object.assign(r,dbToRow(s2));_setBase(r,s2);return{data:null,error:null,conflict:{now}};}
+    r.rcvd=Math.max(0,now+r._rcvdAdd);r._rcvdTo=r.rcvd;send.qty_received=r.rcvd;r._base.qty_received=cur.data.qty_received;
+  }
+  return{data:null,error:{message:'the count kept changing, please try again'}};
 }
 async function _saveRowNow(r){
   _lastSaveErr=null;
@@ -812,7 +839,11 @@ async function _saveRowNow(r){
       const send=_diff?Object.fromEntries(Object.keys(_diff).filter(k=>k in data).map(k=>[k,data[k]])):data;
       delete send.id;try{_sent=JSON.parse(JSON.stringify(send));}catch(e){_sent=send;}   /* b665: copied as sent */
       if(!Object.keys(send).length)return Promise.resolve({data:[{id:r.uuid}],error:null});
-      return sb.from('prep_rows').update(send).eq('id',r.uuid).select('id');});
+      if(!('qty_received' in send))return sb.from('prep_rows').update(send).eq('id',r.uuid).select('id');
+      return _saveCount(r,send).then(x=>{if(_sent&&'qty_received' in send)_sent.qty_received=send.qty_received;return x;});});   /* a +25 can end up as 35 */
+    if(res.conflict){_lastSaveErr={message:'conflict: the count was changed on another laptop'};r._dirty=false;setSyncStatus('synced');
+      toast(`${r.sku}: another laptop has already saved ${res.conflict.now}. Nothing was changed. Check the pile and enter it again.`,'er');
+      try{rtRepaint();}catch(e){}return false;}
     if(!res.error&&(!res.data||res.data.length===0)){
       // The uuid didn't match any DB row. Insert a fresh one and adopt its id
       // so future saves update correctly.
@@ -854,6 +885,7 @@ async function _saveRowNow(r){
   /* the database now holds what we sent — nothing else about the row changes */
   if(_sent){try{_trBookLog(r,r._base,_sent);}catch(e){}}   /* b681: before the base moves on */
   if(_sent)_setBase(r,Object.assign({},r._base||{},_sent));
+  if(_sent&&'qty_received' in _sent){const more=(parseInt(r.rcvd)||0)-(parseInt(_sent.qty_received)||0);r._rcvdAdd=(r._rcvdAdd!=null&&more)?more:null;}   /* more was added while this one was saving */
   // Keep _dirty TRUE briefly so Supabase's realtime echo of THIS write
   // (which can arrive a few hundred ms after the update commits) doesn't
   // overwrite our fresh local value and snap the status back. Clear it on a
@@ -1214,9 +1246,12 @@ function _rtMergeUpdate(i,incoming){
     });
     Object.assign(incoming,keep);
   }
-  _setBase(incoming,inCols);
-  incoming._dirty=mine._dirty;
-  rows[i]=incoming;
+  /* b710: the SAME object is kept. Swapping it left a save already on its way holding the old one, so the count it
+     worked out never reached the screen and the next save put the wrong number back. A count typed here but not yet
+     saved keeps the count it started from, so the save still sees that the other laptop moved it. */
+  const dirty=mine._dirty;
+  Object.assign(mine,incoming);mine._dirty=dirty;
+  _setBase(mine,pending.includes('qty_received')?Object.assign({},inCols,{qty_received:myBase.qty_received}):inCols);
   return 'merged';
 }
 function setupRealtime(){

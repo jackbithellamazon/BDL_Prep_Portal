@@ -274,6 +274,83 @@ function _askIsSlippedDate(r){
   if(isNaN(asked.getTime()))return true;
   return !(ukDayISO(asked)>String(r.expectedDelivery).slice(0,10));     /* asked after the promised UK day → a new question */
 }
+/* b707 (Jack, 22 Dec): stop orders getting stuck. Three hand-overs, each only a question landing on HIS list — nothing
+   closes, no count moves:
+     late  — a late Amazon order nobody has asked him about. Sarah's only button was "Send to Jack", so it comes by itself.
+     shop  — a shop Sarah has chased twice with no reply, or 7 days after she first contacted them.
+     becki — an Amazon order Becki has been looking for for 7 days: he claims it.
+   Stays where it is: anything Jack has answered, a warehouse question, an open claim, a flag, a promised date (running or
+   slipped), a snooze, and a row SellerFuse shows already went (Sarah closes that one herself). */
+const SHOP_CHASES=2;
+const _daysAgo=t=>{const x=new Date(t||0).getTime();return isNaN(x)||!x?0:Math.floor((Date.now()-x)/864e5);};
+function _orderAgeDays(r){
+  const[dd,mm]=String((r&&r.date)||'').split('/');if(!dd||!mm)return 0;
+  const t=new Date();let d=new Date(`${t.getFullYear()}-${mm.padStart(2,'0')}-${dd.padStart(2,'0')}`);
+  if(isNaN(d))return 0;if(d>t)d.setFullYear(d.getFullYear()-1);return Math.floor((t-d)/864e5);
+}
+/* what a shop case has had since Jack last answered it (or Sarah pulled it back): first contact, and chases */
+function _shopChase(c){
+  const L=(c&&c.log)||[];let from=0;
+  L.forEach((l,i)=>{if(/^(Jack answered|Pulled back)/.test(String(l.what||'')))from=i+1;});
+  const M=L.slice(from).filter(l=>/^(Contacted the supplier|Chased again)/.test(String(l.what||'')));
+  return{days:M.length?_daysAgo(M[0].at):0,chases:M.filter(l=>/^Chased again/.test(l.what)).length,first:M.length?M[0].at:''};
+}
+function _handTo(r){
+  if(!r||r.archived||!(_owedUnits(r)>0))return null;
+  const q=r.resolution||{},st=q.state||'',amz=typeof _amazonRow==='function'&&_amazonRow(r);
+  if(typeof _isAmzDel==='function'&&_isAmzDel(r)){
+    const a=q.amzDelivered;if(!amz||a.kind==='leftover'||st==='asked'||st==='proposed')return null;
+    const d=_daysAgo(a.at);return d>=TM.beckiDays?{kind:'becki',days:d}:null;}
+  if(st&&st!=='working')return null;
+  if(q.autoOff&&_daysAgo(q.autoOff)<7)return null;                                  /* Sarah pulled it back */
+  if(typeof _ukQuery==='function'&&_ukQuery(r))return null;
+  if(_openClaims(r).length||_liveFlag(r)||_partShipStale(r))return null;
+  if(typeof _offPrepSheet==='function'&&_offPrepSheet(r))return null;
+  if(r.chaseSnoozeUntil&&new Date()<new Date(r.chaseSnoozeUntil))return null;
+  if(typeof _parkedOnDate==='function'&&_parkedOnDate(r))return null;
+  const c=q.chase||null,step=(c&&c.step)||'';
+  if(!amz){
+    if(!c||c.path!=='never-arrived'||step!=='waiting')return null;
+    const s=_shopChase(c);
+    return s.first&&(s.days>=TM.shopDays||s.chases>SHOP_CHASES)?{kind:'shop',days:s.days,chases:Math.min(s.chases,SHOP_CHASES)}:null;}
+  if(r.delivered==='Yes'||(c&&c.path&&c.path!=='never-arrived')||(step&&step!=='to-jack'))return null;
+  const lim=r.subSave==='Yes'?TM.ssLateDays:TM.lateDays,age=_orderAgeDays(r);
+  if(!(_prepRowLate(r)||(_partOverdue(r)&&age>lim)))return null;
+  try{const v=typeof sfLateFor==='function'?sfLateFor(r):null;if(v&&(v.state==='shipped'||v.state==='other'))return null;}catch(e){}
+  return{kind:'late',days:age};
+}
+/* never on half-loaded data: the archive in, and SellerFuse read (or 30 seconds gone without it) */
+function _handReady(){
+  if(window._handOff)return false;
+  return rows.length>0&&(typeof _historyReady==='undefined'||_historyReady)&&((typeof SFRUN!=='undefined'&&!!SFRUN)||performance.now()>30000);
+}
+function _autoHand(r){
+  if(!_handReady())return false;
+  let h=null;try{h=_handTo(r);}catch(e){}if(!h)return false;
+  const now=new Date().toISOString(),q=r.resolution||{},owe=_owedUnits(r);
+  const ch=Object.assign({path:'never-arrived',step:'',due:''},q.chase||{});
+  const say=what=>{ch.log=(ch.log||[]).concat([{at:now,by:'PrepHub',what}]);};
+  const base={state:'asked',kind:'check',note:'',by:'PrepHub',at:now,auto:{kind:h.kind,at:now,days:h.days},autoOff:undefined,chase:ch};
+  if(h.kind==='late'){ch.step='to-jack';ch.due='';
+    say(`${h.days} days since the order — late, so straight to Jack to check the Amazon account`);
+    r.resolution=Object.assign({},q,base,{what:'jack-check',ask:'Has Amazon delivered it?'});
+  }else if(h.kind==='shop'){
+    const why=h.days>=TM.shopDays?`${h.days} days since Sarah first contacted them`:`chased ${h.chases} times, no reply`;
+    say(`The shop hasn’t sorted it — ${why}. To Jack`);
+    r.resolution=Object.assign({},q,base,{what:'jack-check',ask:`The shop hasn’t sorted it — ${why}`});
+  }else{
+    say(`With Becki ${h.days} days and not found — to Jack to raise with Amazon`);
+    r.resolution=Object.assign({},q,base,{what:'amz-missing',ask:`Amazon say delivered — ${h.days} days with Becki and not found. Raise it with Amazon.`,
+      amzDelivered:Object.assign({},q.amzDelivered,{done:{by:'PrepHub',at:now,how:'timed-out',days:h.days}})});
+    const d=(q.ordChk||{}).done;
+    if(d&&q.amzDelivered.how==='order-check')r.resolution.ocClaim={at:now,miss:d.miss,moved:d.moved,cx:d.cx,owed0:d.owed0!=null?d.owed0:owe};
+  }
+  r._dirty=true;
+  debounce('hand_'+(r.uuid||r.id),()=>{_saveOk(r).then(ok=>{if(ok)try{logAudit('Handed to Jack by itself',`${r.sku||r.asin||''} — ${r.resolution&&r.resolution.ask||h.kind}`);}catch(e){}}).catch(()=>{});},1500);
+  return true;
+}
+/* his card says it came by itself, and why — only while that hand-over is still the question */
+function _autoOf(r){const q=(r&&r.resolution)||{};return q.state==='asked'&&q.auto&&q.auto.at===q.at?q.auto:null;}
 function _rowOwner(r){
   if(!r)return{owner:'none',finished:true,why:'no row'};
   const res=r.resolution||null,st=(res&&res.state)||'';
