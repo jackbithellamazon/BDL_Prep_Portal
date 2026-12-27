@@ -575,3 +575,45 @@ html.light-mode .tfu thead th{background:#d8dde3;}
 .tfu .tfuOid{white-space:normal;overflow-wrap:anywhere;}
 .tfu .tfuDue input[type=date]{box-sizing:border-box;font-size:11.5px;padding:5px 6px;}
 .tfu select{max-width:100%;}
+
+/* b710: account in big letters, to match the parcel label; the Booking in view */
+#prepTable .s-acct{font-size:14px;font-weight:800;color:var(--text);margin-top:2px;line-height:1.25;}
+#prepTable .s-cx{display:inline-block;margin-top:3px;font-size:11px;font-weight:700;color:#fbbf24;}
+#prepTable .bkNotes{display:none;font-size:12px;color:var(--text2);white-space:normal;line-height:1.45;margin-top:3px;}
+#prepTable .bkNotes>div{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.bkBtn{padding:5px 10px;background:var(--bg2);border:1px solid rgba(96,165,250,.4);color:#60a5fa;border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;}
+.bkBtn.on{background:rgba(96,165,250,.18);}
+.bkBtn.go{background:rgba(74,222,128,.13);border-color:rgba(74,222,128,.4);color:#4ade80;}
+#page-prep>.toolbar #prepAcctF{width:112px;}#page-prep>.toolbar #prepStF{width:118px;}#page-prep>.toolbar #prepSortF{width:84px;}
+#page-prep.bkView #prepTable{min-width:0;}
+#page-prep.bkView #prepTable .bkNotes{display:block;}
+#page-prep.bkView #prepTable tr>:nth-child(n+13):not([colspan]){display:none;}
+
+/* b710: one set of sizes on a line (13 to read first, 12 for the rest, 11 for the small print);
+   SAS sits beside the ASIN; the copy icon follows the words so nothing is pushed in */
+#prepTable .s-title,#prepTable .s-acct{font-size:13px;font-weight:700;}
+#prepTable .s-date,#prepTable .s-oid,#prepTable .s-asin,#prepTable .s-sku{font-size:12px;font-weight:600;letter-spacing:0;font-family:var(--sans);font-variant-numeric:tabular-nums;}
+#prepTable .s-date .s-sup{font-size:11px;font-weight:500;color:var(--text2);margin-left:6px;}
+#prepTable .s-acct{margin-top:0;}
+#prepTable .s-title>svg,#prepTable .s-asin>svg,#prepTable .s-sku>svg{order:2;}
+#prepTable td.td-left .s-titleTxt{flex:0 1 auto;}
+#prepTable .s-idline{display:flex;align-items:center;gap:6px;}
+#prepTable .s-idline .sas-btn{font-size:10px;padding:2px 6px;line-height:1.3;}
+#prepTable tr>:nth-child(4):not([colspan]){display:none;}
+/* b710: headings no wider than what is under them; the Issues chips sit side by side instead of one per line */
+#prepTable thead th{letter-spacing:.4px;font-size:11px;padding-left:6px;padding-right:6px;}
+#prepTable th:nth-child(7),#prepTable td:nth-child(7){width:56px;max-width:56px;}
+#prepTable th:nth-child(8),#prepTable td:nth-child(8),#prepTable th:nth-child(10),#prepTable td:nth-child(10),#prepTable th:nth-child(13),#prepTable td:nth-child(13){padding-left:4px;padding-right:4px;}
+#prepTable td:nth-child(12)>div:not([class]){display:inline-flex!important;margin:2px!important;vertical-align:middle;}
+#prepTable td:nth-child(12)>div:not([class])>button{margin:0;}
+#prepTable td:nth-child(12) .qryAsk,#prepTable td:nth-child(12) .pIssB{min-height:24px!important;padding:3px 10px!important;font-size:11px!important;vertical-align:middle;}
+#prepTable td:nth-child(12) .qryTag{margin:2px auto;font-size:10.5px;letter-spacing:0;font-weight:600;}
+#prepTable td:nth-child(12) .asinChk{margin:2px;}
+#prepTable .ockDay{cursor:pointer;text-decoration:underline dotted;}
+/* Booking in: the big number tiles make way for lines; ASIN and SKU share a line, because the product column is wide there */
+#page-prep.bkView #prepStats{display:none;}
+#page-prep.bkView #prepTable td.td-left .stack{flex-direction:row;flex-wrap:wrap;gap:2px 14px;}
+#page-prep.bkView #prepTable td.td-left .stack>*{width:100%;}
+#page-prep.bkView #prepTable td.td-left .stack>.s-idline,#page-prep.bkView #prepTable td.td-left .stack>.s-sku{width:auto;}
+#page-prep.bkView #prepTable .s-title{max-width:none;}
+#page-prep>.toolbar{align-items:flex-start!important;}

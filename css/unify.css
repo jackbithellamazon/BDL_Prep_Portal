@@ -1349,3 +1349,30 @@ input[type="date"]{font-family:var(--sans)!important;font-variant-numeric:tabula
 .orSec .sfLine{grid-template-columns:104px minmax(0,1fr) 84px minmax(212px,auto);}
 .orSec .sfNums{font-weight:800;font-size:13px;color:var(--text);text-align:right;}
 @media(max-width:900px){.orSec .sfLine{grid-template-columns:1fr;}.orSec .sfNums{text-align:left;}}
+/* ── b707 ── */
+.jkTenBar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 2px 10px;padding:9px 14px;border:1px solid var(--border);border-left:3px solid #60a5fa;border-radius:9px;background:var(--bg2);font-size:12.5px;font-variant-numeric:tabular-nums;}
+.jkTenBar b{font-weight:800;color:var(--text);}
+.jkTenBar span{color:var(--text2);font-weight:600;margin-right:auto;}
+.jkTenBar .csAct{margin:0;}
+.jkAuto{margin:0 0 5px;font-size:11.5px;line-height:1.5;color:var(--text2);}
+.jkAuto b{color:#93c5fd;}
+.jkMoneyMod{max-width:400px!important;}
+.jkMoneyMod .mb{display:flex;flex-direction:column;gap:8px;padding:14px 16px 16px;}
+.jkMoneyP{font-size:13.5px;font-weight:800;line-height:1.35;color:var(--text);}
+.jkMoneyS{font-size:11.5px;font-weight:600;color:var(--text2);margin-bottom:4px;font-variant-numeric:tabular-nums;}
+.jkMoneyMod .csAct{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin:0;padding:10px 14px;text-align:left;font-size:13px;border-radius:9px;}
+.jkMoneyMod .csAct span{font-size:11px;font-weight:600;opacity:.8;}
+/* Jack's 32-inch screen: 13px text on a 2,560px page, and rows stretched right across it. Everything is drawn bigger, and
+   the card pages stop at a readable width. Nothing below 1,900px is touched — laptops are exactly as they were. */
+@media(min-width:1900px){
+  :root{--big:1.15;}
+  .main,.sb,.overlay>*,.toasts,.rowmenu>*,.jkRowMenu>*,.usedInPop>*,.recPickPop>*{zoom:var(--big);}
+  .modal,.mod,.pcMod{max-height:calc(88vh / var(--big));}
+  .tfuScroll{max-height:calc(100vh / var(--big) - 250px);}
+  #page-recovery .recBody.hasDrawer .recDrawer{max-height:calc(100vh / var(--big) - 110px);}
+  .setBody{min-height:calc(100vh / var(--big) - 120px);}
+  #page-lavarion .q4DropIn{max-width:calc(100vw / var(--big) - 80px);}
+  #page-prep{zoom:calc(1 / var(--big));}   /* 15 columns — on a 1,920 screen they only just fit as they are */
+  #jackWrap>*,#adminWrap>*{max-width:1640px;margin-left:auto!important;margin-right:auto!important;}
+}
+@media(min-width:2400px){:root{--big:1.3;}#page-prep{zoom:.88;}}
