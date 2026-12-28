@@ -629,8 +629,8 @@ function renderJack(){
         <h2 style="margin:0;">Jack's Admin</h2>
         <p style="margin:0;">${needsAll.length?`${needsAll.length} thing${needsAll.length===1?'':'s'} need your answer — ${_ten&&!_jkSortPicked?`today’s ${fmt(_ten.n)} biggest first`:_jkSort==='oldest'?'oldest first':_jkSort==='newest'?'newest first':'in the order you picked'}, work top to bottom.`:'Nothing needs your answer. Nobody is blocked on you.'}</p>
         ${_jkCounts.esc?`<span style="font-size:12px;font-weight:800;color:#f87171;white-space:nowrap;cursor:pointer;" onclick="_jkKind='esc';renderJack();" title="We think something is wrong — the check disagrees. They are pinned to the top.">&#9888; ${fmt(_jkCounts.esc)} escalation${_jkCounts.esc===1?'':'s'} at the top</span>`:''}
-        ${window._jkSince&&(window._jkSince.res||window._jkSince.newIn)?`<span style="font-size:11px;font-weight:700;color:#93c5fd;white-space:nowrap;">Since you last looked: <b style="color:#4ade80;">${fmt(window._jkSince.res)}</b> resolved · <b>${fmt(window._jkSince.newIn)}</b> new</span>`:''}
-        <span style="margin-left:auto;font-size:11px;font-weight:700;color:var(--text2);white-space:nowrap;" title="The last 7 days at a glance">This week: <b style="color:#4ade80;">${fmt(_res7.length)}</b> resolved · <b style="color:#4ade80;">${fmtGBP2(_rec7)}</b> recovered · <b style="color:#93c5fd;">${fmt(_new7)}</b> new</span>
+        ${window._jkSince&&(window._jkSince.res||window._jkSince.newIn)?`<span style="font-size:11px;font-weight:700;color:#e7e5e4;white-space:nowrap;">Since you last looked: <b style="color:#4ade80;">${fmt(window._jkSince.res)}</b> resolved · <b>${fmt(window._jkSince.newIn)}</b> new</span>`:''}
+        <span style="margin-left:auto;font-size:11px;font-weight:700;color:var(--text2);white-space:nowrap;" title="The last 7 days at a glance">This week: <b style="color:#4ade80;">${fmt(_res7.length)}</b> resolved · <b style="color:#4ade80;">${fmtGBP2(_rec7)}</b> recovered · <b style="color:#e7e5e4;">${fmt(_new7)}</b> new</span>
       </div>
       <div class="jkKpis" style="width:100%;display:flex;gap:9px;">
         ${kpi(fmt(needsAll.length),'need your answer',needsAll.length?(oldest>=2?'bad':'hot'):'ok')}
@@ -650,16 +650,16 @@ function renderJack(){
           _mrow('Gone quiet — chase overdue',_ps.quiet?fmt(_ps.quiet)+(_ps.quietOld?' · '+_ps.quietOld+'d':''):'0',_ps.quiet?'#ef4444':'#4ade80','Chases past their 2-working-day due — your tell-Sarah number. Click Nudge below to flag them all.',"goPage('admin',null)"),
           _mrow('Refunds to raise',fmt((owed||[]).length),'#34d399'),
           _mrow('Replacements promised',fmt(_ps.replacement),'#c084fc'),
-          _mrow('Parked on a date',fmt(_ps.parked),'#93c5fd')]
+          _mrow('Parked on a date',fmt(_ps.parked),'#e7e5e4')]
           .concat(_ps.quiet?[`<button class="csAct warn" style="margin-top:4px;" onclick="jackNudgeQuiet()" title="Writes 'Jack flagged this — chase it today' into every overdue chase's log — it shows on her rows immediately">&#9889; Nudge Sarah — flag all ${fmt(_ps.quiet)}</button>`]:[]))}
         ${_mpanel("SARAH'S PAGE",'var(--text3)',[
-          _mrow('Open on her queue',fmt(_sq.length),_sq.length>25?'#fbbf24':'#93c5fd','Open her page',"goPage('admin',null)"),
+          _mrow('Open on her queue',fmt(_sq.length),_sq.length>25?'#fbbf24':'#e7e5e4','Open her page',"goPage('admin',null)"),
           _mrow('Tied up',fmtGBP2(_sqVal),'#fbbf24'),
           _mrow('Never opened by her',fmt(_sqNew),_sqNew>8?'#ef4444':_sqNew?'#fbbf24':'#4ade80','Rows with no open, no triage, no action — probably not seen. Click to open her page.',"goPage('admin',null)"),
-          _mrow('Oldest row',_sqOld?_sqOld+'d':'—',_sqOld>30?'#ef4444':'#93c5fd'),
+          _mrow('Oldest row',_sqOld?_sqOld+'d':'—',_sqOld>30?'#ef4444':'#e7e5e4'),
           ])}
         ${_mpanel('LAST 30 DAYS','var(--text3)',[
-          _mrow('Issues raised',fmt(_raised30),'#93c5fd'),
+          _mrow('Issues raised',fmt(_raised30),'#e7e5e4'),
           _mrow('Resolved',fmt(_res30.length),'#4ade80'),
           _mrow('Recovered — processed',fmtGBP2(_rec30),'#4ade80'),
           _mrow('Stuck over 30d (not gated)',fmt(_stuck30),_stuck30?'#ef4444':'#4ade80')])}
