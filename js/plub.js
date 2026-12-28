@@ -15,7 +15,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 window.LV3=(function(){
 'use strict';
-const BUILD='v58.0 · lav3 · 2026-12-26 · b709';
+const BUILD='v58.4 · lav3 · 2026-12-28 · b713';
 console.log('[PLUB] build',BUILD);
 
 let READY=false;          // true once the new tables are confirmed to exist
@@ -241,7 +241,7 @@ async function reloadData(){
     await null;   /* b701: the return below ran before _reloading was set, so it was never cleared — one change arriving while
                      a popup was open and this laptop stopped picking up anybody else's PLUB changes until a refresh */
     try{
-      if(document.querySelector('#lav3Ov1.on,#lav3Ov2.on')){clearTimeout(_rtT);_rtT=setTimeout(()=>{reloadData();},8000);return false;}   // never under an open window — once it shuts
+      if(document.querySelector('#lav3Ov1.on,#lav3Ov2.on')||(Date.now()-_acBoxAt<120000&&document.hasFocus()&&document.activeElement&&document.activeElement.closest('#lav3View .acDateBox'))){clearTimeout(_rtT);_rtT=setTimeout(()=>{reloadData();},8000);return false;}   // never under an open window — once it shuts
       if(_pushing)await _pushing;
       if(_dirty||LAYERS.some(l=>!l.uuid&&!l._failed)||PURCH.some(p=>!p.uuid&&!p._failed))await pushNow();
       if(window._lv2HasUnsaved())return false;
@@ -759,8 +759,8 @@ function doUndo(){
   D=JSON.parse(_undoState);_undoState=null;
   cm('lav3Ov1');cm('lav3Ov2');render();toast('Undone','ok');
 }
-function om(id){const e=$(id);if(e){e.classList.add('on');e.classList.add('open');}}
-function cm(id){const e=$(id);if(e){e.classList.remove('on');e.classList.remove('open');}}
+function om(id){const e=$(id);if(e){delete e.dataset.typed;e.classList.add('on');e.classList.add('open');}}
+function cm(id){const e=$(id);if(e){delete e.dataset.typed;e.classList.remove('on');e.classList.remove('open');}}
 function logIt(k,txt){D.log.unshift({t:new Date().toISOString(),k,txt,who:(window.currentUserName||'someone')});
   if(D.log.length>4000)D.log.length=4000;saveState();
   /* b695 audit: the shared log keeps only the newest 300 lines, so PLUB's history fell off in days. Every line now
@@ -796,14 +796,35 @@ const onHand=o=>arrLayers(o).reduce((s,l)=>s+l.rem,0);
 /* 20 Dec 2026 (Jack: "order 10 cases of X ... 168 units"; the list is a MINIMUM; show why): the buy card
    says cases first, units after, and one line of working per part so the number can be checked. */
 function _buyQtyTxt(Ln){const cq=Ln.caseQty,n=Ln.buyQty||0;
-  return (cq>1&&Ln.cases)?`<b>${fmt(Ln.cases)} case${Ln.cases===1?'':'s'}</b> of ${fmt(cq)} (${fmt(n)} units) ×`:`<b>${fmt(n)}</b> ×`;}
+  /* Jack, 28 Dec: "just say buy a minimum of x" */
+  return (cq>1&&Ln.cases&&supModeOf(Ln.sup)!=='collect')?`Minimum <b>${fmt(Ln.cases)} case${Ln.cases===1?'':'s'}</b> of ${fmt(cq)} (${fmt(n)} units)`:`Minimum <b>${fmt(n)}</b>`;}
 function _buyWork(lines){try{
-  const out=(lines||[]).slice(0,4).map(Ln=>{const nm=esc(Ln.o.name);
-    if(Ln.raised)return `${nm}: ${fmt(Ln.sendUnits||0)} needed for sends held up right now${(Ln.sendFor&&Ln.sendFor.length)?' ('+esc([...new Set(Ln.sendFor)].slice(0,3).join(', '))+')':''}`;
-    return `${nm}: need ${fmt(Ln.want||0)} for cover + safety − ${fmt(Ln.projAtArrival||0)} here, in hampers or coming = ${fmt(Ln.needRaw||0)}`;});
-  return out.length?'<br><span class="acxSrc">Minimum to order. '+out.join(' · ')+'</span>':'';}catch(e){return '';}}
+  const out=(lines||[]).map(Ln=>{const nm=esc(Ln.o.name);
+    if(Ln.raised)return `${nm}: ${fmt(Ln.sendMiss||0)} more needed for sends held up right now${(Ln.sendFor&&Ln.sendFor.length)?' ('+esc([...new Set(Ln.sendFor)].slice(0,3).join(', '))+')':''}`;
+    return `${nm}: we need ${fmt(Ln.want||0)}. About ${fmt(Ln.projAtArrival||0)} will be left when this lands. Buy at least ${fmt(Math.min(Ln.buyQty||0,Math.max(0,(Ln.want||0)-(Ln.projAtArrival||0))))}`;});
+  return out.length?'<span class="acxSrc">Minimum to order. '+out.join(' · ')+'</span>':'';}catch(e){return '';}}
+function lastPaid(c,sup){const ls=(c.layers||[]).filter(l=>{const n=(l.sup||'').trim();
+    return n&&!_SUP_JUNK.test(n)&&!l.short&&!l.writtenOff&&l.cost>0;}).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+  const l=ls.find(x=>_supKey(x.sup)===_supKey(sup))||ls[0];return l?l.cost:0;}
+const onWorkDay=iso=>isWorkDay(new Date(iso+'T00:00:00'))?iso:workDaysAfter(iso,1);
+function _buyRows(lines){const _mx=Math.max(0,...lines.map(L=>L.lead||0)),_own=lines.some(L=>(L.lead||0)<_mx-3)&&supModeOf((lines[0]||{}).sup)!=='collect';return `<div class="acBuy">${lines.map(L=>{const c1=lastPaid(L.o,L.sup)||avgCost(L.o)||0,n=[];
+  if(L.grp==='add')n.push(`add to this order — needed for ${esc([...new Set(L.shortFor||[])].slice(0,2).join(', '))}`);
+  if(L.topUp)n.push(`on top of ${fmt(L.pendQty)} already coming`);
+  if(L.pendNoEta>0)n.push(`${fmt(L.pendNoEta)} more on order with no date`);
+  const cs=L.caseQty>1&&L.cases&&supModeOf(L.sup)!=='collect';let tip='';
+  if(cs)n.unshift(`${fmt(L.buyQty)} units`);
+  if(supModeOf(L.sup)==='collect'&&L.buyQty>0){const f=addCalDays(dayISO(),-60),g=(L.o.layers||[]).filter(l=>_supKey(l.sup)===_supKey(L.sup)&&String(l.date||'').slice(0,10)>=f).reduce((t,l)=>t+(+l.ord||+l.qty||0),0);
+    if(g<L.buyQty/2)n.push(`${esc(L.sup)} gave ${g?'only '+fmt(g):'none'} in the last 60 days`);}
+  if(_own)n.push(`here about ${dshort(onWorkDay(addCalDays(dayISO(),L.lead||0)))}`);
+  if(/^hamper box$/i.test(String(L.o.name).trim())&&!(L.o.layers||[]).some(l=>/alibaba|china/i.test(l.sup||'')&&String(l.date||'')>'2026-12-28'))n.push('more are coming from China, no date yet');
+  if(L.tickLate)n.push('ticked, but not on the sheet yet');
+  {const l=(L.o.layers||[]).filter(x=>x.sup&&!_SUP_JUNK.test(String(x.sup).trim())&&x.date&&!x.ofOrd).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];
+    if(l)n.push(`last bought ${fmt(+l.ord||+l.qty||0)} on ${dshort(l.date)}${_supKey(l.sup)!==_supKey(L.sup)?' from '+esc(l.sup):''}`);if(l&&l.oid&&l.oid!=='—')tip='Order '+l.oid;}
+  return `<div class="acBuyRow"><b>${cs?_buyQtyTxt(L).replace(/ \([^)]*units\)$/,''):_buyQtyTxt(L)}</b><span>${esc(L.o.name)}${n.length?`<small${tip?` title="${esc(tip)}"`:''}>${n.join(' · ')}</small>`:''}</span><i>${c1?`£${c1.toFixed(2)} each · ${gbp(L.buyQty*c1)}`:'no price saved'}</i>${lines.length>1?`<button class="btn sm ghost acOne" title="Only this part is ordered: it comes off the list, the others stay" onclick="LV3.acDone('done_${_supKey(L.sup)}','${L.o.id}')">Ordered</button>`:''}</div>`;}).join('')}</div>`;}
 const _lnComing=l=>!l.arr&&!l.writtenOff&&(!l.short||!!(l.repl&&(+l.repl.qty||0)>0));
-const onOrder=o=>(o.layers||[]).filter(l=>_lnComing(l)).reduce((s,l)=>s+l.qty,0);
+/* b713: a short line with a replacement agreed is only coming as far as the replacement goes, not the whole shortfall */
+const _lnDue=l=>l.short?Math.min(+l.qty||0,+((l.repl||{}).qty)||0):(+l.qty||0);
+const onOrder=o=>(o.layers||[]).filter(l=>_lnComing(l)).reduce((s,l)=>s+_lnDue(l),0);
 /* 22 Oct 2026: a written-off remainder is closed, not coming — Dove MD ×2 (Superdrug,
    2 Aug, written off) still read "On the way in · waiting 81d" in the product popup.
    Every "still to come" list skips write-offs, like onOrder and inboundAll already did. */
@@ -1776,8 +1797,15 @@ function emptyDaysIn(p,days,endISO){
   const ls=(D.settings.sfLastSold||{})[p.asin]||null;
   (D.settings.stockOuts||[]).forEach(r=>{if(String(r.asin||'').toUpperCase()!==a||r.kind!=='out'||!r.from)return;
     let f=r.from>start?r.from:start;
-    if(!r.to&&ls&&ls>=r.from){const f2=addCalDays(ls,1);if(f2>f)f=f2;}const t=(r.to&&r.to<end)?r.to:end;
-    for(let i=0;f<=t&&i<400;i++,f=addCalDays(f,1))if(!seen[f]){seen[f]=1;n++;}});
+    /* b713: three or more counts of 0 before that sale = a real gap, whatever sold on the day it landed */
+    const gap=!r.to&&ls&&ls>=r.from&&!upliftOf(p)&&((D.settings.amzHist||{})[p.asin]||[]).filter(e=>e[0]>=r.from&&e[0]<ls&&!(e[1]>0)).length>=3;
+    if(!gap&&!r.to&&ls&&ls>=r.from){const f2=addCalDays(ls,1);if(f2>f)f=f2;}const t=(r.to&&r.to<end)?r.to:end;
+    for(let i=0;f<=t&&i<400;i++,f=addCalDays(f,1))if(!seen[f]&&!(gap&&(f===ls||((D.settings.sfDays||{})[f]||{})[a]>0))){seen[f]=1;n++;}});
+  /* b713: the record can miss a gap (Autosol Kit: counted 0 for three weeks, the record said 3 days, so it read 0.3 a day, not 2). Three
+     Amazon counts of 0 in a row are an empty spell too. Only once it is back on sale (a line still empty has its own open record), not for gift lines: those sell on from reserved stock while the count says 0. */
+  if(_liftOn&&atAmz(p)>0&&!upliftOf(p)){const G=D.settings.sfDays||{};let run=[];const end_=()=>{if(run.length>=3)for(let f=run[0]>start?run[0]:start,t=run[run.length-1]<end?run[run.length-1]:end,i=0;f<=t&&i<400;i++,f=addCalDays(f,1))
+      if(!seen[f]&&!(G[f]&&G[f][a]>0)){seen[f]=1;n++;}run=[];};
+    ((D.settings.amzHist||{})[p.asin]||[]).forEach(e=>{if(e[1]>0)end_();else run.push(e[0]);});end_();}
   return Math.min(n,days);
 }
 /* b666 (Jack, 7 Nov: "sold in last 30 days — was it active / in stock?"): days in stock at Amazon out of the last 30,
@@ -1797,6 +1825,52 @@ function lineAgeDays(p){
   (typeof lavShipments!=='undefined'?lavShipments:[]).forEach(x=>{if(x.asin===a&&x.date){const d=String(x.date).slice(0,10);if(!first||d<first)first=d;}});
   return first?daysSince(first):null;
 }
+/* Jack, 28 Dec: "24-26 are write-off days, sales volume was massively down" — the last day that is not evidence either way */
+const offDays=se=>{const m=/^(\d{4})-12-/.exec(String(se||''));const x=m?m[1]+'-12-26':'';return x>se?x:se;};
+/* b713 (Jack, 28 Dec: "is the planner factoring in Q4 is over… I bet way too high"): what a gift line has really sold since
+   the season ended. The longest window with no Christmas day in it: the check's own daily figures at first, then its 7 and
+   14 days. n = the days it could be bought — an empty day says nothing about what people want. */
+function sinceSeason(p,se0,end,W,sell,live){
+  const se=offDays(se0);
+  const A=String(p.asin||'').toUpperCase();let r=null;
+  /* every day kept since the season (sfDays), not just the last 7 or 14: a line that ran out must not forget what it sold.
+     A sales-only check has no daily figures, so the newest day may be up to 3 days old. */
+  if(live){const G=D.settings.sfDays||{},ds=Object.keys(G).filter(x=>x>se&&x<=end).sort();
+    if(ds.length&&ds[0]===addCalDays(se,1)&&ds[ds.length-1]>=addCalDays(end,-3)){
+      const u=ds.reduce((t,x)=>t+(+G[x][A]||0),0),n=ds.filter(x=>(+G[x][A]||0)>0||!emptyDaysIn(p,1,x)).length;return n?{u,n,w:ds.length,from:ds[0]}:null;}}
+  [14,7].forEach(w=>{if(!r&&W[w]!=null&&addCalDays(end,-(w-1))>se)r={u:W[w],n:sell[w]>0?sell[w]:W[w]>0?w:0,w,from:addCalDays(end,-(w-1))};});
+  if(!r&&live){try{const sm=(window.SFRUN||{}).summary||{},by={};(sm.dailyMeta||[]).forEach(x=>{if(x.day>se&&x.day<=end)by[x.day]=0;});
+    (sm.daily||[]).forEach(x=>{if(by[x.day]!=null&&String(x.asin||'').toUpperCase()===A)by[x.day]+=(+x.units||0);});
+    const ds=Object.keys(by).sort();if(ds.length&&ds[ds.length-1]>=addCalDays(end,-3)){end=ds[ds.length-1];const w=ds.length,u=ds.reduce((t,d)=>t+by[d],0);
+      r={u,n:Math.max(w-emptyDaysIn(p,w,end),ds.filter(d=>by[d]>0).length),w,from:ds[0]};}}catch(e){}}
+  if(r&&!r.u&&atAmz(p)===0)return null;   /* empty and nothing sold: it could not sell, so it proves nothing */
+  return r&&r.n>0?r:null;
+}
+let _liftOn=true;   /* the checks switch it off to test the plain sums on made-up sales */
+/* sales a day over the last three whole months it sold in, days in stock only (12 days or more between them) */
+function stockedPace(p){let ym=hubMonth().ym,n=0,ins=0,k=0;if(!ym)return null;
+  for(let i=0;i<4&&k<3;i++){const q=ym.split('-').map(Number),dm=new Date(Date.UTC(q[0],q[1],0)).getUTCDate(),u=hubUnits(p,ym),d=dm-emptyDaysIn(p,dm,ym+'-'+String(dm).padStart(2,'0'));
+    if(u>=4&&d>=5){n+=u;ins+=d;k++;}ym=q[1]===1?(q[0]-1)+'-12':q[0]+'-'+String(q[1]-1).padStart(2,'0');}
+  return ins>=12?{d:n/ins,k}:null;}
+/* Jack, 28 Dec: "where there are over 365 days of sales lean on last year" — the same 60 days a year ago that a send now will sell
+   in. Every month of it has to be there. Only ever half the answer, and only upwards: a line that has grown since is not cut back. */
+function lastYearPace(p){let t=0;const a=addCalDays(dayISO(),fbaCalDays()),mo={};
+  for(let i=0;i<60;i++){const d=addCalDays(a,i),ym=(+d.slice(0,4)-1)+d.slice(4,7);
+    if(mo[ym]===undefined){const u=hubUnits(p,ym),q=ym.split('-').map(Number);mo[ym]=u>=4?u/new Date(Date.UTC(q[0],q[1],0)).getUTCDate():null;}
+    if(mo[ym]==null)return null;t+=mo[ym];}
+  return t/60;}
+const liftTxt=pc=>!pc||!pc.lift?'':pc.lift.k==='slow'?` · ${pc.lift.d.toFixed(1)} a day is what it sold while there was still plenty of stock`:pc.lift.k==='ly'?` · half way to last year's ${pc.lift.d.toFixed(1)} a day for the same weeks`:pc.lift.k==='thin'?` · few days in stock, so half way to the ${pc.lift.d.toFixed(1)} a day it sold before`:` · half way back to the ${pc.lift.d.toFixed(1)} a day it sold when well stocked`;
+function _slowWithStock(p,old){const A=String(p.asin||'').toUpperCase(),G=Object.assign({},D.settings.sfDaysOld||{},D.settings.sfDays||{});
+  /* the last day with more than 10 on the shelf that has 14 clean days behind it */
+  const H=((D.settings.amzHist||{})[p.asin]||[]).filter(e=>e[1]>10).map(e=>e[0]).sort().reverse();
+  for(const h of H){const k=Object.keys(G).filter(x=>x<=h&&x>addCalDays(h,-14)&&!/-12-2[456]$/.test(x));if(k.length<10||emptyDaysIn(p,14,h))continue;
+    const d=k.reduce((t,x)=>t+(+G[x][A]||0),0)/k.length;return d<old*.6?d:null;}   /* what it sold a day then */
+  return null;}
+/* the days before PLUB started keeping them, read once from the checks already stored. Kept apart from sfDays so no other pace moves. */
+function sfFillDays(runs){const G=D.settings.sfDaysOld=D.settings.sfDaysOld||{},N={},PA={};D.products.forEach(p=>{if(p.asin)PA[String(p.asin).toUpperCase()]=1;});
+  (runs||[]).slice().sort((a,b)=>String(a.run_at).localeCompare(String(b.run_at))).forEach(r=>{(r.meta||[]).forEach(m=>{if(m&&m.day&&!G[m.day]&&daysSince(m.day)<=75)N[m.day]={};});
+    (r.daily||[]).forEach(x=>{if(!x||!N[x.day]||!(+x.units>0))return;const a=String(x.asin||'').toUpperCase();if(PA[a])N[x.day][a]=(N[x.day][a]||0)+(+x.units||0);});});
+  const n=Object.keys(N).length;Object.assign(G,N);if(n){savePrefs();_plCache=null;try{render();}catch(e){}}return n;}
 function sfPace(p,asOf){
   const s=sfSoldOf(p);if(!s)return null;
   const n=x=>x==null?null:Math.max(0,parseInt(x)||0);
@@ -1810,26 +1884,47 @@ function sfPace(p,asOf){
   if(endD&&endD>dayISO())endD=null;
   [7,14,30].forEach(w=>{if(W[w]==null)return;const e=emptyDaysIn(p,w,endD);empty[w]=e;sell[w]=w-e;
     pace[w]=(sell[w]>=3&&sell[w]>=w*0.4)?W[w]/sell[w]:null;});
+  if(_liftOn&&!upliftOf(p)&&!asOf){const e0=endD||dayISO(),G=D.settings.sfDays||{},A=String(p.asin||'').toUpperCase(),y=e0.slice(5,7)==='12'?e0.slice(0,4):String(+e0.slice(0,4)-1);
+    const off=['-12-24','-12-25','-12-26'].map(x=>y+x).filter(x=>x<=e0);
+    if(off.length&&off.every(x=>G[x]))[14,30].forEach(w=>{if(pace[w]==null)return;const o=off.filter(x=>x>addCalDays(e0,-w)&&(!emptyDaysIn(p,1,x)||G[x][A]>0));if(!o.length||sell[w]-o.length<3)return;
+      pace[w]=Math.max(0,W[w]-o.reduce((t,x)=>t+(G[x][A]||0),0))/(sell[w]-o.length);});}
   let why='';
   /* b692: after Christmas a 7/14/30-day window that still holds uplift days is not this line's pace — Jack: follow
      "the current average outside of Q4". asOf only for the checks. */
   let xcut=false;const _xu=upliftOf(p),_raw=Object.assign({},pace);
   /* b695 audit: the season end is judged from TODAY (or asOf), the window from the data's own last day —
      a check last run on 21 Dec kept hampers at Christmas pace all through 24 Dec–New Year */
+  /* after 23 Dec: q0 = the line's quiet figure. A 7/14-day window that starts by 3 Jan may raise it, never lower it, and
+     only if the line was on sale all but one of those days; pxm = the month before still holds Christmas days */
+  let q0=null,pxm=false;
+  const _quiet=(d,q)=>({perDay:d,size:d,base:d,fastW:7,p7:null,p14:null,p30:null,u7,u14,u30,mBefore,empty,sell,spike:false,slow:false,why:'quiet',quiet:q,sizeWhy:'',at:s.at,ins:sell[30]});
   if(_xu&&_xu.quiet){const end=asOf||endD||dayISO(),se=upSeasonEnd(_xu,asOf||dayISO());
-    [7,14,30].forEach(w=>{if(W[w]==null)return;if(addCalDays(end,-(w-1))<=se){xcut=true;pace[w]=null;}});}
+    if(!upTodayIn(_xu,asOf)){q0=quietOf(p,asOf);pxm=addCalDays(end,-59)<=se;}
+    if(q0&&q0.src==='zero')return _quiet(0,q0);
+    /* b713: the pre-Q4 pace counts as one week of evidence, and every day in stock since Christmas counts as itself — so real
+       sales pull the plan down as well as up (it could only go up). A clean 30 days takes over after that. */
+    if(q0&&q0.d>0&&(addCalDays(end,-29)<=offDays(se)||(pxm&&u30===0&&sell[30]>=12))){   /* and a line nobody bought all month does not jump back up */
+      const R=sinceSeason(p,se,end,W,sell,!asOf);
+      if(R)return _quiet((q0.d*7+R.u)/(7+R.n),Object.assign({},q0,{since:R}));}
+    [7,14,30].forEach(w=>{if(W[w]==null)return;const st=addCalDays(end,-(w-1));
+      if(st<=se){xcut=true;pace[w]=null;}
+      else if(w<30&&q0&&q0.d>0&&st<=addCalDays(se,11)&&pace[w]!=null&&(sell[w]<w-1||pace[w]<q0.d))pace[w]=q0.d;});
+    if(q0&&q0.d>0&&(xcut||pxm)&&![7,14,30].some(w=>pace[w]>0&&pace[w]!==q0.d))return _quiet(q0.d,q0);}
   /* empty now, or stopped selling this week, or empty most of the month: the month before counts
      on the 30-day clock */
   const now=atAmz(p),ranOut=now===0||(u7===0&&u30>0);
-  if(!xcut&&mBefore!=null&&mBefore>0&&(pace[30]==null||(ranOut&&mBefore/30>pace[30]))){pace[30]=mBefore/30;why='prev30';}
-  if(!xcut&&pace[30]==null&&u30>0)pace[30]=u30/30;   /* nothing better: the plain month, a floor */
+  if(!xcut&&!pxm&&mBefore!=null&&mBefore>0&&(pace[30]==null||(ranOut&&mBefore/30>pace[30]))){pace[30]=mBefore/30;why='prev30';}
+  if(!xcut&&!pxm&&pace[30]==null&&u30>0)pace[30]=u30/30;   /* nothing better: the plain month, a floor */
   const ws=[7,14,30].filter(w=>pace[w]!=null);
   /* b692: not a clean week since Christmas yet — the line's quiet (September) pace, never more than the Christmas one */
-  if(!ws.length&&xcut){const q=quietOf(p,asOf)||{src:'share',pct:_xu.noSep},xmas=_raw[14]!=null?_raw[14]:(_raw[7]!=null?_raw[7]:_raw[30]);
+  if(!ws.length&&(xcut||pxm)){const q=quietOf(p,asOf)||{src:'share',pct:_xu.noSep},xmas=_raw[14]!=null?_raw[14]:(_raw[7]!=null?_raw[7]:_raw[30]);
     const d=q.src==='zero'?0:q.src==='sep'?(xmas!=null?Math.min(xmas,q.d):q.d):(xmas||0)*q.pct/100;
     return{perDay:d,size:d,base:d,fastW:7,p7:null,p14:null,p30:null,u7,u14,u30,mBefore,empty,sell,spike:false,slow:false,why:'quiet',quiet:q,
       sizeWhy:'',at:s.at,ins:sell[30]};}
-  if(!ws.length)return null;
+  /* b713: back after a gap. Under 7 days on sale in 30: the old stocked pace counts as one week, each day on sale as itself
+     (6 Always Size 2 landing took its send from 112 to 52) */
+  const _bk=(_liftOn&&!_xu&&!asOf&&(sell[30]||0)<7&&(now>0||u30>0))?stockedPace(p):null,_mix=_bk?Math.min(_bk.d,(_bk.d*7+u30)/(7+(sell[30]||0))):0;
+  if(!ws.length){if(!(_mix>0))return null;pace[30]=_mix;ws.push(30);}
   let fastW=ws[0];ws.forEach(w=>{if(pace[w]>pace[fastW])fastW=w;});
   const fast=pace[fastW];
   let size=pace[14]!=null?pace[14]:(pace[7]!=null&&pace[30]!=null?(pace[7]+pace[30])/2:(pace[30]!=null?pace[30]:pace[7]));
@@ -1839,16 +1934,35 @@ function sfPace(p,asOf){
   const outRecently=(D.settings.stockOuts||[]).some(r=>String(r.asin||'').toUpperCase()===A&&r.kind==='out'&&(!r.to||daysSince(r.to)<=30));
   const age=lineAgeDays(p);
   const sizeWhy=slow?'':outRecently?'ran out this month':(age!=null&&age<60)?'new line':'';
-  if(sizeWhy)size=Math.max(size,fast);
-  return{perDay:fast,size:Math.max(size||0,0),base:pace[30]!=null?pace[30]:fast,fastW,p7:pace[7],p14:pace[14],p30:pace[30],
+  /* one good week after a restock is not the pace (Dog Treat, 14 of 16 sales in 3 days): the week counts for half against the fortnight */
+  if(sizeWhy)size=Math.max(size,fastW===7&&pace[14]!=null&&pace[7]>pace[14]?Math.max((pace[7]+pace[14])/2,pace[30]||0):fast);
+  let perDay=fast,lift=null;
+  if(_liftOn&&!_xu&&!asOf){
+    /* Jack, 28 Dec: sales sag while the last few units are spread thin (Polyfilla: 73 a month, then 17 as it fell to 1 unit), and a line
+       empty most of the month has no fair 30 days — half way back to what it sold in its last stocked months */
+    const old=stockedPace(p),near=(now||0)+((D.settings.atAmzIn||{})[p.asin]||0),z=((D.settings.amzHist||{})[p.asin]||[]).filter(e=>e[0]>addCalDays(dayISO(),-30)&&!(e[1]>0)).length;
+    /* sold nothing at all = the tanning lines waiting for March, not low stock */
+    /* b713 (Jack, 28 Dec, yes to Polyfilla 78 to about 42): low stock is not the reason if it was already selling under 60% of its old
+       pace in the last 14 days it still had more than 10 on the shelf */
+    const _ps=why==='prev30'&&old?_slowWithStock(p,old.d):null;   /* empty now: the month before must not overrule it either */
+    if(_ps!=null&&size>_ps){lift={k:'slow',d:_ps,from:size};size=_ps;perDay=Math.max(_ps,pace[7]||0,pace[14]||0);}
+    else if(old&&size>0&&size<old.d*.6&&(z>=4||near<=10)){const sl=_slowWithStock(p,old.d);
+      if(sl==null){lift={k:'low',d:old.d,from:size};size=(size+old.d)/2;}else if(sl>size){lift={k:'slow',d:sl,from:size};size=sl;}}
+    /* and a few good days after a long gap are not the pace either (Dog Treat: empty 20 days, then 14 sold in 3) */
+    else if(old&&z>=7&&size>old.d*1.1){lift={k:'thin',d:old.d,from:size};size=(size+old.d)/2;}
+    const ly=lastYearPace(p);if(ly!=null&&ly>size){lift={k:'ly',d:ly,from:size};size=(size+ly)/2;}
+    if(_mix>size){lift={k:'thin',d:_bk.d,from:size};size=_mix;}
+    if(lift)perDay=Math.max(perDay,size);
+  }
+  return{perDay,lift,size:Math.max(size||0,0),base:pace[30]!=null?pace[30]:fast,fastW,p7:pace[7],p14:pace[14],p30:pace[30],
     u7,u14,u30,mBefore,empty,sell,spike,slow,why,sizeWhy,at:s.at,ins:sell[30]};
 }
 /* one line for a pace: which clock, and whether empty days were taken out */
 function paceLabel(pc){
   if(!pc)return '';
-  if(pc.why==='quiet')return 'after Christmas: '+quietTxt(pc.quiet)+' — until a week of new sales';
+  if(pc.why==='quiet')return 'after Christmas: '+quietTxt(pc.quiet)+(pc.quiet&&pc.quiet.since?`, mixed with ${fmt(pc.quiet.since.u)} sold in ${nDays(pc.quiet.since.n)} on sale since ${dshort(pc.quiet.since.from)}`:' — until new sales come in');
   const w=pc.fastW===7?'last 7 days':pc.fastW===14?'last 14 days':'last 30 days';
-  return w+(pc.why==='prev30'&&pc.fastW===30?' (the month before — it ran out)':'')+(pc.empty&&pc.empty[pc.fastW]?' · in-stock days only':'')+' (SellerFuse)';
+  return w+(pc.why==='prev30'&&pc.fastW===30?' (the month before — it ran out)':'')+(pc.empty&&pc.empty[pc.fastW]?' · in-stock days only':'')+' (SellerFuse)'+liftTxt(pc);
 }
 /* Jack, 30 Oct: "what about OOS days?" — when empty days were taken out of the pace, the sum: "÷ 6 days in stock"
    (30 sold in the last 7 days, empty 1 → 5.0 a day). Only when that IS the sum — never for the month-before or
@@ -1867,6 +1981,7 @@ function paceShort(d){
 /* every pace, for a hover */
 function paceTip(pc){
   if(!pc)return '';
+  if(pc.why==='quiet'&&pc.quiet&&pc.quiet.since)return `Christmas sales are left out. It starts from ${quietTxt(pc.quiet)}, counted as one week, then adds what really sold: ${fmt(pc.quiet.since.u)} in ${nDays(pc.quiet.since.n)} on sale since ${dshort(pc.quiet.since.from)}. 24 to 26 December are ignored: hardly anyone buys then. That makes ${pc.perDay.toFixed(1)} a day. Every new day moves it, up or down.`;
   if(pc.why==='quiet')return 'Every 7/14/30-day window still holds Christmas days, so none of them is this line\'s pace now. Until a week of sales after Christmas is in it plans at '+quietTxt(pc.quiet)+'.';
   const one=w=>{const u=w===7?pc.u7:w===14?pc.u14:pc.u30,v=w===7?pc.p7:w===14?pc.p14:pc.p30;
     if(u==null)return `${w} days: not in this check`;
@@ -1892,6 +2007,13 @@ function planSeasonOf(p){
   const s=(D.settings.planSeason||{})[p&&p.asin];
   if(!s||!(parseFloat(s.m)>=0)||!s.until||String(s.until).slice(0,10)<dayISO())return null;
   return s;
+}
+/* b713: Save with the date left empty wiped the figure that was there, and any size went in */
+function psSave(asin){
+  const m=$('psM'),u=$('psU'),v=String((m||{}).value||'').trim(),n=parseFloat(v),d=(u||{}).value||'';
+  if(!v||!(n>=0)||n>20000){toast(!v?'Type how many a month, or press Remove':n>20000?'That is over 20,000 a month — check it':'Type a number, 0 or more','er');if(m)m.focus();return;}
+  if(!d||d<dayISO()||d>addCalDays(dayISO(),730)){toast(!d?'Pick the day it stops — nothing was changed':'Pick a day from today, up to 2 years on','er');if(u)u.focus();return;}
+  setPlanSeason(asin,n,d);cm('lav3Ov2');
 }
 function setPlanSeason(asin,m,until){
   D.settings.planSeason=D.settings.planSeason||{};
@@ -2168,7 +2290,8 @@ function demand30(p){const s=sold30(p);return s!=null?s:(p.ship30||0);}   // sal
    was in, and dressed it up as "≈776 · guess". A made-up number in an orange box
    gets acted on like a real one. Until last month's sales are in, there is no
    target — the column says so and waits. */
-function target60(p){const d=sold30(p);if(d==null||!d)return null;
+/* b713: the Planner's own monthly pace, so a target never disagrees with what the Planner sends */
+function target60(p){const d=(planDemandOf(p)||{}).m;if(!(d>0))return null;
   const days=coverDaysOf(p);
   return Math.round(d/30*days);}
 /* Jack, 24 Sep: "might only want one month of stock in, due to dates being
@@ -2394,8 +2517,11 @@ const safetyDays=()=>plNum('safetyDays',14,0,60);
 const prepDaysN =()=>plNum('prepDays',3,0,30);
 const cycleDaysN=()=>plNum('cycleDays',60,7,365);
 const aheadDays =()=>plNum('aheadDays',7,0,30);
-function plSet(key,v){const n=parseFloat(v);
-  if(Number.isFinite(n)&&n>0)D.settings[key]=n;else delete D.settings[key];
+const PL_RANGE={safetyDays:[0,60],prepDays:[0,30],cycleDays:[7,365],aheadDays:[0,30],targetDays:[7,180]};
+function plSet(key,v){const n=parseFloat(v),R=PL_RANGE[key];
+  /* b713: a number outside the limits sat in the box as if it was in use, while the planner ignored it */
+  if(String(v).trim()!==''&&R&&!(n>=R[0]&&n<=R[1])){toast(`Not saved — this one goes from ${R[0]} to ${R[1]}`,'er');render();return;}
+  if(Number.isFinite(n)&&(n>0||(R&&R[0]===0&&n===0)))D.settings[key]=n;else{delete D.settings[key];toast('Back to the usual figure','ok');}
   savePrefs();render();}
 
 /* working days FORWARD — the mirror of workDaysBefore, for "sent today,
@@ -2482,7 +2608,7 @@ function quietOf(p,iso){
   const ym=upQuietYM(u,iso);let n=null;try{n=hubUnits(p,ym);}catch(e){}
   /* a line first sent in after the 1st did not sell the whole month (Decaf Hamper: first send 23 Sep, 1 sold) — no figure */
   let first=null;(typeof lavShipments!=='undefined'?lavShipments:[]).forEach(x=>{if(x&&x.asin===p.asin&&x.date){const d=String(x.date).slice(0,10);if(!first||d<first)first=d;}});
-  if(first&&first>ym+'-01')n=null;
+  const n0=n;if(first&&first>ym+'-01')n=null;
   if(n!=null&&n>0){const q=ym.split('-').map(Number),dm=new Date(Date.UTC(q[0],q[1],0)).getUTCDate();
     /* b696 (Jack, 13 Dec: "use August and September to predict January", "lean on the side of caution"):
        the month before counts too — whichever of the two sold faster, for a line selling all of both */
@@ -2491,6 +2617,12 @@ function quietOf(p,iso){
     const pdm=new Date(Date.UTC(pq[0],pq[1],0)).getUTCDate();
     if(pn!=null&&pn/pdm>n/dm)return{src:'sep',d:pn/pdm,n:pn,ym:pym};
     return{src:'sep',d:n/dm,n,ym};}
+  /* new this autumn (n0: it was already selling before that month began): the month after the quiet month, by the days it could be bought (from the first send + the trip) */
+  {const q=ym.split('-').map(Number),y=q[1]===12?q[0]+1:q[0],m=q[1]===12?1:q[1]+1,oy=y+'-'+String(m).padStart(2,'0'),dm=new Date(Date.UTC(y,m,0)).getUTCDate(),last=oy+'-'+String(dm);
+    let on=null;try{on=hubUnits(p,oy);}catch(e){}
+    if(on>0&&first&&last<dayISO()){const from=n0>0?oy+'-01':workDaysAfter(first,primeSet()),a=from>oy+'-01'?Math.min(dm,(+from.slice(8))-1):0;
+      const ins=from>last?0:dm-a-emptyDaysIn(p,dm-a,last);
+      if(ins>=10)return{src:'sep',d:on/ins,n:on,ym:oy};}}
   return{src:'share',pct:u.noSep,ym};
 }
 const quietTxt=(q,today)=>!q?'':q.src==='zero'?'none after Christmas':q.src==='sep'
@@ -2616,9 +2748,22 @@ function safetyFor(p,ads,sizeAds,fromISO){
   const cyc=u?demandBetween(u,sizeAds||ads,fromISO,coverDaysOf(p)):(sizeAds||ads)*coverDaysOf(p),floorU=Math.min(10,Math.max(1,Math.round(cyc/2)));
   return Math.max(base,Math.ceil(u?daysCovered(u,ads,floorU,fromISO):floorU/ads));
 }
+const sendDay=()=>isWorkDay(new Date(dayISO()+'T00:00:00'))?dayISO():workDaysAfter(dayISO(),1);
+const byWorkDay=iso=>{let d=iso,i=0;while(d>dayISO()&&!isWorkDay(new Date(d+'T00:00:00'))&&i++<15)d=addCalDays(d,-1);return d;};
 function fbaCalDays(){
-  const t=dayISO(),p=workDaysAfter(t,primeDays());
+  const t=dayISO(),p=workDaysAfter(sendDay(),primeDays());
   return Math.round((new Date(p+'T00:00:00')-new Date(t+'T00:00:00'))/864e5);
+}
+
+/* the newest report month (3 back at most) with 12+ days in stock and 8+ sold, or the latest one with sales: units a 30-day month */
+function lastStockedMonth(p){
+  if(!(D.settings.stockOuts||[]).some(r=>r.asin===p.asin&&r.kind==='out'&&!r.to&&r.from&&daysSince(r.from)<=120))return null;
+  let ym=hubMonth().ym;if(!ym)return null;
+  for(let i=0;i<4;i++){const q=ym.split('-').map(Number),dm=new Date(Date.UTC(q[0],q[1],0)).getUTCDate(),n=hubUnits(p,ym);
+    const ins=dm-emptyDaysIn(p,dm,ym+'-'+String(dm).padStart(2,'0'));
+    if(n>=4&&ins>=12&&(n>=8||n/ins>=0.25)){const a=stockedPace(p),d=Math.max(n/ins,a?a.d:0);return{m:Math.round(d*300)/10,ym,n,ins};}
+    ym=q[1]===1?(q[0]-1)+'-12':q[0]+'-'+String(q[1]-1).padStart(2,'0');}
+  return null;
 }
 
 /* ── demand: hub sales first, the owner's planning figure second, never a
@@ -2638,7 +2783,15 @@ function planDemandOf(p){
   if(pc&&pc.why==='quiet'&&!(pc.perDay>0))return{m:0,src:'zero',label:paceLabel(pc)};
   if(pc&&pc.perDay>0)return{m:Math.round(pc.perDay*30*10)/10,mSize:Math.round(pc.size*30*10)/10,mBase:Math.round(pc.base*30*10)/10,src:'sf',pace:pc,
     label:paceLabel(pc)};
-  const s=sold30(p);
+  let s=sold30(p);
+  /* a report month inside the Christmas window is never a gift line's pace after it */
+  {const u=upliftOf(p),ym=String(hubMonth().ym||'');
+    if(u&&u.quiet&&!upTodayIn(u)&&soldSrc(p)==='hub'&&ym&&upTodayIn(u,ym+'-15')){const q=quietOf(p),m=q.src==='zero'?0:q.d>0?q.d*30:(s||0)*q.pct/100;
+      return m>0?{m:Math.round(m*10)/10,src:'hub',label:'after Christmas: '+quietTxt(q)}:{m:0,src:'zero',label:quietTxt(q)};}}
+  if(!upliftOf(p)&&atAmz(p)===0&&(!(s>0)||soldSrc(p)==='hub')){const g=lastStockedMonth(p);
+    if(g)return{m:g.m,src:'hub',label:ymName(g.ym)+' sales, days in stock only (empty since)'};
+    const se=(D.settings.planSeason||{})[p.asin];
+    if(s===0&&se&&+se.m>0&&se.until)return{m:+se.m,src:'season',label:'your figure (ended '+dshort(se.until)+'), empty so no newer sales'};}
   if(s!=null&&s>0)return{m:s,src:soldSrc(p)==='manual'?'typed':'hub',label:soldSrc(p)==='manual'?'typed-in sales':ymName(hubMonth().ym)+' sales'};
   const v=parseFloat((D.settings.planDemand||{})[p.asin]);
   if(Number.isFinite(v)&&v>0)return{m:v,src:'manual',label:'your planning figure'};
@@ -2736,7 +2889,30 @@ function setCompSupplier(id,name){
   saveCompsRecipes();render();
   if(v)toast(`${c.name}: supplier ${v}${routeDaysFor(v)?'':' — set how they ship next'}`,'ok');
 }
-function routeDaysFor(sup){
+/* b713 (Jack, 28 Dec: "looking all the time at how long a supplier actually takes and learning from it"): days from the
+   order to being booked in, off our own deliveries of the last year, one per order. The slow end counts (4 in 5 land by
+   then). Three deliveries can make a supplier slower than the saved days, five can make it quicker. Shop runs are not
+   learned. Amazon is learned part by part: a Subscribe & Save part takes weeks, a next-day one does not. */
+let _lrnK=null,_lrnC=null;
+function _learnMap(){const k=D.components.length+'|'+dayISO()+'|'+(D.log||[]).length+'|'+D.components.reduce((t,c)=>t+(c.layers||[]).length,0);
+  if(_lrnK===k&&_lrnC)return _lrnC;const M={},cut=addCalDays(dayISO(),-365);
+  D.components.concat(D.products).forEach(o=>(o.layers||[]).forEach(l=>{const a=String(l.date||'').slice(0,10),b=String(l.recvOn||'').slice(0,10),sk=_supKey(l.sup);
+    if(!l.arr||!a||!b||a<cut||!sk||_SUP_JUNK.test(String(l.sup).trim())||/correction|found extra|wrong|missed off/i.test(l.note||''))return;
+    const n=Math.round((new Date(b)-new Date(a))/864e5);if(n<0||n>120)return;const id=(l.oid&&l.oid!=='—'?l.oid:'')+a;
+    [sk,sk+'|'+o.id].forEach(x=>{(M[x]=M[x]||{})[id]=Math.max(n,(M[x]||{})[id]||0);});}));
+  const O={};Object.keys(M).forEach(x=>{const v=Object.values(M[x]).sort((a,b)=>a-b);O[x]={n:v.length,typ:v[Math.floor((v.length-1)/2)],slow:v[Math.floor((v.length-1)*.8)]};});
+  _lrnK=k;return _lrnC=O;}
+function learnLead(sup,pid){const M=_learnMap(),k=_supKey(sup);
+  if(k==='amazon'||k==='amazonuk'){const a=pid!=null?M[k+'|'+pid]:null;return a&&a.n>=3?Object.assign({},a,{slow:Math.min(35,a.slow)}):null;}
+  const v=M[k];return v&&v.n>=3?v:null;}
+function routeDaysFor(sup,pid){const r=_routeSaved(sup);if(r&&r.k==='collect')return r;
+  const v=learnLead(sup,pid);
+  /* no delivery time saved, but it has delivered 3 times or more: its own record is the answer (Kite, Hamper Box) */
+  if(!r)return v&&!supplierAsks(sup)?{k:'learned',label:'its usual time',lo:Math.max(1,v.typ),hi:Math.max(1,v.slow),learned:v}:null;
+  if(!v)return r;const hi=Math.max(r.hi,v.slow);   /* b713: a record can add days, never take them off (2 in 5 quick ones still ran late) */
+ 
+  return hi===r.hi?r:Object.assign({},r,{hi,was:r.hi,learned:v});}
+function _routeSaved(sup){
   const s=(sup||'').trim();if(!s)return null;
   if(supplierAsks(s))return null;
   /* only a route Jack has actually SET counts for planning — guessMode's
@@ -2792,7 +2968,10 @@ function plAmazonRow(p){
      record counts too (a double send costs more than a few days' under-send). */
   const _cAtFull=String((D.settings.atAmzAt||{})[p.asin]||''),_cAt=_cAtFull.slice(0,10);
   const _cMs=_cAtFull?new Date(hasZone(_cAtFull)?_cAtFull:ukStamp(_cAtFull.length>10?_cAtFull.slice(0,16):_cAtFull.slice(0,10)+'T12:00')).getTime():0;
-  const _afterCount=x=>{const d=String(x.date).slice(0,10);return d>_cAt||(d===_cAt&&(!x.at||new Date(x.at).getTime()>_cMs));};
+  const _listed=x=>{try{const RN=window.SFRUN;if(!x.shipId||!_cMs||!RN||!RN.at||!Array.isArray(RN.shipments)||Math.abs(new Date(RN.at).getTime()-_cMs)>3*60e3)return false;
+    const id=String(x.shipId).trim().toUpperCase(),A=String(p.asin||'').toUpperCase(),sh=RN.shipments.find(z=>String(z.id||'').trim().toUpperCase()===id);if(!sh||/^(WORKING|READY_TO_SHIP)$/i.test(String(sh.status||'')))return false;
+    return (sh.lines||[]).filter(l=>String(l.asin||'').toUpperCase()===A).reduce((t,l)=>t+(parseInt(l.units)||0),0)>=(parseInt(x.units)||0);}catch(e){return false;}};
+  const _afterCount=x=>{if(_listed(x))return false;const d=String(x.date).slice(0,10);return d>_cAt||(d===_cAt&&(!x.at||new Date(x.at).getTime()>_cMs));};
   const since=(_cAt&&typeof lavShipments!=='undefined')?lavShipments.filter(x=>x.asin===p.asin&&x.date&&_afterCount(x)).reduce((t,x)=>t+(parseInt(x.units)||0),0):0;
   /* b678 (Jack, 13 Nov — "did we not send some?": 50 Mini on FBA15MWRGKB6 recorded 19:17, SellerFuse counted 20:13):
      Amazon's on-the-way figure lags a new shipment by a few hours, so a send made shortly before the count can be in
@@ -2891,6 +3070,8 @@ function plAmazonRow(p){
         RN.shipments.forEach(sh=>{const st=String(sh.status||'');if(dead.test(st))return;const c=String(sh.created||'').slice(0,10);if(!/^\d{4}-\d\d-\d\d$/.test(c))return;
           let q=0;(sh.lines||[]).forEach(l=>{if(String(l.asin||'').toUpperCase()===A)q+=Math.max(0,(parseInt(l.units)||0)-(parseInt(l.received)||0));});
           if(q>0)open.push({q,c,id:String(sh.id||''),chk:atAmzn.test(st)});});
+        {const have=new Set(RN.shipments.map(z=>z.id));(((RN.summary||{}).receipts)||[]).forEach(sh=>{if(have.has(sh.id)||!/^FBA/.test(sh.id||'')||dead.test(sh.status||''))return;const sp=+sh.shipped||0,rc=+sh.received||0;if(!sp||rc>=sp*.95)return;
+          const c=String(sh.created||'').slice(0,10);if(!/^\d{4}-\d\d-\d\d$/.test(c))return;let q=0;(sh.lines||[]).forEach(l=>{if(String(l.asin||'').toUpperCase()===A)q+=Math.round((parseInt(l.units)||0)*(1-rc/sp));});if(q>0)open.push({q,c,id:sh.id,chk:rc>0});});}
         open.sort((x,y)=>y.c.localeCompare(x.c));          /* newest first — the older ones are the likeliest already counted */
         open.forEach(o=>{if(left<=0)return;const q=Math.min(left,o.q);left-=q;
           tranches.push(_lateFix({q,eta:workDaysAfter(o.c,primeDays()),ship:o.id,chk:o.chk}));});}}catch(e){}
@@ -2915,7 +3096,7 @@ function plAmazonRow(p){
   out.trigger=out.protDays<=fba+saf+aheadDays();
   /* how many: land the shipment with roughly targetDays of cover ON ARRIVAL
      (spec §14) — projected position when it becomes sellable, not today's */
-  const landIso=workDaysAfter(dayISO(),primeDays());
+  const landIso=workDaysAfter(sendDay(),primeDays());
   const landDays=Math.round((new Date(landIso+'T00:00:00')-new Date(dayISO()+'T00:00:00'))/864e5);
   /* b632: a delivery landing first sells too until the send lands (it used to count whole) */
   const projAtLand=stockAt(pu,ads,sell,tranches,dayISO(),landDays);
@@ -2926,13 +3107,17 @@ function plAmazonRow(p){
   const _cov=coverDaysOf(p);
   /* Q4 uplift: the cover is counted from the day the send lands — days to 23 Dec at the higher pace, after it the plain one */
   const want=Math.max(demandBetween(pu,sizeAds,landIso,_cov),demandBetween(pu,ads,landIso,21));
-  out.rec=out.trigger?Math.max(0,Math.ceil(want-projAtLand)):0;
+  /* Jack, 28 Dec: "minimum of 60 days in stock + lead time". A line still inside its buffer is topped back up to the full cover once a
+     quarter of it has gone, so it never drops far under 60 days and no box is sent for a handful. It takes parts last (shareParts). */
+  out.top=!out.trigger&&projAtLand<want*.75&&want-projAtLand>=10;
+  out.rec=(out.trigger||out.top)?Math.max(0,Math.ceil(want-projAtLand)):0;
   /* Jack, 26 Oct: "if it said send 101 and I sent 100, what would it say?" — not "Send 1". A
      remainder under 5% of the plan (or under 2 units) is noise once something is on its way. */
   if(out.rec>0&&projAtLand>0&&out.rec<=Math.max(1,Math.round(want*0.05)))out.rec=0;
+  if(out.rec>0&&!out.top&&gapQ>0&&projAtLand>=want*.75)out.rec=0;   /* the box on its way already covers three quarters: same line as a top-up */
   out.landIso=landIso;out.projAtLand=Math.round(projAtLand);out.want=Math.round(want);
   out.up=pu?upliftNote(pu,dayISO(),Math.max(landDays+Math.max(_cov,21),out.protDays||0)):null;
-  if(!out.trigger){
+  if(!out.trigger&&!out.top){
     out.state=(inb>0&&!inbInTime)?'watch':'safe';
     out.why=(out.state==='watch')
       ?fmt(inb)+' inbound is expected sellable ~'+dshort(inbEta)+', AFTER the shelf empties ~'+dshort(sellDry)+' — protection holds for now but this needs watching.'
@@ -2941,6 +3126,8 @@ function plAmazonRow(p){
     out.state='waiting';
     out.why=(inb>0?fmt(inb)+' already inbound (sellable ~'+dshort(inbEta)+') — ':'')
       +'the projected position when a shipment sent today became sellable is already at target. Sending more now would just overstock.';
+  }else if(out.top){
+    out.state='act';out.why='Top up: '+Math.round(out.protDays)+' days left now, about '+Math.round(out.projAtLand/sizeAds)+' when a send lands. Back up to '+_cov+' days. Not urgent: products running out get the parts first.';
   }else{
     out.state=out.protDays<=fba?'critical':'act';
   }
@@ -2954,11 +3141,13 @@ function planAmazon(){
   const act=rows.filter(r=>(r.state==='act'||r.state==='critical')&&r.rec>0)
     /* Jack, 30 Aug: "it doesn't matter if it's a slow seller — if we're going
        to run out, it needs to go." No sinking; closest to empty leads. */
-    .sort((a,b)=>a.protDays-b.protDays);
+    .sort(byNeed);
   /* the planner's own floor: 3 weeks of sales at the run-out pace once the send lands, less what will be there */
   const floorOf=r=>{let m=1;try{m=Math.ceil(demandBetween(r.upP||null,r.ads,r.landIso,21)-(r.projAtLand||0));}catch(e){}
     return Math.max(1,Math.min(r.rec,m||1));};
-  shareParts(act,{have:onHand,comp,floor:floorOf,hold:q4Holds()});   /* b666: lines put first hold their parts */
+  /* b713: a line that has gone in the last 7 days had its turn: it does not come back for the small first share */
+  {const from=addCalDays(dayISO(),-7),L=typeof lavShipments!=='undefined'?lavShipments:[];rows.forEach(r=>{r.went=L.some(x=>x.asin===r.p.asin&&String(x.date||'').slice(0,10)>=from);});}
+  shareParts(act,{have:onHand,comp,floor:floorOf,hold:q4Holds(),gain:r=>(r.ads||0)*(profitOf(r.p)||0)});   /* b666: lines put first hold their parts */
   return{rows,act};
 }
 /* Jack, 30 Oct: "if something shares something — e.g. the wool — it goes to a little of both to start with to make sure
@@ -2971,6 +3160,9 @@ function planAmazon(){
      3  the rest of what it asked for — fastest seller first
    act: rows {p, rec, ads, protDays}, closest to empty first. Sets alloc, buildCap (alloc + what is still buildable),
    lim (the part that stops more) and limTakers (who else is getting that part). */
+/* first to run out goes first; when two run out on the same day, the one that earns more a day (28 Dec: a 71p-a-day line sat above a £10 one) */
+const earnOf=r=>(r.ads||0)*(profitOf(r.p)||0);
+const byNeed=(a,b)=>(Math.floor(a.protDays||0)-Math.floor(b.protDays||0))||(earnOf(b)-earnOf(a))||((a.protDays||0)-(b.protDays||0));
 function shareParts(act,o){
   const pool={},get=x=>{if(pool[x.id]===undefined)pool[x.id]=o.have(x);return pool[x.id];};
   const parts=r=>r.p.type!=='bundle'?[{c:r.p,q:1}]
@@ -2993,8 +3185,15 @@ function shareParts(act,o){
       const n=Math.min(Math.max(0,get(c)),(+rc.q||1)*left);if(!(n>0))return;
       pool[c.id]-=n;(held[k]=held[k]||{})[c.id]=(held[k][c.id]||0)+n;
       const f=heldFor[c.id]=heldFor[c.id]||[];if(!f.includes(h.p.name))f.push(h.p.name);});});
-  const fastest=act.slice().sort((a,b)=>((b.ads||0)-(a.ads||0))||((a.protDays||0)-(b.protDays||0)));
-  [[act,()=>1],[act,o.floor],[fastest,r=>r.rec]].forEach(([order,goal])=>order.forEach(r=>{
+  /* b713 (Jack, 28 Dec: "everything to have a little bit of stock, 5 or 10% of what it needs, then the rest goes on the
+     best earner"): 1 each, then 10% of the plan (3 at least), then the most profit a day takes the rest */
+  /* per PACK of the part that is short: a hamper that eats 4 packs has to earn 4 times as much to be first in line */
+  const ask={};act.forEach(r=>parts(r).forEach(x=>{ask[x.c.id]=(ask[x.c.id]||0)+x.q*r.rec;}));
+  const tightQ=r=>{let q=1,top=1;parts(r).forEach(x=>{const t=ask[x.c.id]/Math.max(1,get(x.c));if(t>top){top=t;q=x.q;}});return q;};
+  const gain0=o.gain||(r=>r.ads||0),_g=new Map(act.map(r=>[r,gain0(r)/tightQ(r)])),gain=r=>_g.get(r),best=act.slice().sort((a,b)=>(gain(b)-gain(a))||((b.ads||0)-(a.ads||0))||((a.protDays||0)-(b.protDays||0)));
+  const now=l=>l.filter(r=>!r.top),top=best.filter(r=>r.top);   /* top-ups last: what is running out has first call on every part */
+  const fresh=l=>now(l).filter(r=>!r.went);
+  [[fresh(act),()=>1],[fresh(best),r=>Math.max(3,Math.ceil(r.rec*.1))],[now(best),r=>r.rec],[top,r=>r.rec]].forEach(([order,goal])=>order.forEach(r=>{
     const n=Math.min(goal(r),r.rec)-r.alloc;if(n>0)take(r,Math.min(n,capOf(r).cap));}));
   act.forEach(r=>{const c=capOf(r);r.buildCap=r.alloc+c.cap;r.lim=c.lim;});
   act.forEach(r=>{if(r.alloc>=r.rec||!r.lim)return;
@@ -3007,18 +3206,18 @@ function shareParts(act,o){
    order going to save it, and in time? (spec §10 — "incoming in time") */
 function plGapInfo(r){
   const c=r.lim;if(!c)return null;
-  const pend=(c.layers||[]).filter(l=>_lnComing(l));
+  const pend=(c.layers||[]).filter(l=>_lnComing(l)).concat(tickIn(c));
   /* Jack, 3 Sep: "way way way too overcomplicated". Every card carried a full
      sentence of reasoning. The long version still exists for the details pane
      and the why-line; the card face gets `short`. */
   if(!pend.length)return{kind:'none',short:'none on order',
     txt:'nothing on order for '+c.name+' — the shortfall has no incoming cover at all'};
-  const qty=pend.reduce((t,l)=>t+(l.qty||0),0);
+  const qty=pend.reduce((t,l)=>t+_lnDue(l),0);
   const withEta=pend.filter(l=>l.eta1||l.eta2);
   if(!withEta.length)return{kind:'noeta',qty,short:fmt(qty)+' on order &middot; no ETA set',
     txt:fmt(qty)+' × '+c.name+' on order but NO delivery method or ETA is set, so nobody can say if it lands in time. Set the method on the Purchases tab.'};
-  const eta=withEta.map(l=>String(l.eta2||l.eta1).slice(0,10)).sort()[0];
-  const usable=workDaysAfter(addCalDays(eta,prepDaysN()),primeDays());
+  const eta=onWorkDay(withEta.map(l=>String(l.eta2||l.eta1).slice(0,10)).sort()[0]);
+  const usable=workDaysAfter(addCalDays(eta<dayISO()?dayISO():eta,prepDaysN()),primeDays());
   const late=usable>r.stockout;
   return{kind:late?'late':'intime',eta,usable,qty,
     short:fmt(qty)+' due '+dshort(eta)+(late?' &mdash; too late':''),
@@ -3071,10 +3270,13 @@ function planComponents(){
     const _upL=(L.mix||[]).some(x=>x.p)?L.mix:null;
     L.cover=dly?daysCovered(_upL,dly,_eff,today):null;
     L.sup=compSupplier(o);
-    const route=routeDaysFor(L.sup);
+    const route=routeDaysFor(L.sup,L.isProd?null:o.id);
     const pt=L.isProd?null:prodTimeOf(o);
     L.prodOn=pt!==null;L.prodDays=pt||0;
     L.prodMissing=L.prodOn&&!pt;
+    if(!L.sup||!route){const _on=(o.layers||[]).filter(l=>_lnComing(l)).reduce((t,l)=>t+(l.qty||0),0),_cq=(!L.isProd&&o.caseQty>1)?o.caseQty:1;
+      const _w=(L.cycUnits!=null?L.cycUnits:dly*(L.cycDays||cycleDaysN()))+dly*buySpare();
+      L.minQty=Math.ceil(Math.max(0,_w-_eff-_on)/_cq)*_cq;}
     if(!L.sup){L.state='nosup';return;}
     if(!route){L.state='noroute';return;}
     L.route=route;
@@ -3082,33 +3284,33 @@ function planComponents(){
     /* 20 Dec 2026 (Jack: "late orders still carried as on its way — we will put a fix in"): an order more
        than 14 days past its due date stops counting as cover (258 Dove LM200, due 21 Aug, still offset the
        buy on 20 Dec). It stays on the Receive list; the buy card says how many were left out. */
-    const pendAll=(o.layers||[]).filter(l=>_lnComing(l)),_staleCut=addCalDays(today,-14);
-    const pend=pendAll.filter(l=>{const e=String(l.eta2||l.eta1||'').slice(0,10);return !(e&&e<_staleCut);});
-    L.staleQty=pendAll.reduce((t,l)=>t+(l.qty||0),0)-pend.reduce((t,l)=>t+(l.qty||0),0);
-    L.pendQty=pend.reduce((t,l)=>t+(l.qty||0),0);
-    L.pendNoEta=pend.filter(l=>!(l.eta1||l.eta2)).reduce((t,l)=>t+(l.qty||0),0);
+    const pendAll=(o.layers||[]).filter(l=>_lnComing(l)).concat(tickIn(o)),_staleCut=addCalDays(today,-14);
+    const pend=pendAll.filter(l=>{const e=String(l.eta2||l.eta1||'').slice(0,10),s=e&&l.date?addCalDays(String(l.date).slice(0,10),route.hi||0):'';return !(e&&(s>e?s:e)<_staleCut);});
+    L.staleQty=pendAll.reduce((t,l)=>t+_lnDue(l),0)-pend.reduce((t,l)=>t+_lnDue(l),0);
+    L.pendQty=pend.reduce((t,l)=>t+_lnDue(l),0);
+    L.pendNoEta=pend.filter(l=>!(l.eta1||l.eta2)).reduce((t,l)=>t+_lnDue(l),0);
     L.overdue=pend.some(l=>{const e=String(l.eta2||'').slice(0,10);return e&&e<today;});
     L.overdueDays=Math.max(0,...pend.map(l=>{const e=String(l.eta2||'').slice(0,10);return (e&&e<today)?Math.round((new Date(today+'T00:00:00')-new Date(e+'T00:00:00'))/864e5):0;}));
     const arriveIso=addCalDays(today,L.lead);
     const inTime=pend.filter(l=>{const e=String(l.eta2||l.eta1||'').slice(0,10);
-      return e&&e<=arriveIso;}).reduce((t,l)=>t+(l.qty||0),0);
+      return e&&e<=arriveIso;}).reduce((t,l)=>t+_lnDue(l),0);
     L.inTime=inTime;
     /* buy enough that AFTER it lands we hold cycle + safety of cover, from
        the projected position — never a flat top-up to a target (spec §18) */
     /* b632: an order landing first is used too until this one lands (it used to count whole) */
-    const projAtArrival=stockAt(_upL,dly,_eff,pend.map(l=>({q:l.qty||0,eta:String(l.eta2||l.eta1||'').slice(0,10)})),today,L.lead);
+    const projAtArrival=stockAt(_upL,dly,_eff,pend.map(l=>({q:_lnDue(l),eta:String(l.eta2||l.eta1||'').slice(0,10)})),today,L.lead);
     /* with nobody on a shorter cover this is exactly dly × (cycle + safety), as before */
-    const want=_upL?_upL.reduce((t,x)=>t+demandBetween(x.p,x.r,arriveIso,x.cov+safetyDays()),0)   /* each product's cycle + safety from arrival */
-      :(L.cycUnits!=null?L.cycUnits:dly*(L.cycDays||cycleDaysN()))+dly*safetyDays();
+    const want=_upL?_upL.reduce((t,x)=>t+demandBetween(x.p,x.r,arriveIso,x.cov+buySpare()),0)   /* each product's cycle + the spare from arrival */
+      :(L.cycUnits!=null?L.cycUnits:dly*(L.cycDays||cycleDaysN()))+dly*buySpare();
     L.want=Math.ceil(want);L.projAtArrival=Math.round(projAtArrival);
-    L.up=_upL?upliftNote(_upL,today,L.lead+(L.cycDays||cycleDaysN())+safetyDays()):null;
+    L.up=_upL?upliftNote(_upL,today,L.lead+(L.cycDays||cycleDaysN())+buySpare()):null;
     const need=Math.max(0,want-projAtArrival);
     L.needRaw=Math.ceil(need);
     const cq=(!L.isProd&&o.caseQty>0)?o.caseQty:null;
     L.caseQty=cq;
     L.cases=(cq&&need>0)?Math.ceil(need/cq):null;
     L.buyQty=need>0?(cq?L.cases*cq:Math.ceil(need)):0;
-    L.cost=L.buyQty>0?L.buyQty*(avgCost(o)||0):0;
+    L.cost=L.buyQty>0?L.buyQty*(lastPaid(o,L.sup)||avgCost(o)||0):0;
     const runoutDays=dly?daysCovered(_upL,dly,_eff+inTime,today):Infinity;L.runDays=runoutDays;
     /* 20 Dec 2026: the run-out now counts hampers already at Amazon, so the part has to arrive, be built
        AND travel before Amazon empties — take prep days and the trip off too (the send-driven date did). */
@@ -3119,7 +3321,7 @@ function planComponents(){
        learns from real sends and never goes under his figure). Measured 20 Dec: parts go out 1 day after arrival
        (slow 5), Dec trips 3 days typical (slow 5–7) — the 14 safety days cover a send held back by priorities. */
     L.buyByDays=Math.floor(runoutDays-(L.lead+safetyDays()+_pt));
-    L.buyBy=addCalDays(today,Math.max(0,L.buyByDays));
+    L.buyBy=byWorkDay(addCalDays(today,Math.max(0,L.buyByDays)));
     if(L.buyQty<=0)L.state=(L.pendQty>0)?'waiting':'safe';
     else if(L.buyByDays<=0)L.state='buy';
     /* Jack, 23 Oct (J): a part that takes a month or more to come (Alibaba rail, 60
@@ -3139,6 +3341,10 @@ function planComponents(){
   });
 }
 
+/* b713 (Jack, 28 Dec: "send in stock to cover the full planner, minimum 60 days + lead time"): parts are built and then
+   travel before they sell. That is 19 days today, more than the 14 safety days, so a buy of 60 + 14 landed at Amazon as
+   55. The spare on top of the cover is whichever is longer. */
+function buySpare(){let t=0;try{t=(prepDaysN()||0)+(fbaCalDays()||0);}catch(e){}return Math.max(safetyDays(),t);}
 /* one engine run per render pass — every panel reads the SAME answer, which
    is the entire point of the rebuild: four surfaces, one brain */
 let _plCache=null,_plStamp=0;
@@ -3150,26 +3356,53 @@ let _plCache=null,_plStamp=0;
    date. A part that holds up a product gets a 14-day head start on the order list, not 7. */
 function partDatesFromSends(az,byComp){
   const today=dayISO(),prep=prepDaysN();
+  const use={};(az.act||[]).forEach(r=>(r.p.recipe||[]).forEach(rc=>{use[rc.c]=(use[rc.c]||0)+(r.rec||0)*(+rc.q||1);}));
+  Object.keys(use).forEach(id=>{const Lp=byComp[id];if(Lp)Lp.sendMiss=Math.max(0,Math.ceil(use[id]-(Lp.hand||0)-(Lp.lead==null?0:(Lp.inTime||0))));});
   (az.act||[]).forEach(r=>{if(!r.lim||!(r.alloc<r.rec)||!r.ads)return;
-    const Lp=byComp[r.lim.id];if(!Lp||Lp.lead==null)return;
     const u=sendUrgency(r);if(!u)return;
+    (r.p.recipe||[]).forEach(rc=>{const Lp=byComp[rc.c];if(!Lp||!(Lp.sendMiss>0))return;
+    (Lp.sendFor=Lp.sendFor||[]).push(r.p.name);if(Lp.lead==null)return;
     const land=r.landIso?Math.round((new Date(r.landIso+'T00:00:00')-new Date(today+'T00:00:00'))/864e5):fbaCalDays();
     const endAfter=r.alloc>0?Math.max(u.end,land)+daysCovered(r.upP||null,r.ads,r.alloc,today,Math.max(u.end,land)):u.end;
     const saf=r.saf!=null?r.saf:safetyDays();
     const need=Math.floor(endAfter-saf-land-prep-Lp.lead);
-    const q=((r.p.recipe||[]).find(rc=>rc.c===r.lim.id)||{}).q||1;
-    Lp.sendUnits=(Lp.sendUnits||0)+(r.rec-r.alloc)*q;Lp.gating=true;
-    (Lp.sendFor=Lp.sendFor||[]).push(r.p.name);
-    if(Lp.sendNeed==null||need<Lp.sendNeed)Lp.sendNeed=need;});
+    Lp.sendUnits=Lp.sendMiss;Lp.gating=true;
+    if(Lp.sendNeed==null||need<Lp.sendNeed){Lp.sendNeed=need;Lp.sendSaf=saf;}});});
   Object.values(byComp).forEach(Lp=>{
     if(Lp.lead==null||Lp.state==='noroute'||Lp.state==='nosup')return;
-    if(Lp.sendNeed!=null&&!((Lp.inTime||0)>=(Lp.sendUnits||0))){
-      if(Lp.buyByDays==null||Lp.sendNeed<Lp.buyByDays){Lp.ownByDays=Lp.buyByDays;Lp.buyByDays=Lp.sendNeed;Lp.buyBy=addCalDays(today,Math.max(0,Lp.sendNeed));Lp.sendDriven=true;}
-      if((Lp.buyQty||0)<(Lp.sendUnits||0)){Lp.raised=true;const cq=Lp.caseQty;Lp.cases=cq?Math.ceil(Lp.sendUnits/cq):null;Lp.buyQty=cq?Lp.cases*cq:Lp.sendUnits;Lp.cost=Lp.buyQty*(avgCost(Lp.o)||0);}
+    if(Lp.sendNeed!=null&&Lp.sendMiss>0){
+      if(Lp.buyByDays==null||Lp.sendNeed<Lp.buyByDays){Lp.ownByDays=Lp.buyByDays;Lp.buyByDays=Lp.sendNeed;Lp.buyBy=byWorkDay(addCalDays(today,Math.max(0,Lp.sendNeed)));Lp.sendDriven=true;}
+      if((Lp.buyQty||0)<(Lp.sendUnits||0)){Lp.raised=true;const cq=Lp.caseQty;Lp.cases=cq?Math.ceil(Lp.sendUnits/cq):null;Lp.buyQty=cq?Lp.cases*cq:Lp.sendUnits;Lp.cost=Lp.buyQty*(lastPaid(Lp.o,Lp.sup)||avgCost(Lp.o)||0);}
     }
     if((Lp.buyQty||0)>0&&!Lp.skip){const head=Lp.lead>=30?30:(Lp.gating?14:7);
       Lp.state=Lp.buyByDays<=0?'buy':Lp.buyByDays<=head?'soon':'upcoming';}
   });
+}
+/* short across every product that uses it, not just one; a few missing out of thousands (4 sandpaper) does not hold a product up */
+const _shortReal=L=>(L.short||0)>0&&L.short>=.1*(L.needAll||L.short);
+function buyGroups(az,byComp){
+  const need={},who={};
+  (az.act||[]).forEach(r=>{if(r.p.type!=='bundle')return;(r.p.recipe||[]).forEach(rc=>{if(!byComp[rc.c])return;
+    need[rc.c]=(need[rc.c]||0)+r.rec*(rc.q||1);(who[rc.c]=who[rc.c]||[]).push(r.p.name);});});
+  const all=Object.values(byComp),stuck={};
+  all.forEach(L=>{const cut=addCalDays(dayISO(),-14);
+    const coming=(L.o.layers||[]).filter(l=>_lnComing(l)&&((e)=>e?e>=cut:L.lead==null)(String(l.eta2||l.eta1||'').slice(0,10))).reduce((t,l)=>t+_lnDue(l),0)+tickIn(L.o).reduce((t,l)=>t+l.qty,0);
+    L.needAll=need[L.o.id]||0;L.short=Math.max(0,(need[L.o.id]||0)-onHand(L.o)-coming);L.shortFor=who[L.o.id]||[];
+    if(L.state==='nosup'&&L.short>0&&onHand(L.o)+coming===0)D.products.forEach(p=>{if(!p.archived&&(p.recipe||[]).some(rc=>rc.c===L.o.id))stuck[p.id]=L.o.name;});});
+  all.forEach(L=>{L.grp='none';
+    if(L.state==='nosup'||L.state==='noroute'){if(L.short>0)L.grp='jack';return;}
+    if(!(L.buyQty>0)||L.skip)return;
+    const us=D.products.filter(p=>!p.archived&&(p.recipe||[]).some(rc=>rc.c===L.o.id));
+    if(us.length&&us.every(p=>stuck[p.id])){L.grp='hold';L.holdWhy='wait for '+stuck[us[0].id]+', nobody has said where to buy it';return;}
+    const st=(L.o.layers||[]).filter(l=>{const e=String(l.eta2||l.eta1||'').slice(0,10);return _lnComing(l)&&e&&e<addCalDays(dayISO(),-14)&&workDaysBetween(addCalDays(e,14),dayISO())<=5;});
+    /* a small late leftover never holds back a whole order: only when what is late could cover the need */
+    if(st.length&&st.reduce((t,l)=>t+_lnDue(l),0)>=(L.needRaw||0)){L.grp='hold';L.holdWhy=fmt(st.reduce((t,l)=>t+l.qty,0))+' ordered '+dshort(st[0].date)+' may be here, not booked in yet. Comes back by itself if it is not';return;}
+    const saf=L.sendDriven?L.sendSaf:safetyDays();
+    L.grp=L.buyByDays>0?'wait':L.buyByDays<-saf?'first':'now';});
+  const live=new Set(all.filter(L=>L.grp==='first'||L.grp==='now').map(L=>_supKey(L.sup)));
+  all.forEach(L=>{if(L.grp==='wait'&&(L.short>0||L.state==='soon')&&live.has(_supKey(L.sup)))L.grp='add';
+    if(L.grp==='wait'&&L.short>=0.25*(need[L.o.id]||Infinity))L.grp='now';
+    if((L.grp==='add'||L.grp==='now')&&L.buyQty<L.short){const cq=L.caseQty;L.cases=cq?Math.ceil(L.short/cq):null;L.buyQty=cq?L.cases*cq:L.short;L.cost=L.buyQty*(lastPaid(L.o,L.sup)||avgCost(L.o)||0);}});
 }
 function plData(){
   if(_plCache&&Date.now()-_plStamp<800)return _plCache;
@@ -3178,20 +3411,21 @@ function plData(){
   buys.forEach(L=>{if(!L.isProd)byComp[L.o.id]=L;});
   az.rows.forEach(r=>{azBy[r.p.id]=r;});
   try{partDatesFromSends(az,byComp);}catch(e){console.warn('part dates',e);}
+  try{buyGroups(az,byComp);}catch(e){console.warn('buy groups',e);}
   _plCache={az,buys,byComp,azBy};_plStamp=Date.now();
   return _plCache;
 }
 /* ═══ THE DEBUG VIEW (spec §82) ═══ */
 function plStateCol(k){
   const M={critical:'#f87171',act:'#fbbf24',gap:'#f87171',parts:'#fb923c',
-    waiting:'#60a5fa',watch:'#fbbf24',safe:'#4ade80',buy:'#f87171',soon:'#fbbf24',
+    waiting:'#d6d3d1',watch:'#fbbf24',safe:'#4ade80',buy:'#f87171',soon:'#fbbf24',
     noroute:'#7d7568',nosup:'#7d7568',upcoming:'#7d7568',paused:'#7d7568',chase:'#c084fc',
     nodata:'#f87171',nocount:'#f87171'};
   return M[k]||'#7d7568';
 }
 function plStateChip(k){
   const M={critical:['CRITICAL — BUILD & SEND NOW','#f87171'],
-    act:['BUILD & SEND','#fbbf24'],waiting:['WAITING','#60a5fa'],
+    act:['BUILD & SEND','#fbbf24'],waiting:['WAITING','#d6d3d1'],
     watch:['WATCH','#fbbf24'],safe:['SAFE','#4ade80'],
     paused:['NOT PLANNED','#7d7568'],nodata:['SALES DATA REQUIRED','#f87171'],
     nocount:['UPDATE AMAZON STOCK','#f87171'],
@@ -3230,7 +3464,7 @@ function openPlanRow(pid){
           <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
             <input class="in" id="psM" type="number" min="0" step="1" style="width:90px" value="${se?esc(String(se.m)):''}" placeholder="e.g. 9"><span class="pmeta" style="margin:0">a month until</span>
             <input class="in" id="psU" type="date" style="width:150px" value="${se?esc(String(se.until)):''}" min="${dayISO()}">
-            <button class="btn sm pri" onclick="LV3.setPlanSeason('${esc(p.asin)}',document.getElementById('psM').value,document.getElementById('psU').value);LV3.cm('lav3Ov2')">Save</button>
+            <button class="btn sm pri" onclick="LV3.psSave('${esc(p.asin)}')">Save</button>
             ${se?`<button class="btn sm ghost" onclick="LV3.setPlanSeason('${esc(p.asin)}',null,null);LV3.cm('lav3Ov2')">Remove</button>`:''}</div></div>`;})()}
     </div>
     <div class="mf"><span class="pmeta" style="margin:0">the same row, with the same working, lives on the Planner</span>
@@ -3244,21 +3478,21 @@ function openPlanRow(pid){
 function plDebugPre(r){
   const d=r.demand||{};
   const rows=[
-    ['Demand',d.m!=null?fmt(d.m)+'/month ('+d.label+') = '+(r.ads?r.ads.toFixed(2):'—')+'/day':'—'],
-    ...(r.up?[['Q4 uplift',esc(r.up.txt)+' — forecast days in the window at ×'+(1+r.up.pct/100).toFixed(2)+', then '+(r.up.after||'the plain pace')+'; the demand above is as measured']]:[]),
-    ['Amazon sellable',r.sell==null?'never counted':fmt(r.sell)],
-    ['Amazon inbound',fmt(r.inb||0)+(r.inbEta?' · expected sellable ~'+dshort(r.inbEta)+(r.inbInTime?' (in time)':' (after the shelf empties)'):'')],
-    ['Buildable now',r.buildCap!=null?fmt(r.buildCap):fmt((avail(r.p)||{}).n||0)],
-    ['FBA pipeline',primeDays()+' working days = '+fbaCalDays()+' calendar'],
-    ['Safety reserve',safetyDays()+' days'],
-    ['Trigger at',(fbaCalDays()+safetyDays())+' days of protection'],
-    ['Protection now',r.protDays!=null?Math.round(r.protDays)+' days':'—'],
-    ['Projected stock-out',r.stockout?dshort(r.stockout):'—'],
-    ['Sent today → sellable',r.landIso?dshort(r.landIso):'—'],
-    ['Projected position then',r.projAtLand!=null?fmt(r.projAtLand):'—'],
+    ['Sells',d.m!=null?fmt(d.m)+'/month ('+d.label+') = '+(r.ads?r.ads.toFixed(2):'—')+'/day':'—'],
+    ...(r.up?[['Q4 uplift',esc(r.up.txt)+' — forecast days in the window at ×'+(1+r.up.pct/100).toFixed(2)+', then '+(r.up.after||'the plain pace')+'; the figure above is as measured']]:[]),
+    ['On the shelf at Amazon',r.sell==null?'never counted':fmt(r.sell)],
+    ['On the way to Amazon',fmt(r.inb||0)+(r.inbEta?' · on sale about '+dshort(r.inbEta)+(r.inbInTime?' (in time)':' (after the shelf empties)'):'')],
+    ['Can build now',r.buildCap!=null?fmt(r.buildCap):fmt((avail(r.p)||{}).n||0)],
+    ['Days until Amazon can sell it',primeDays()+' working days = '+fbaCalDays()+' calendar'],
+    ['Spare days we keep',(r.saf!=null?r.saf:safetyDays())+' days, plus '+aheadDays()+' to plan ahead'],
+    ['Send when under',(fbaCalDays()+(r.saf!=null?r.saf:safetyDays())+aheadDays())+' days left, or topped up once a quarter of its cover has gone'],
+    ['Days left now',r.protDays!=null?Math.round(r.protDays)+' days':'—'],
+    ['Runs out about',r.stockout?dshort(r.stockout):'—'],
+    ['Sent today, on sale',r.landIso?dshort(r.landIso):'—'],
+    ['Left when this lands',r.projAtLand!=null?fmt(r.projAtLand):'—'],
     ['Aim when it lands',r.want!=null?fmt(r.want)+' units — '+coverDaysOf(r.p)+' days\u2019 worth':'—'],
-    ['Recommended send',r.rec?fmt(r.rec):'0'],
-    ['Allocated from parts',r.alloc!=null?fmt(r.alloc):'—']];
+    ['Send',r.rec?fmt(r.rec):'0'],
+    ['Parts ready for',r.alloc!=null?fmt(r.alloc):'—']];
   return '<div style="display:grid;grid-template-columns:auto 1fr;gap:3px 14px;padding:10px 12px;background:var(--bg3);border-radius:7px;margin:7px 0 3px;font-size:11.5px;">'
     +rows.map(x=>'<span style="color:var(--text3)">'+x[0]+'</span><span class="mono" style="color:var(--text)">'+x[1]+'</span>').join('')+'</div>';
 }
@@ -3291,11 +3525,11 @@ function _plannerTable(az,buys,gaps,fba,saf,setBox){
       if(r.alloc>0&&r.alloc>=r.rec)return['SEND '+fmt(r.alloc),'#4ade80'];
       const g=plGapInfo(r);
       if(r.alloc>0)return['SEND '+fmt(r.alloc)+' · '+fmt(r.rec-r.alloc)+' SHORT','#fbbf24'];
-      if(g&&g.kind==='intime')return['PARTS LAND '+dshort(g.eta),'#60a5fa'];
+      if(g&&g.kind==='intime')return['PARTS LAND '+dshort(g.eta),'#d6d3d1'];
       if(g&&g.kind==='late')return['PARTS LAND '+dshort(g.eta)+' · AFTER AMAZON RUNS OUT',shelfEmpty(r)?'#ef4444':'#fb923c'];
       if(g&&g.kind==='noeta')return['ON ORDER · NO DATE','#fbbf24'];
       return['BUY PARTS',shelfEmpty(r)?'#ef4444':'#fb923c'];}
-    if(r.state==='waiting')return['NOTHING TO SEND','#60a5fa'];
+    if(r.state==='waiting')return['NOTHING TO SEND','#d6d3d1'];
     if(r.state==='watch')return['WATCH','#fbbf24'];
     return['SAFE','#4ade80'];};
   const srcTxt=d=>paceShort(d);
@@ -3370,14 +3604,14 @@ function _plannerTable(az,buys,gaps,fba,saf,setBox){
     const run=L.daily?(L.runDays!=null?L.runDays:(L.hand+(L.built||0)+(L.inTime||0))/L.daily):null,landD=L.lead||null;
     const segs=run!=null?[['ok',0,run],['out',run,HZ]]:[],marks=[];
     (o.layers||[]).filter(l=>_lnComing(l)&&(l.eta2||l.eta1)).forEach(l=>marks.push(['inb',dTo(l.eta2||l.eta1),`${fmt(l.qty)} due ${dshort(l.eta2||l.eta1)}`]));
-    if(landD!=null)marks.push(['ship',landD,`Ordered today, it lands ~${dshort(addCalDays(today,landD))}`]);
+    if(landD!=null)marks.push(['ship',landD,`Ordered today, it lands ~${dshort(onWorkDay(addCalDays(today,landD)))}`]);
     if(L.buyByDays!=null)marks.push(['dl',Math.max(0,L.buyByDays),'Order by this day']);
     const short=(run!=null&&landD!=null&&run<landD)?Math.round(landD-run):0;
-    let cap=`${fmt(L.hand)} left${L.built?` + ${fmt(L.built)} already in hampers at Amazon`:''}${run!=null?` ≈ ${nDays(Math.floor(run))}`:''} · ${esc(L.route?L.route.label:'')} ${fmt(L.lead)}d → ordered today, lands ~${dshort(addCalDays(today,L.lead))}`;
+    let cap=`${fmt(L.hand)} left${L.built?` + ${fmt(L.built)} already in hampers at Amazon`:''}${run!=null?` ≈ ${nDays(Math.floor(run))}`:''} · ${esc(L.route?L.route.label:'')} ${fmt(L.lead)}d → ordered today, lands ~${dshort(onWorkDay(addCalDays(today,L.lead)))}`;
     if(short)cap+=` · <b class="plRed">~${nDays(short)} short</b>`;
     if(L.pendQty>0)cap+=` · ${fmt(L.pendQty)} already on order`;
     const sc=L.skip?['SET ASIDE','#7f8896']:L.state==='buy'?[L.buyByDays<0?fmt(-L.buyByDays)+' DAY'+(-L.buyByDays===1?'':'S')+' PAST ORDER-BY':'ORDER TODAY','#ef4444']
-      :L.state==='soon'?['ORDER BY '+dshort(L.buyBy),'#fbbf24']:L.state==='upcoming'?['BY '+dshort(L.buyBy),'#94a3b8']:L.chase?['ON ORDER · '+fmt(L.overdueDays||1)+' DAY'+(L.overdueDays===1?'':'S')+' LATE','#fb923c']:['ON ORDER · COVERED','#60a5fa'];
+      :L.state==='soon'?['ORDER BY '+dshort(L.buyBy),'#fbbf24']:L.state==='upcoming'?['BY '+dshort(L.buyBy),'#94a3b8']:L.chase?['ON ORDER · '+fmt(L.overdueDays||1)+' DAY'+(L.overdueDays===1?'':'S')+' LATE','#fb923c']:['ON ORDER · COVERED','#d6d3d1'];
     const qty=L.buyQty>0?`${fmt(L.buyQty)}${L.cases&&L.caseQty>1?` (${fmt(L.cases)}×${fmt(L.caseQty)})`:''}`:'';
     return `<tr class="plR${dl>7?' safe':''}" style="--c:${sc[1]}${L.skip?';opacity:.6':''}">
       <td class="plWhat"><span class="plPart">PART</span>${esc(o.name)}<small>${esc(sup||'—')} · used by ${esc(used)}</small>${L.up?`<small style="color:#c4b5fd" title="Jack, 29 Oct: gift and hamper lines are expected to sell more before Christmas. Forecast days in the window use the measured pace plus this; from the day after, each line's September sales a day (Jack, 21 Nov: sales drop to September volume from 24 Dec), never more than today — a new line a share of today's pace, Reindeer Food and the Christmas Eve Box none. The per-day figure is as measured. Settings, Christmas uplift.">${esc(L.up.txt)}</small>`:''}</td>
@@ -3386,13 +3620,13 @@ function _plannerTable(az,buys,gaps,fba,saf,setBox){
       <td class="plDl">${L.buyQty>0?dlTxt(dl):'<span class="ovDim">covered</span>'}</td>
       <td class="plBar">${bar(segs,marks,cap)}</td>
       <td>${whoChip(owner(sup))}</td>
-      <td class="plBtns">${(L.buyQty>0&&!L.skip)?`<span class="plQty" title="the Planner's quantity — order it on the purchase sheet">Order ${qty}</span><button class="btn sm ghost" title="Not buying this again — until its stock changes" onclick="LV3.buySkipSet('${o.id}','skip')">Not reordering</button>`:''}${L.skip?`<button class="btn sm ghost" onclick="LV3.buySkipSet('${o.id}','clear')">Bring back</button>`:''}${L.cost>0&&L.buyQty>0?`<small class="plCost">≈ ${gbp(L.cost)}</small>`:''}</td></tr>`;};
+      <td class="plBtns">${(L.buyQty>0&&!L.skip)?`<span class="plQty" title="the Planner's quantity — order it on the purchase sheet">To order: ${qty}</span><button class="btn sm ghost" title="Take this part off the order list until its stock changes" onclick="LV3.buySkipSet('${o.id}','skip')">Stop buying this part</button>`:''}${L.skip?`<button class="btn sm ghost" onclick="LV3.buySkipSet('${o.id}','clear')">Bring back</button>`:''}${L.cost>0&&L.buyQty>0?`<small class="plCost">≈ ${gbp(L.cost)}</small>`:''}</td></tr>`;};
 
   /* ── one supplier, several parts ── */
   const gRow=g=>{const L0=g.lines[0],sup=g.sup,route=g.bucket==='route';
     const list=g.lines.slice(0,3).map(L=>esc(L.o.name)+(L.buyQty>0?' ×'+fmt(L.buyQty):'')).join(', ')+(g.lines.length>3?` +${g.lines.length-3} more`:'');
     const drv=[...new Set([].concat(...g.lines.map(L=>L.drivers||[])))];
-    const cost=g.lines.reduce((t,L)=>t+(L.buyQty>0?(L.cost||0):0),0),tops=g.lines.filter(L=>L.pendQty>0&&L.buyQty>0).length;
+    const cost=g.lines.reduce((t,L)=>t+(L.buyQty>0&&!L.skip&&L.grp!=='hold'?(L.cost||0):0),0),tops=g.lines.filter(L=>L.pendQty>0&&L.buyQty>0).length;
     if(route){const sel=`<select class="in plIn wide" onchange="if(this.value)LV3.setRouteGroup('${esc(String(sup).toLowerCase().trim()).replace(/'/g,"\\'")}',this.value)"><option value="">How ${esc(sup)} ships…</option>${shipModes().map(m=>`<option value="${m.k}">${esc(String(m.label).split('—')[0].trim())} · ${m.lo}–${m.hi}d</option>`).join('')}</select>`;
       return `<tr class="plR prob" style="--c:#f87171">
         <td class="plWhat"><span class="plPart">${fmt(g.lines.length)} PARTS</span>${esc(sup)}<small>${list} · used by ${esc(drv.slice(0,3).join(', '))}${drv.length>3?' +'+(drv.length-3):''}</small></td>
@@ -3401,15 +3635,15 @@ function _plannerTable(az,buys,gaps,fba,saf,setBox){
         <td>${whoChip(setupOwner)}</td><td class="plBtns">${sel}</td></tr>`;}
     const run=L0.daily?(L0.runDays!=null?L0.runDays:(L0.hand+(L0.built||0)+(L0.inTime||0))/L0.daily):null,landD=L0.lead||null;
     const segs=run!=null?[['ok',0,run],['out',run,HZ]]:[],marks=[];
-    if(landD!=null)marks.push(['ship',landD,`Ordered today, it lands ~${dshort(addCalDays(today,landD))}`]);
+    if(landD!=null)marks.push(['ship',landD,`Ordered today, it lands ~${dshort(onWorkDay(addCalDays(today,landD)))}`]);
     if(L0.buyByDays!=null)marks.push(['dl',Math.max(0,L0.buyByDays),'Order by this day']);
     const short=(run!=null&&landD!=null&&run<landD)?Math.round(landD-run):0;
     const _gu=g.lines.find(x=>x.up);
-    let cap=(_gu?`<span style="color:#c4b5fd">${esc(_gu.up.txt)}</span> · `:'')+`First to run out: <b>${esc(L0.o.name)}</b> — ${fmt(L0.hand)} left${L0.built?` + ${fmt(L0.built)} already in hampers at Amazon`:''}${run!=null?` ≈ ${nDays(Math.floor(run))}`:''} · ${esc(L0.route?L0.route.label:'')} ${fmt(L0.lead)}d → ordered today, lands ~${dshort(addCalDays(today,L0.lead))}`;
+    let cap=(_gu?`<span style="color:#c4b5fd">${esc(_gu.up.txt)}</span> · `:'')+`First to run out: <b>${esc(L0.o.name)}</b> — ${fmt(L0.hand)} left${L0.built?` + ${fmt(L0.built)} already in hampers at Amazon`:''}${run!=null?` ≈ ${nDays(Math.floor(run))}`:''} · ${esc(L0.route?L0.route.label:'')} ${fmt(L0.lead)}d → ordered today, lands ~${dshort(onWorkDay(addCalDays(today,L0.lead)))}`;
     if(short)cap+=` · <b class="plRed">~${nDays(short)} short</b>`;
     const sc=L0.state==='buy'?[L0.buyByDays<0?fmt(-L0.buyByDays)+' DAY'+(-L0.buyByDays===1?'':'S')+' PAST ORDER-BY':'ORDER TODAY','#ef4444']
-      :L0.state==='soon'?['ORDER BY '+dshort(L0.buyBy),'#fbbf24']:L0.state==='upcoming'?['BY '+dshort(L0.buyBy),'#94a3b8']:L0.chase?['ON ORDER · '+fmt(L0.overdueDays||1)+' DAY'+(L0.overdueDays===1?'':'S')+' LATE','#fb923c']:['ON ORDER · COVERED','#60a5fa'];
-    const buying=g.lines.filter(L=>L.buyQty>0&&!L.skip);
+      :L0.state==='soon'?['ORDER BY '+dshort(L0.buyBy),'#fbbf24']:L0.state==='upcoming'?['BY '+dshort(L0.buyBy),'#94a3b8']:L0.chase?['ON ORDER · '+fmt(L0.overdueDays||1)+' DAY'+(L0.overdueDays===1?'':'S')+' LATE','#fb923c']:['ON ORDER · COVERED','#d6d3d1'];
+    const buying=g.lines.filter(L=>L.buyQty>0&&!L.skip&&L.grp!=='hold');
     return `<tr class="plR${g.bucket==='later'?' safe':''}" style="--c:${sc[1]}">
       <td class="plWhat"><span class="plPart">${fmt(g.lines.length)} PARTS</span>${esc(sup)}<small>${list} · used by ${esc(drv.slice(0,3).join(', '))}${drv.length>3?' +'+(drv.length-3):''}</small></td>
       <td class="plN">—</td>
@@ -3417,7 +3651,7 @@ function _plannerTable(az,buys,gaps,fba,saf,setBox){
       <td class="plDl">${buying.length?dlTxt(L0.buyByDays):'<span class="ovDim">covered</span>'}</td>
       <td class="plBar">${bar(segs,marks,cap)}</td>
       <td>${whoChip(owner(sup))}</td>
-      <td class="plBtns">${cost>0?`<small class="plCost">${fmt(buying.length)} part${buying.length===1?'':'s'} · ≈ ${gbp(cost)} · on the purchase sheet</small>`:''}</td></tr>`;};
+      <td class="plBtns">${cost>0?`<small class="plCost">${fmt(buying.length)} part${buying.length===1?'':'s'} to order · ≈ ${gbp(cost)}</small>`:''}</td></tr>`;};
 
   /* ── gather, sort by the day something has to happen ── */
   const now=[],later=[],probs=[];
@@ -3430,7 +3664,8 @@ function _plannerTable(az,buys,gaps,fba,saf,setBox){
     const val=(r.state!=='waiting'&&r.state!=='safe')?lossOfRows([r],_bl).stake:0;
     (r.state==='safe'?later:now).push({h:pRow(r,dl),dl:dl==null?999:(r.state==='waiting'?Math.max(dl,0)+30:dl),val});});
   /* what each part's products lose a day while it's missing */
-  const _blk=id=>az.rows.filter(r=>r.lim&&String(r.lim.id)===String(id)&&r.alloc<r.rec);
+  /* b713: every product short of this part, not only those where it is the shortest one (the order for the best earner showed £0) */
+  const _blk=id=>az.rows.filter(r=>r.alloc<r.rec&&((r.lim&&String(r.lim.id)===String(id))||(r.p.recipe||[]).some(rc=>String(rc.c)===String(id)&&_shortReal((PE0.byComp||{})[id]||{}))));
   /* parts go in one row per supplier order — the way they are actually bought (Love Pub
      Snacks was eight rows for one phone call). A supplier with one part keeps the full row. */
   const grp={};
@@ -3444,14 +3679,12 @@ function _plannerTable(az,buys,gaps,fba,saf,setBox){
     g.lines.sort((a,b)=>(a.buyByDays==null?999:a.buyByDays)-(b.buyByDays==null?999:b.buyByDays));
     const w=g.lines[0],dl=g.bucket==='route'?-0.5:(w.buyByDays==null?(g.bucket==='now'?0:999):w.buyByDays);
     const h=g.lines.length===1?cRow(w,w.buyByDays):gRow(g);
-    const val=lossOfRows([].concat(...g.lines.map(L=>_blk(L.o.id))),Math.max(0,...g.lines.map(L=>L.lead||0))).stake;
+    const val=lossOfRows([...new Set([].concat(...g.lines.map(L=>_blk(L.o.id))))],Math.max(0,...g.lines.map(L=>L.lead||0))).stake;
     const roomy=g.bucket==='route'&&g.lines.every(L=>L.cover!=null&&L.cover>60);
     (roomy?later:g.bucket==='route'?probs:g.bucket==='now'?now:later).push({h,dl:roomy?900:dl,val});});
   /* losing money now first, most a day first; then by the day something has to happen */
   const main=now.concat(probs).sort((a,b)=>{const ga=(a.val>=0.5&&a.dl<=0)?0:1,gb=(b.val>=0.5&&b.dl<=0)?0:1;
     return ga-gb||(ga===0?(b.val-a.val):0)||a.dl-b.dl;});
-  const _losing=az.rows.filter(r=>r.state!=='waiting'&&r.state!=='safe'&&r.state!=='paused'&&r.state!=='nodata'&&r.state!=='nocount');
-  const lostNow=_losing.reduce((t,r)=>t+lossOfRows([r]).lost,0),lostSend=_losing.filter(r=>r.alloc>0).reduce((t,r)=>t+lossOfRows([r]).lost,0);
   later.sort((a,b)=>a.dl-b.dl);
   const late=main.filter(x=>x.dl<0&&x.dl!==-0.5).length,week=main.filter(x=>x.dl>=0&&x.dl<=7).length;
   const jackBuys=M.buys.filter(L=>owner(L.sup)==='Jack'),beckiBuys=M.buys.filter(L=>owner(L.sup)!=='Jack');
@@ -3459,14 +3692,14 @@ function _plannerTable(az,buys,gaps,fba,saf,setBox){
   const sups=[...new Set(plSuppliers())];
   return `<div style="max-width:none;margin:0;">
     <div class="plStrip">
-      ${lostNow>=0.5?`<span title="Profit a day being lost on products that are empty, or will empty before a send could land"><b style="color:#ef4444">≈ £${lostNow<10?lostNow.toFixed(2):fmt(Math.round(lostNow))}/day</b> being lost now${lostSend>=0.5?` · £${fmt(Math.round(lostSend))} on lines you can send today`:''}${lostNow-lostSend>=0.5?` · £${fmt(Math.round(lostNow-lostSend))} waiting on parts`:''}</span>`:''}
+      ${lostHtml()?`<span>${lostHtml()}</span>`:''}
       <span><b style="color:#ef4444">${fmt(late)}</b> late</span>
       <span><b style="color:#fbbf24">${fmt(week)}</b> due this week</span>
       <span><b style="color:#f87171">${fmt(probs.length)}</b> to set up</span>
       <span><b style="color:#4ade80">${fmt(M.send.length)}</b> to send · ${fmt(M.sendUnits)} units</span>
-      <span><b style="color:#93c5fd">${fmt(beckiBuys.length)}</b> for Becki to order · ${gbp(beckiBuys.reduce((t,L)=>t+(L.cost||0),0))}</span>
-      <span><b style="color:#c4b5fd">${fmt(jackBuys.length)}</b> for Jack (Alibaba) · ${gbp(jackBuys.reduce((t,L)=>t+(L.cost||0),0))}</span>
-      <span class="ovDim" style="margin-left:auto">sorted by the day something has to happen · a send takes ${fba} days to be sellable · ${saf} days' safety</span></div>
+      <span><b style="color:#e7e5e4">${fmt(beckiBuys.length)}</b> parts for Becki to order · ${gbp(beckiBuys.reduce((t,L)=>t+(L.cost||0),0))}</span>
+      <span><b style="color:#c4b5fd">${fmt(jackBuys.length)}</b> parts for Jack (Alibaba) · ${gbp(jackBuys.reduce((t,L)=>t+(L.cost||0),0))}</span>
+      <span class="ovDim" style="margin-left:auto">sorted by the day something has to happen · a send takes ${fba} days to get on sale · we keep ${saf} spare days</span></div>
     <div class="plLegend"><span><i class="ok"></i>stock at Amazon / on the shelf</span><span><i class="out"></i>empty</span><span><b class="inb"></b>stock landing</span><span><b class="ship"></b>if you send / order today</span><span><b class="dl"></b>has to happen by</span></div>
     <div class="panel plPanel"><table class="plT">
       <colgroup><col style="width:23%"><col style="width:6%"><col style="width:13%"><col style="width:8%"><col style="width:31%"><col style="width:7%"><col style="width:12%"></colgroup>
@@ -3477,10 +3710,10 @@ function _plannerTable(az,buys,gaps,fba,saf,setBox){
     </table>
     <datalist id="plSupList">${sups.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${paused.length?`<div class="pmeta" style="padding:8px 14px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-top:1px solid var(--border)">Not planned (${fmt(paused.length)}):
-      ${paused.map(r=>{const z=(D.settings.acPause||{})[r.p.asin];return `<span>${esc(r.p.name)}</span>${z?`<button class="btn sm" onclick="LV3.acUnpause('${esc(r.p.asin)}')">Selling again</button>`:hubSkipped(r.p)?`<button class="btn sm" onclick="LV3.plUnskip('${esc(r.p.asin)}')">Selling again</button>`:''}`;}).join(' ')}</div>`:''}
+      ${paused.map(r=>{const z=(D.settings.acPause||{})[r.p.asin];return `<span>${esc(r.p.name)}</span>${z?`<button class="btn sm" onclick="LV3.acUnpause('${esc(r.p.asin)}')">Selling again</button>`:hubSkipped(r.p)?`<button class="btn sm" onclick="LV3.plUnskip('${esc(r.p.asin)}')">Selling again</button>`:(()=>{const f=planSeasonOf(r.p);return f&&!(parseFloat(f.m)>0)?`<span class="pmeta" style="margin:0">planning figure 0 until ${dshort(f.until)}</span><button class="btn sm" onclick="LV3.setPlanSeason('${esc(r.p.asin)}',null,null)">Remove it</button>`:'';})()}`;}).join(' ')}</div>`:''}
     </div>
     ${gaps?`<div class="panel" style="margin-top:8px;"><div class="ph"><span class="t">Also needs setting up</span></div><div style="display:grid;gap:10px;padding:10px 14px 12px;">${gaps}</div></div>`:''}
-    <details class="plnMore panel" style="margin-top:8px;"><summary>Assumptions ▾</summary><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;padding:10px 14px 12px;">${setBox('safetyDays',safetyDays(),'Safety reserve','days')}${setBox('prepDays',prepDaysN(),'Warehouse prep','days')}${setBox('cycleDays',cycleDaysN(),'Purchase cycle','days')}${setBox('aheadDays',aheadDays(),'Plan sends ahead','days')}<span class="pmeta" style="margin:0 0 4px;">FBA pipeline: <b>${primeDays()} working days = ${fba} calendar</b> — set in Settings</span></div></details>
+    <details class="plnMore panel" style="margin-top:8px;"><summary>Assumptions ▾</summary><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;padding:10px 14px 12px;">${setBox('safetyDays',safetyDays(),'Spare days we keep','days')}${setBox('prepDays',prepDaysN(),'Warehouse prep','days')}${setBox('cycleDays',cycleDaysN(),'Purchase cycle','days')}${setBox('aheadDays',aheadDays(),'Plan sends ahead','days')}<span class="pmeta" style="margin:0 0 4px;">Days until Amazon can sell it: <b>${primeDays()} working days = ${fba} calendar</b> — set in Settings</span></div></details>
   </div>`;
 }
 function vPlanner(){
@@ -4803,7 +5036,7 @@ function vQ4(){
      average leaves out greyed with the reason */
   const AV={avg:TR.pace.wk,dropped:null,lead:[]},wkRows=(R.progress.weeks||[]).slice().reverse(),wkMx=Math.max(1,...wkRows.map(w=>w.units));
   const outWhy=w=>'';   /* b687: the pace is the last 2 weeks — no week is "left out of the average" any more */
-  const strip=`<div class="q4Wk q4WkPage">${wkRows.map(w=>{const why=outWhy(w);return `<div class="q4WkC${w.now?' now':''}${why?' out':''}" title="${esc(`${q4DayLabel(w.start)} – ${q4DayLabel(w.end)}: ${fmt(w.units)} sent${w.now?' so far':''}${why?` — ${why}`:''}`)}"><b>${w.units?fmt(w.units):'—'}</b><span class="q4WkB"><i style="height:${w.units?Math.max(4,Math.round(100*w.units/wkMx)):0}%"></i></span><small>${w.now?'so far':dmy(w.start)}</small></div>`;}).join('')}</div>`;
+  const strip=`<div class="q4Wk q4WkPage">${wkRows.map((w,i)=>{const why=outWhy(w),m=dmy(w.start),pv=i?dmy(wkRows[i-1].start):'',nx=wkRows[1]?dmy(wkRows[1].start):'',lab=wkRows.length>8&&!i&&nx&&nx.slice(-3)!==m.slice(-3)?m.slice(0,-3).trim():wkRows.length>8&&i&&!wkRows[i-1].now&&pv.slice(-3)===m.slice(-3)?m.slice(0,-3).replace(/[\s/]+$/,''):m,big=wkRows.length>8&&w.units>=1000?(w.units/1000).toFixed(1)+'k':fmt(w.units);return `<div class="q4WkC${w.now?' now':''}${why?' out':''}" title="${esc(`${q4DayLabel(w.start)} – ${q4DayLabel(w.end)}: ${fmt(w.units)} sent${w.now?' so far':''}${why?` — ${why}`:''}`)}"><b>${w.units?big:'—'}</b><span class="q4WkB"><i style="height:${w.units?Math.max(4,Math.round(100*w.units/wkMx)):0}%"></i></span><small>${w.now?'now':lab}</small></div>`;}).join('')}</div>`;
   /* b686: how far this week is behind its own share for the working days gone (the tile and chart key say the same) */
   const wkBehind=TR.wdThisWk>0&&WK.due?Math.round(WK.due*Math.min(AW.days||0,TR.wdThisWk)/TR.wdThisWk)-WK.sent:0;
   const weekHtml=P.length?`<section class="panel q4Week"><div class="ph"><span class="t">This week</span><span class="sub">${q4DayLabel(TR.wkStart)} – ${q4DayLabel(TR.wkEnd)} · aim to have it out by ${q4DayLabel(TR.wkFri)}</span><div class="r q4Sum">${fmt(WK.sent)} sent of <b>${fmt(WK.due)}</b> due · last week <b>${fmt(W0.last)}</b></div></div>
@@ -4836,7 +5069,7 @@ function vQ4(){
     if(!HR.on.length)return `<div class="kpi" style="--rail:#94a3b8">${K}<div class="v">—</div><div class="s">no line timed yet — open a line and type how many you build in an hour</div></div>`;
     const hpd=q4HoursDay(),wdN=TR.pace.daysIn,fit=HR.all/hpd<=wdN;
     const tip=`${HR.on.map(x=>`${q4Short(x.r.name)}: ${fmt(x.left)} ÷ ${q4Hrs(x.rt.avg)} an hour = ~${q4Hrs(x.left/x.rt.avg)} h`).join('\n')}${HR.off.length?`\nNot timed yet — ${HR.off.map(x=>`${q4Short(x.r.name)} ${fmt(x.left)}`).join(', ')}: ${fmt(HR.offU)} ÷ ${q4Hrs(HR.rate)} an hour (the average of your ${fmt(HR.hrs.length)} timed hour${HR.hrs.length===1?'':'s'}) = ~${q4Hrs(HR.est)} h, an estimate until you time them`:''}\n~${q4Hrs(HR.all)} h ÷ ${q4Hrs(hpd)} h a day ≈ ${q4BDays(HR.all)} (${q4Wks(HR.all/hpd)}); ${fmt(TR.wdLeft)} working day${TR.wdLeft===1?'':'s'} (${q4Wks(TR.wdLeft)}) left to ${byTxt}. A week = 5 working days.`;
-    return `<div class="kpi" style="--rail:${fit?'#4ade80':'#fbbf24'}" title="${esc(tip)}">${K}<div class="v" style="color:${fit?'#93c5fd':'#fcd34d'}">~${q4Hrs(HR.all)} h</div><div class="s">≈ <b>${q4BDays(HR.all)}</b> · <b>${q4Wks(HR.all/hpd)}</b> at ${q4Hrs(hpd)} h a day<br><b>${fmt(wdN)}</b> working day${wdN===1?'':'s'} · <b>${q4Wks(wdN)}</b> left<br>to ${byTxt}${TR.pace.wdToday?', today included':''}<br>${HR.off.length?`<b>${q4Hrs(HR.tot)} h</b> timed · <b>~${q4Hrs(HR.est)} h</b> estimated`:`timed on all ${fmt(HR.on.length)} lines`}</div></div>`;})();
+    return `<div class="kpi" style="--rail:${fit?'#4ade80':'#fbbf24'}" title="${esc(tip)}">${K}<div class="v" style="color:${fit?'#e7e5e4':'#fcd34d'}">~${q4Hrs(HR.all)} h</div><div class="s">≈ <b>${q4BDays(HR.all)}</b> · <b>${q4Wks(HR.all/hpd)}</b> at ${q4Hrs(hpd)} h a day<br><b>${fmt(wdN)}</b> working day${wdN===1?'':'s'} · <b>${q4Wks(wdN)}</b> left<br>to ${byTxt}${TR.pace.wdToday?', today included':''}<br>${HR.off.length?`<b>${q4Hrs(HR.tot)} h</b> timed · <b>~${q4Hrs(HR.est)} h</b> estimated`:`timed on all ${fmt(HR.on.length)} lines`}</div></div>`;})();
   const priHtml=P.length
     ?`<div class="q4Scroll q4PScroll"><table class="shT q4T q4T2 q4P">${colsP}${headP}<tbody>${P.map(priRow).join('')}</tbody></table></div>
       ${(()=>{const {open,on,off,tot}=HR;if(!open.length)return '';
@@ -4848,8 +5081,8 @@ function vQ4(){
   <div class="q4Intro">The Christmas lines — what has gone to Amazon since ${day}, against your targets (priority bundles) or what the parts can make (the rest). <span>Settings ▾ adds or takes a line off.</span></div>
   ${notes}
   <div class="kpis q4Kpis${hrTile?' q4K6':''}">
-    <div class="kpi" style="--rail:${T.pct===100?'#4ade80':'#38bdf8'}" title="${esc(hundred)}"><div class="k">Complete</div><div class="v" style="color:${T.pct===100?'#4ade80':'var(--text)'}">${pc(T.pct)}</div><div class="s">${fmt(T.done)} of ${fmt(T.max)}</div>${bar(T.pct,T.pct===100?'ok':'')}</div>
-    <div class="kpi" style="--rail:#38bdf8"><div class="k">Sent since ${day}</div><div class="v" style="color:#7dd3fc">${fmt(T.done)}</div><div class="s">${wk?`this week so far <b>+${fmt(wk.units)}</b>`:'nothing this week yet'}${G.lines?` · singles ${fmt(G.done)}`:''}</div></div>
+    <div class="kpi" style="--rail:${T.pct===100?'#4ade80':'#d6d3d1'}" title="${esc(hundred)}"><div class="k">Complete</div><div class="v" style="color:${T.pct===100?'#4ade80':'var(--text)'}">${pc(T.pct)}</div><div class="s">${fmt(T.done)} of ${fmt(T.max)}</div>${bar(T.pct,T.pct===100?'ok':'')}</div>
+    <div class="kpi" style="--rail:#d6d3d1"><div class="k">Sent since ${day}</div><div class="v" style="color:#e7e5e4">${fmt(T.done)}</div><div class="s">${wk?`this week so far <b>+${fmt(wk.units)}</b>`:'nothing this week yet'}${G.lines?` · singles ${fmt(G.done)}`:''}</div></div>
     <div class="kpi" style="--rail:#a78bfa"><div class="k">Still to send</div><div class="v" style="color:#c4b5fd">${fmt(T.toGo)}</div><div class="s"><b>${fmt(kNow)}</b> can be built now${kOrd?` · <b>${fmt(kOrd)}</b> when orders land`:''}${kShort?` · <b>${fmt(kShort)}</b> need parts bought`:''}</div></div>
     ${hrTile}
     <div class="kpi" style="--rail:${kShort?'#94a3b8':'#4ade80'}" title="Units the targets need that the parts here${ON?' and on order':''} cannot build yet — bought as they are needed; the list below has them"><div class="k">Parts still to buy for</div><div class="v" style="color:${kShort?'var(--text)':'#4ade80'}">${kShort?fmt(kShort):'None'}${kShort?'':' &#10003;'}</div><div class="s">${kShort?`units across ${fmt(shortN)} line${shortN===1?'':'s'} — bought as needed, the list is below`:'every target is covered by parts here or on order'}</div></div>
@@ -4890,7 +5123,45 @@ function vQ4(){
 }
 
 /* ═══════════════ TABS + ROUTER ═══════════════ */
-function render(){
+/* b713: a finished job fades and the ones below close up; a redraw keeps your place, your open folds and the row under the mouse */
+/* pointer position, so a redraw can hold the row under the mouse still */
+let _acPt=null;document.addEventListener('pointermove',e=>{_acPt=[e.clientX,e.clientY];},{passive:true});
+const _acShut=el=>!!el.closest('details:not([open])');
+const _acFold=d=>((d.closest('section')||{}).id||'')+'|'+(((d.closest('.acx')||{}).dataset||{}).k||'')+'|'+d.className+'|'+[...(d.parentElement||d).children].filter(x=>x.className===d.className).indexOf(d);
+function _acBefore(){
+  if(TAB!=='overview'||!document.querySelector('#lav3View .acx[data-k]'))return null;
+  const S={rows:new Map(),lanes:{},open:new Set(),at:null};
+  document.querySelectorAll('#lav3View .acLane').forEach(s=>{const b=s.querySelector('.acLaneBody');if(b&&b.scrollTop)S.lanes[s.id]=b.scrollTop;});
+  document.querySelectorAll('#lav3View details[open]').forEach(d=>S.open.add(_acFold(d)));
+  document.querySelectorAll('#lav3View .acx[data-k]').forEach(el=>{if(_acShut(el))return;const r=el.getBoundingClientRect();
+    if(!(r.height&&r.bottom>0&&r.top<innerHeight))return;S.rows.set(el.dataset.k,{el,r});
+    if(_acPt&&_acPt[0]>=r.left&&_acPt[0]<=r.right&&_acPt[1]>=r.top&&_acPt[1]<=r.bottom)S.at=el.dataset.k;});
+  return S;
+}
+function _acAfter(S){
+  if(!S||TAB!=='overview')return;
+  const V=document.getElementById('lav3View'),host=document.getElementById('page-lavarion');if(!V||!host)return;
+  /* 1. put back what the redraw lost */
+  V.querySelectorAll('details').forEach(d=>{if(S.open.has(_acFold(d)))d.open=true;});
+  Object.keys(S.lanes).forEach(id=>{const b=V.querySelector('#'+id+' .acLaneBody');if(b)b.scrollTop=S.lanes[id];});
+  const now=new Map();V.querySelectorAll('.acx[data-k]').forEach(el=>{if(!_acShut(el))now.set(el.dataset.k,el);});
+  /* 2. the row under the mouse stays under the mouse */
+  if(S.at&&now.has(S.at)){const el=now.get(S.at),d=el.getBoundingClientRect().top-S.rows.get(S.at).r.top,b=el.closest('.acLaneBody');
+    if(Math.abs(d)>1){const sc=b&&b.scrollHeight>b.clientHeight+1?b:host;sc.scrollTop+=d;}}
+  if(document.hidden||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  /* 3. the rest closes up; what is done eases away */
+  const o={duration:180,easing:'cubic-bezier(.2,.7,.3,1)'};let moved=0;
+  now.forEach((el,k)=>{const b=S.rows.get(k);if(!b)return;const d=b.r.top-el.getBoundingClientRect().top;
+    if(Math.abs(d)>1&&Math.abs(d)<900){moved=1;el.animate([{transform:`translateY(${d}px)`},{transform:'none'}],o);}});
+  const gone=[...S.rows].filter(([k])=>!now.has(k));
+  if(gone.length&&gone.length<=3)gone.forEach(([k,b])=>{const g=b.el.cloneNode(true);g.removeAttribute('data-k');g.setAttribute('aria-hidden','true');
+    g.className+=' acGhost';g.style.cssText+=`;position:fixed;left:${b.r.left}px;top:${b.r.top}px;width:${b.r.width}px;height:${b.r.height}px;margin:0;z-index:40;pointer-events:none;overflow:hidden;`;
+    host.appendChild(g);const a=g.animate([{opacity:1},{opacity:0}],Object.assign({},o,{duration:120,fill:'forwards'}));a.onfinish=a.oncancel=()=>g.remove();setTimeout(()=>g.remove(),400);});
+  /* 4. no press lands while rows are still moving */
+  if(moved||gone.length){V.style.pointerEvents='none';setTimeout(()=>{V.style.pointerEvents='';},180);}
+}
+function render(){const m=_acBefore();_render();try{_acAfter(m);}catch(e){}}
+function _render(){
   /* one engine run per render pass — and a fresh one for every pass. The 800ms cache alone
      let a change made just after a redraw (a planning figure, SellerFuse's numbers landing)
      paint the old answer until something else redrew. */
@@ -5033,11 +5304,12 @@ function buySkipSet(id,mode){
   try{logIt('edit',mode==='later'?('Buy list: “'+o.name+'” — ask again in 7 days')
     :mode==='clear'?('Buy list: “'+o.name+'” back on the list')
     :('Buy list: “'+o.name+'” — not reordering until its stock changes'));}catch(e){}
+  if(mode!=='clear'&&mode!=='later')toast('“'+o.name+'” is off the order list. Press Bring back on the Planner to undo it','ok');
   render();
 }
 function ovModel(){
   const PE=plData();const act=PE.az.act||[];
-  const send=act.filter(r=>r.alloc>0).slice().sort((a,b)=>a.protDays-b.protDays);
+  const send=act.filter(r=>r.alloc>0).slice().sort(byNeed);
   const sendUnits=send.reduce((t,r)=>t+r.alloc,0);
   const short=act.filter(r=>r.alloc<r.rec);
   const oosBlocked=short.filter(r=>shelfEmpty(r)&&r.alloc===0);
@@ -5051,13 +5323,13 @@ function ovModel(){
     g.oos=g.rows.some(r=>shelfEmpty(r)&&r.alloc===0);
     g.missing=g.rows.reduce((t,r)=>t+Math.max(0,(r.rec||0)-(r.alloc||0)),0);
     return g;}).sort((a,b)=>(a.oos===b.oos?0:(a.oos?-1:1))||(a.worst.protDays-b.worst.protDays));
-  const buysAll=PE.buys.filter(L=>!L.isProd&&L.buyQty>0&&(L.state==='buy'||L.state==='soon'));
+  const buysAll=PE.buys.filter(L=>!L.isProd&&['first','now','add'].includes(L.grp));
   /* Jack, 23 Oct (J): some on order no longer hides the rest. When every open order
      for the part has a date, the engine has already counted the ones landing in time,
      so buyQty is the real extra — a top-up (flapjacks: 440 more on top of 1,520). An
      order with no date can't be judged, so that part waits under Receive instead. */
   const _top=L=>(L.pendQty||0)>0&&!(L.pendNoEta>0);
-  const onWay=buysAll.filter(L=>(L.pendQty||0)>0&&!_top(L));
+  const onWay=[];
   buysAll.forEach(L=>{L.topUp=_top(L);});
   const skipped=buysAll.filter(L=>!onWay.includes(L)&&L.skip);
   const buys=buysAll.filter(L=>!onWay.includes(L)&&!L.skip);
@@ -5073,7 +5345,7 @@ function ovModel(){
   const inbound=inboundAll().filter(x=>!x.l.short).map(x=>{let st=null;try{st=etaState(x.l);}catch(e){}
     const due=String(x.l.eta2||x.l.eta1||'').slice(0,10);
     const collect=_isCollect(x.l);
-    return{x,due:due||'9999',st,late:!!(st&&st.k==='late')&&!collect,soon:!!(st&&st.k==='soon'),collect};})
+    return{x,due:due?onWorkDay(due):'9999',st,late:!!(st&&st.k==='late')&&!collect,soon:!!(st&&st.k==='soon'),collect};})
     .sort((a,b)=>a.due.localeCompare(b.due));
   const week=inbound.filter(g=>g.soon||g.late).length;
   return{PE,act,send,sendUnits,short,oosBlocked,oosSendable,parts,buys,onWay,skipped,sups,buyCost,inbound,week};
@@ -5162,9 +5434,7 @@ function acSnooze(k,days,btn){
   D.settings.acSnooze=D.settings.acSnooze||{};
   if(days==='pick'){
     const host=btn&&btn.parentElement;if(!host||host.querySelector('.acPick'))return;
-    const inp=document.createElement('input');inp.type='date';inp.className='acPick in';inp.min=dayISO();
-    inp.onchange=()=>{if(inp.value){D.settings.acSnooze[k]={until:inp.value,by:window.currentUserName||'someone'};savePrefs();render();}};
-    host.appendChild(inp);setTimeout(()=>inp.focus(),30);return;}
+    acDateBox(host,null,'',addCalDays(dayISO(),1),'Snooze',iso=>acSnoozeTo(k,iso));return;}
   D.settings.acSnooze[k]={until:addCalDays(dayISO(),+days||3),by:window.currentUserName||'someone',at:new Date().toISOString()};
   savePrefs();
   try{logIt('edit','Snoozed until '+dshort(D.settings.acSnooze[k].until)+': '+_acName(k));}catch(e){}
@@ -5173,14 +5443,55 @@ function acSnooze(k,days,btn){
 /* 23 Oct 2026 — the Action centre's own moves, each written into the history */
 let _acLabels={};
 const _acName=k=>(_acLabels&&_acLabels[k])||String(k).replace(/_/g,' ');
+/* b713: a date box counts as changed on the first digit of the year, so half a date was saved. Now: pick or type, then press the button (or Enter). */
+let _acBoxAt=0;
+function acDateBox(host,btn,val,min,label,go){
+  _acBoxAt=Date.now();
+  const s=document.createElement('span');s.className='acDateBox';
+  s.innerHTML=`<input type="date" class="acPick in" value="${val||''}" min="${min}" max="${addCalDays(dayISO(),400)}"><button type="button" class="btn sm pri">${label}</button>`;
+  if(btn&&btn.parentElement===host)btn.replaceWith(s);else host.appendChild(s);
+  const i=s.querySelector('input'),save=()=>{
+    if(!i.value){toast('Pick the day first','er');i.focus();return;}
+    if(i.value<min||i.value>addCalDays(dayISO(),400)){toast(`Pick a day from ${dshort(min)} on`,'er');i.focus();return;}
+    go(i.value);};
+  s.querySelector('button').onclick=save;i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};
+  setTimeout(()=>i.focus(),30);
+}
 function acSnoozeMenu(k,btn){
   const host=btn&&btn.parentElement;if(!host)return;
-  host.innerHTML=`<button class="btn sm ghost" onclick="LV3.acSnooze('${k}',1)">Tomorrow</button><button class="btn sm ghost" onclick="LV3.acSnooze('${k}',7)">Next week</button><input type="date" class="acPick in" min="${addCalDays(dayISO(),1)}" title="Pick the day it comes back" onchange="if(this.value)LV3.acSnoozeTo('${k}',this.value)">`;
+  host.innerHTML=`<button class="btn sm ghost" onclick="LV3.acSnooze('${k}',1)">Tomorrow</button><button class="btn sm ghost" onclick="LV3.acSnooze('${k}',7)">Next week</button>`;
+  acDateBox(host,null,'',addCalDays(dayISO(),1),'Snooze',iso=>acSnoozeTo(k,iso));
 }
 function acSnoozeTo(k,iso){D.settings.acSnooze=D.settings.acSnooze||{};
   D.settings.acSnooze[k]={until:iso,by:window.currentUserName||'someone',at:new Date().toISOString()};savePrefs();
   try{logIt('edit','Snoozed until '+dshort(iso)+': '+_acName(k));}catch(e){}render();}
-function acDone(k){wlTick(k,'Ordered — on the purchase sheet');}
+function acDone(k,ids){if(!ids){wlTick(k,'Ordered — on the purchase sheet');return;}
+  const A=D.settings.wlAck=D.settings.wlAck||{},t=(A[k]&&A[k].ids)||{};
+  const by=plData().byComp||{};
+  String(ids).split('.').forEach(id=>{const c=comp(id);if(!c)return;const was=tickLive(c,t[id]),x=t[id]={d:dayISO(),n:realLayers(c).length,m:_ordN(c),u:_ordU(c,dayISO())},L=by[id];if(was.length)x.was=was;
+    /* b713: how many, and when it is due, so it counts as coming until its sheet line lands. Not for a shop run (they buy what is there),
+       nor when a line for it is dated today: that is this order, already counted */
+    if(L&&L.buyQty>0&&L.lead!=null&&supModeOf(L.sup)!=='collect'&&!(c.layers||[]).some(l=>_lnComing(l)&&String(l.date||'').slice(0,10)>=dayISO())){x.q=L.buyQty;x.due=addCalDays(dayISO(),L.lead);}});
+  wlTick(k,'Ordered — on the purchase sheet',{ids:t});}
+/* purchase lines only: a stock count or correction is not the order arriving */
+const _ordN=o=>realLayers(o).filter(l=>!_SUP_JUNK.test(String(l.sup||'').trim())).length;
+/* ordered, ticked, and not on the sheet yet: counts as on its way */
+const _ordU=(o,d)=>{const f=addCalDays(d,new Date(d+'T12:00:00Z').getUTCDay()===1?-3:-1);return realLayers(o).filter(l=>!_SUP_JUNK.test(String(l.sup||'').trim())&&String(l.date||'').slice(0,10)>=f).reduce((n,l)=>n+(+l.ord||+l.qty||0),0);};
+/* what is still to come of a tick: each new sheet line takes its own units off, oldest order first (Pedigree lands 32 at a time).
+   3 days past due with no line, it asks again */
+function tickLive(o,t){if(!t)return[];const L=(t.was||[]).concat(t.q>0&&t.due?[{q:t.q,due:t.due,d:t.d}]:[]);if(!L.length)return[];
+  let got=t.u!=null?Math.max(0,_ordU(o,t.d)-t.u):_ordN(o)>t.m?1e9:0;
+  return L.map(z=>{const k=Math.min(z.q,got);got-=k;return{q:z.q-k,due:z.due,d:z.d};}).filter(z=>z.q>0&&z.due>=addCalDays(dayISO(),-3));}
+function tickIn(o){const A=D.settings.wlAck||{},out=[];Object.keys(A).forEach(k=>{if(k.slice(0,5)!=='done_')return;
+    tickLive(o,((A[k]||{}).ids||{})[o.id]).forEach(z=>out.push({qty:z.q,eta1:z.due,eta2:z.due,date:z.d,tick:1}));});return out;}
+/* a tick hides a part for 5 working days, or until a new order line for it comes in off the sheet */
+function tickOf(k,L){const a=(D.settings.wlAck||{})[k],t=(a&&a.ids&&a.ids[L.o.id])||_oldTick(k,L);if(!t||(t.n==null?(L.o.layers||[]).some(l=>String(l.date||'').slice(0,10)>=t.d):t.m!=null?_ordN(L.o)>t.m:realLayers(L.o).length>t.n))return null;
+  if(t.q>0&&t.due&&workDaysBetween(t.d,dayISO())>=5)return dayISO()>t.due?'late':null;   /* counted as coming, so only what is still needed on top shows */
+  return workDaysBetween(t.d,dayISO())>=5?'late':'hid';}
+/* a tick saved before b713, on the exact list of parts */
+function _oldTick(k,L){const s=String(k).slice(5),A=D.settings.wlAck||{};let d='';
+  Object.keys(A).forEach(x=>{const m=/^buy_([a-z0-9]*)_(.+)$/.exec(x),a=String((A[x]||{}).d||'');if(m&&m[1]===s&&m[2].split('.').includes(String(L.o.id))&&a>d&&daysSince(a)<=14)d=a;});
+  return d?{d,n:null}:null;}
 function acPause(asin){const p=D.products.find(x=>x.asin===asin);
   confirmBox(`Pause ${esc((p&&p.name)||asin)}?`,`It stops asking to be built and sent — on this page and the Planner — until someone presses <b>selling again</b>.<br>Use it for seasonal or stopped products. It is listed under Build &amp; send as paused, with who paused it and a way back.`,
     ()=>{const by=window.currentUserName||'someone';D.settings.acPause=D.settings.acPause||{};
@@ -5194,8 +5505,8 @@ function acUnpause(asin){const p=D.products.find(x=>x.asin===asin);
 function acDate(kind,oid,lid,btn){
   const o=kind==='component'?comp(oid):prod(oid);if(!o)return;const l=(o.layers||[]).find(x=>x.id===lid);if(!l)return;
   const host=btn&&btn.parentElement;if(!host)return;
-  host.insertAdjacentHTML('beforeend',`<input type="date" class="acPick in" value="${String(l.eta2||l.eta1||'').slice(0,10)}" title="The new delivery date" onchange="if(this.value)LV3.acDateSet('${kind}','${oid}','${lid}',this.value)">`);
-  btn.remove();
+  const was=String(l.eta2||l.eta1||'').slice(0,10);
+  acDateBox(host,btn,was>=dayISO()?was:'',dayISO(),'Save date',iso=>acDateSet(kind,oid,lid,iso));
 }
 function acDateSet(kind,oid,lid,iso){
   const o=kind==='component'?comp(oid):prod(oid);if(!o)return;const l=(o.layers||[]).find(x=>x.id===lid);if(!l)return;
@@ -5209,9 +5520,9 @@ function acDateSet(kind,oid,lid,iso){
 function acUnsnooze(k){if(D.settings.acSnooze)delete D.settings.acSnooze[k];savePrefs();try{logIt('edit','Brought back: '+_acName(k));}catch(e){}render();}
 let _wlWho=(function(){try{return lsGet('lv3_wlwho')||'all';}catch(e){return 'all';}})();
 function wlWho(k){_wlWho=k;lsSet('lv3_wlwho',k);render();}
-function wlTick(k,how){
+function wlTick(k,how,more){
   D.settings.wlAck=D.settings.wlAck||{};
-  D.settings.wlAck[k]={d:dayISO(),by:(window.currentUserName||'someone'),how:how||'done'};
+  D.settings.wlAck[k]=Object.assign({d:dayISO(),by:(window.currentUserName||'someone'),how:how||'done'},more||{});
   savePrefs();
   try{logIt('edit',(how||'Done')+': '+_acName(k));}catch(e){}
   render();
@@ -5251,7 +5562,7 @@ function sendUrgency(r){
   /* Jack, 1 Nov: "how does it last in the buffer if we are going to be OOS or are OOS — that means it's too late".
      Empty on any day before a send could land, and gone again inside the buffer = losing, never "the buffer". */
   const losing=end<fba||(gap>0&&end<fba+saf);
-  return{end,slack,saf,losing,gap,firstEmpty,buffer:!losing&&gap===0&&end<fba+saf,by:addCalDays(dayISO(),Math.max(0,slack)),
+  return{end,slack,saf,losing,gap,firstEmpty,buffer:!losing&&gap===0&&end<fba+saf,by:byWorkDay(addCalDays(dayISO(),Math.max(0,slack))),
     units:ads,profit:pu!=null?ads*pu:null,sales:pr!=null?ads*pr:null,lasts:r.alloc>0?daysCovered(_up,ads,r.alloc,_t,Math.max(end,fba)):null};
 }
 /* Jack, 23 Oct audit: rank orders and Planner rows by the money the products behind them are
@@ -5267,7 +5578,7 @@ function profitSrcOf(p){const m=D.settings.sfProfit||{};if(m[p&&p.asin]>0)return
    calendar days (prime days, working). */
 function lossLine(r,u){
   const p=r.p,pu=profitOf(p)||0,ads=r.ads||0,today=dayISO();
-  const land=Math.max(1,Math.round((new Date(workDaysAfter(today,primeDays())+'T00:00:00')-new Date(today+'T00:00:00'))/864e5));
+  const land=Math.max(1,Math.round((new Date(workDaysAfter(sendDay(),primeDays())+'T00:00:00')-new Date(today+'T00:00:00'))/864e5));
   const empty=shelfEmpty(r);
   let emptyDays=null,emptySince=null,approx=false;
   if(empty){const ls=(D.settings.sfLastSold||{})[p.asin];
@@ -5285,33 +5596,62 @@ function lossLine(r,u){
 }
 /* b702: one figure for "being lost now" — the Action centre and the Dashboard both read it */
 const _lostRows=az=>((az&&az.rows)||[]).filter(r=>!['waiting','safe','paused','nodata','nocount'].includes(r.state));
-function lostNow(){return _lostRows(plData().az).reduce((t,r)=>t+lossOfRows([r]).lost,0);}
+/* b713: "now" is only what is empty at Amazon today; "soon" is what still sells but runs out before a send could land */
+function lostNow(){return _lostRows(plData().az).filter(shelfEmpty).reduce((t,r)=>t+lossOfRows([r]).lost,0);}
+function lostSoon(){return _lostRows(plData().az).filter(r=>!shelfEmpty(r)&&lossOfRows([r]).lost>0).reduce((o,r)=>({v:o.v+lossOfRows([r]).lost,n:o.n+1}),{v:0,n:0});}
+function lostHtml(){const m=x=>'£'+(x<10?x.toFixed(2):fmt(Math.round(x))),n=lostNow(),s=lostSoon();
+  return (n>=0.5?`<b>≈ ${m(n)} a day being lost now</b> <span>on products empty at Amazon</span>`:'')+(s.v>=0.5?`${n>=0.5?' · ':''}<span style="color:#fdba74">≈ ${m(s.v)} a day more once ${s.n===1?'1 product runs':fmt(s.n)+' products run'} out, before a send can land</span>`:'');}
 function lossOfRows(rows,lead,afterSend){
   /* lost = £ a day now; stake = £ lost before a fix lands (the part's lead, if any, plus the trip
      to Amazon) — what the lists sort by, so "empty tomorrow" beats "empty in 11 days".
      afterSend (the order lanes, 26 Oct audit): the units that CAN be built go now, so a part
      only costs the gap after those have sold — Pedigree with 69 Dog Treats buildable and 209
      on the shelf is not "£104 lost", it is "order by 13/11". */
-  let lost=0,stake=0,worst=null;const fba=fbaCalDays(),fix=(parseInt(lead)||0)+fba;
+  let lost=0,stake=0,worst=null;const fba=fbaCalDays(),fix=(lead==null?0:(parseInt(lead)||0)+prepDaysN())+fba;
   (rows||[]).forEach(r=>{if(!r||!r.ads)return;const u=sendUrgency(r);if(!u)return;
     const empty=shelfEmpty(r),pu=profitOf(r.p)||0;
     if(afterSend){const end2=(r.alloc>0)?Math.max(u.end,fba)+daysCovered(r.upP||null,r.ads,r.alloc,dayISO(),Math.max(u.end,fba)):u.end;const gap=Math.max(0,fix-end2);
       if(gap>0){lost+=r.ads*pu;stake+=r.ads*pu*gap;}}
     else if(empty||u.losing){lost+=r.ads*pu;stake+=r.ads*pu*Math.max(1,fix-Math.max(0,u.end));}
-    const left=r.ads?daysCovered(r.upP||null,r.ads,r.sell||0,dayISO()):null;
+    const left=r.ads?(shelfEmpty(r)?0:u.end):null;   /* the send card's own run-out, with what is on the way */
     if(left!=null&&(!worst||left<worst.left))worst={name:r.p.name,left};});
   return{lost,stake,worst};
 }
 /* selling price a unit, from SellerFuse (brought in with the stock check) */
 function priceOf(p){const v=(D.settings.sfPrice||{})[p&&p.asin];return v>0?v:null;}
-let _acSendCopy=[];
+let _acSendCopy=[],_acFirstIn=[];
+const _firstInTxt=()=>_acFirstIn.length?`Look for these first: ${_acFirstIn.join(', ')}. If they are here, receive them before you build — the numbers below will change.`:'';
+/* every order a send is waiting for, by supplier, not just the one part that is shortest */
+function _missing(r){if(r.p.type!=='bundle')return '';const by=plData().byComp||{},ord={},due=[];let n=0;
+  (r.p.recipe||[]).forEach(rc=>{const c=comp(rc.c);if(!c||c.untracked||c.scoop)return;const L=by[c.id]||{};if(onHand(c)>=(+rc.q||1)*r.rec&&!_shortReal(L))return;n++;
+    if((L.pendQty||0)>0&&!(L.buyQty>0)){due.push(c.name);return;}const s=compSupplier(c)||'no supplier saved';(ord[s]=ord[s]||[]).push(c.name);});
+  const S=Object.keys(ord).sort((a,b)=>ord[b].length-ord[a].length);if(n<2)return '';
+  return (S.length?`Needs ${fmt(S.length)} order${S.length===1?'':'s'}: `+S.map(k=>`<span title="${esc(ord[k].join(', '))}"><b>${esc(k)}</b> (${fmt(ord[k].length)} part${ord[k].length===1?'':'s'})</span>`).join(', '):'')+(due.length?`${S.length?' · ':''}<span title="${esc(due.join(', '))}">${fmt(due.length)} on the way</span>`:'');}
+/* the parts to fetch for the sends ticked, added up across products */
+function pickRows(ids){const want={},A=plData().az.act.filter(r=>r.alloc>0&&ids.includes(String(r.p.id)));
+  A.forEach(r=>{(r.p.type==='bundle'?(r.p.recipe||[]):[{c:null,q:1}]).forEach(rc=>{const c=rc.c==null?r.p:comp(rc.c);if(!c||c.untracked)return;
+    const w=want[c.id]=want[c.id]||{c,q:0,f:[]};w.q+=(+rc.q||1)*r.alloc;w.f.push(r.p.name);});});
+  return Object.values(want).sort((a,b)=>b.f.length-a.f.length||b.q-a.q);}
+function acPick(){const A=plData().az.act.filter(r=>r.alloc>0);if(!A.length){toast('Nothing to send right now','ok');return;}
+  const pos=r=>{const i=_acSendCopy.findIndex(t=>t.includes(r.p.name+' — '));return i<0?99:i;};   /* the order on the page */
+  A.sort((a,b)=>pos(a)-pos(b));
+  confirmBox('Pick list',`<div class="pkHd">Tick what you are packing. It adds up the parts to fetch.</div>
+    <div class="pkSel">${A.map((r,i)=>`<label><input type="checkbox" value="${r.p.id}"${i<5?' checked':''} onchange="LV3.pickDraw()"><span>${esc(r.p.name)}</span><b>${fmt(r.alloc)}</b></label>`).join('')}</div><div id="pkOut"></div>`,pickCopy,{ok:'Copy the pick list'});$('lav3Mod2').className='mod wide';pickDraw();}
+const _pkIds=()=>[...document.querySelectorAll('.pkSel input:checked')].map(e=>e.value);
+function pickDraw(){const h=$('pkOut');if(!h)return;const R=pickRows(_pkIds());
+  h.innerHTML=R.length?`<div class="pkR pkH"><span>Fetch</span><span>Part</span><span>Shelf</span><span>For</span></div>${R.map(x=>`<div class="pkR"><b>${fmt(x.q)}</b><span>${esc(x.c.name)}</span><i>${x.c.scoop?'scooped':fmt(onHand(x.c))}</i><em>${esc(x.f.join(', '))}</em></div>`).join('')}`:'<p class="pkHd">Tick a product to see its parts.</p>';}
+function pickCopy(){const R=pickRows(_pkIds());if(!R.length)return;const t='Pick list — '+dshort(dayISO())+'\n'+R.map(x=>`${fmt(x.q)} × ${x.c.name}`).join('\n');
+  try{navigator.clipboard.writeText(t).then(()=>toast('Pick list copied','ok'),()=>toast('Could not copy','er'));}catch(e){toast('Could not copy','er');}}
+function acCopyBuy(sk){const dk='done_'+sk,g=ovModel().sups.find(x=>_supKey(x.sup)===sk);if(!g)return;const t=g.sup+' — '+dshort(dayISO())+'\n'+g.lines.filter(L=>tickOf(dk,L)!=='hid').map(L=>{const cq=supModeOf(L.sup)==='collect'?0:L.caseQty;
+    return cq>1&&L.cases?`${fmt(L.cases)} case${L.cases===1?'':'s'} of ${fmt(cq)} (${fmt(L.buyQty)}) × ${L.o.name}`:`${fmt(L.buyQty)} × ${L.o.name}`;}).join('\n');
+  try{navigator.clipboard.writeText(t).then(()=>toast('Order copied — paste it anywhere','ok'),()=>toast('Could not copy','er'));}catch(e){toast('Could not copy','er');}return t;}
 function acCopySend(){
-  const txt='Send in this order — '+dshort(dayISO())+'\n'+_acSendCopy.join('\n');
+  const txt=(_firstInTxt()?_firstInTxt()+'\n\n':'')+'Send in this order — '+dshort(dayISO())+'\n'+_acSendCopy.join('\n');
   try{navigator.clipboard.writeText(txt).then(()=>toast('Send list copied — paste it anywhere','ok'),()=>toast('Could not copy — select and copy by hand','er'));}
   catch(e){toast('Could not copy','er');}
 }
 function profitOf(p){
-  const m=D.settings.sfProfit||{},v=m[p&&p.asin];if(v!=null&&v>0)return v;
+  const m=D.settings.sfProfit||{},v=m[p&&p.asin];if(v!=null&&v>0)return v;if(v!=null&&v<0)return 0;   /* sold at a loss: never ranked as if it earned the usual profit */
   const all=Object.values(m).filter(x=>x>0).sort((a,b)=>a-b);
   return all.length?all[Math.floor(all.length/2)]:null;
 }
@@ -5392,7 +5732,7 @@ function vOverview(){
   Object.keys(snz).forEach(k=>{const z=snz[k];if(!z||!z.until||z.until<=today)delete snz[k];});   /* a snooze ends on its day — b695: it used to last one extra day */
   /* a DONE is kept for 14 days — it used to be wiped by any redraw where the line briefly
      dropped out, which is why Becki's ticks kept coming back */
-  Object.keys(ack).forEach(k=>{const x=ack[k];if(!x||!x.d||daysSince(x.d)>14)delete ack[k];});
+  Object.keys(ack).forEach(k=>{const x=ack[k];if(!x||!x.d||(daysSince(x.d)>14&&!Object.values(x.ids||{}).some(t=>t&&[t].concat(t.was||[]).some(z=>z.q>0&&z.due>=addCalDays(dayISO(),-3)))))delete ack[k];});   /* a slow order (Alibaba 66 days) is kept until it is due */
   /* who has opened it today — once a person a day */
   {D.settings.acSeen=D.settings.acSeen||{};const sn=D.settings.acSeen[who];
    if(who!=='someone'&&(!sn||String(sn).slice(0,10)!==today)){D.settings.acSeen[who]=new Date().toISOString();try{savePrefs();}catch(e){}}}
@@ -5433,7 +5773,7 @@ function vOverview(){
       t:`${day.toFixed(2)} a day × £${L.pu.toFixed(2)} a unit${typical?' — no SellerFuse margin for this one yet, so the middle of your PLUB range':''}${u.sales!=null?` · sales ≈ ${money(u.sales)} a day`:''}`});
     st.push({v:oos?'0':(r.soldSince?'~':'')+fmt(r.sell||0),l:ms?'on the shelf':'at Amazon',c:oos?'#f87171':ms?'#fbbf24':null,
       t:ms?msTip:r.soldSince?`${fmt(r.counted)} counted, ~${fmt(r.soldSince)} sold since at the planned pace`:`${fmt(r.counted||0)} on the shelf at the last count`});
-    if(r.inb)st.push({v:'+'+fmt(r.inb),l:'on the way',c:'#93c5fd',t:(r.tranches||[]).map(x=>`${fmt(x.q)} ${x.mov?'moving between Amazon warehouses':'shipping'} · sellable ~${dshort(x.eta)}`).join(' · ')||`${fmt(r.inb)} on the way`});
+    if(r.inb)st.push({v:'+'+fmt(r.inb),l:'on the way',c:'#e7e5e4',t:(r.tranches||[]).map(x=>`${fmt(x.q)} ${x.mov?'moving between Amazon warehouses':'shipping'} · sellable ~${dshort(x.eta)}`).join(' · ')||`${fmt(r.inb)} on the way`});
     if(ms)st.push({v:dshort(r.lastSold),l:'last sale · still selling',c:'#fbbf24',t:msTip});
     if(L.empty&&L.emptyDays!=null&&!(L.approx&&L.emptyDays<1))st.push({v:(L.approx?fmt(L.emptyDays)+'+':fmt(L.emptyDays)),l:L.emptyDays===1?'day empty':'days empty',c:'#f87171',
       t:L.approx?`empty since at least ${dshort(L.emptySince)} — the first 0 on the count record`:`no sales since ${dshort(L.emptySince)} (SellerFuse)`});
@@ -5463,7 +5803,7 @@ function vOverview(){
     const cells=[];
     cells.push({l:'Sells a day',v:dayTxt+(spike?' ↑':pc.slow?' ↓':''),s:e7>0?`empty ${fmt(e7)} of 7 days`:spike?'selling faster':pc.slow?'slowing':paceShort(d)||'',
       c:spike?'#c4b5fd':pc.slow?'#fbbf24':null,sc:pc.empty&&pc.empty[7]>0?'#f87171':null,t:paceTip(pc)||esc(d.label||'')});
-    cells.push({l:ms?'On the shelf':'At Amazon',v:oos?'0':(r.soldSince?'~':'')+fmt(r.sell||0),c:oos?'#f87171':ms?'#fbbf24':null,s:r.inb?`+${fmt(r.inb)} on the way`:'none on the way',sc:r.inb?'#93c5fd':null,
+    cells.push({l:ms?'On the shelf':'At Amazon',v:oos?'0':(r.soldSince?'~':'')+fmt(r.sell||0),c:oos?'#f87171':ms?'#fbbf24':null,s:r.inb?`+${fmt(r.inb)} on the way`:'none on the way',sc:r.inb?'#e7e5e4':null,
       t:(ms?msTip:r.soldSince?`${fmt(r.counted)} counted, ~${fmt(r.soldSince)} sold since at the planned pace`:`${fmt(r.counted||0)} on the shelf at the last count`)+((r.tranches||[]).length?' · '+(r.tranches||[]).map(x=>`${fmt(x.q)} sellable ~${dshort(x.eta)}`).join(' · '):'')});
     if(L.empty){const _sf=sfSoldOf(p),noSale=_sf&&!(parseInt(_sf.u30)>0);
       cells.push({l:'Empty for',v:L.emptyDays!=null&&!(L.approx&&L.emptyDays<1)?(L.approx?fmt(L.emptyDays)+'+':fmt(L.emptyDays))+(L.emptyDays===1?' day':' days'):noSale?'30+ days':'?',c:'#f87171',
@@ -5473,7 +5813,7 @@ function vOverview(){
     if(u.profit!=null)cells.push({l:'Profit a day',v:'≈ '+money(u.profit),c:losing?'#f87171':null,s:typical?'typical margin':'£'+L.pu.toFixed(2)+' a unit',
       t:`${day.toFixed(2)} a day × £${L.pu.toFixed(2)} a unit${typical?' — no SellerFuse margin for this one yet, so the middle of your PLUB range':''}${u.sales!=null?` · sales ≈ ${money(u.sales)} a day`:''}`});
     if(L.lostSoFar>0)cells.push({l:L.capped?'Lost (60 days)':'Lost so far',v:'≈ '+money(L.lostSoFar),c:'#f87171',s:'while empty',t:`${fmt(Math.min(L.emptyDays,60))} days × ${day.toFixed(2)} a day × £${L.pu.toFixed(2)}`});
-    if(L.toLose>0)cells.push({l:'Still to lose',v:'≈ '+money(L.toLose),c:'#fdba74',s:'even if sent today',t:`${fmt(L.gapDays)} empty day${L.gapDays===1?'':'s'} before a send today sells × ${day.toFixed(2)} × £${L.pu.toFixed(2)}`});
+    if(L.toLose>0)cells.push({l:'Lost anyway',v:'≈ '+money(L.toLose),c:'#fdba74',s:'even if sent today',t:`${fmt(L.gapDays)} empty day${L.gapDays===1?'':'s'} before a send today sells × ${day.toFixed(2)} × £${L.pu.toFixed(2)}`});
     /* Jack, 26 Oct: "we ideally should be sending what the planner wants us to cover" — Send IS the plan;
        it only drops when a part is short, so say what the plan is and when the rest can go */
     /* Jack, 26 Oct: "say it's limited in this bit — this could look and read so much better" — what limits the
@@ -5486,11 +5826,13 @@ function vOverview(){
       if(_Lp){
         if(_Lp.state==='noroute')st=['NO SUPPLIER ROUTE','#f87171','set the supplier lead time on your page and the order date appears'];
         else if(_Lp.state==='nosup')st=['NO SUPPLIER SET','#f87171','give this part a supplier on your page'];
-        else if((_Lp.pendQty||0)>0)st=[`ON ORDER · ${fmt(_Lp.pendQty)}${eta?' · DUE '+dshort(eta):''}`,'#60a5fa','already ordered — it arrives on the Receive list'];
-        else if(_Lp.buyByDays!=null&&_Lp.buyByDays<0)st=[`${shop?'SHOP RUN':'ORDER'} NOW · ${fmt(-_Lp.buyByDays)} DAY${_Lp.buyByDays===-1?'':'S'} LATE`,'#f87171','on the order list now'];
+        else if((_Lp.pendQty||0)>0)st=(_Lp.buyQty>0&&_Lp.buyByDays!=null&&_Lp.buyByDays<=0)?[`${fmt(_Lp.pendQty)} ON ORDER · ${fmt(_Lp.buyQty)} MORE TO ORDER NOW`,'#f87171','what is on its way is not enough — it is on the order list too']
+          :eta&&onWorkDay(eta)<dayISO()?[`ON ORDER ${fmt(_Lp.pendQty)} · WAS DUE ${dshort(onWorkDay(eta))}`,'#fbbf24','not booked in yet — look for it, it is on the Receive list']
+          :[`ON ORDER · ${fmt(_Lp.pendQty)}${eta?' · DUE '+dshort(onWorkDay(eta)):''}`,'#d6d3d1','already ordered — it arrives on the Receive list'];
+        else if(_Lp.buyByDays!=null&&_Lp.buyByDays<0)st=[`${shop?'SHOP RUN':'ORDER'} NOW`,'#f87171','on the order list now'];
         else if(_Lp.buyByDays===0)st=[shop?'SHOP RUN TODAY':'ORDER TODAY','#fb923c','on the order list now'];
         else if(_Lp.buyBy)st=[`${shop?'SHOP RUN':'ORDER'} BY ${dshort(_Lp.buyBy)}`,'#fbbf24','in time — the send that can go now covers until then'];}
-      limit={name:esc(part.name),self:part===p,have:r.alloc,plan:r.rec,wait:r.rec-r.alloc,st};}
+      limit={name:esc(part.name),self:part===p,have:r.alloc,plan:r.rec,wait:r.rec-r.alloc,st,more:_missing(r)};}
     const warn=[];
     const ad=((D.settings.sfAds||{}).by||{})[String(p.asin||'').toUpperCase()],u30=(sfSoldOf(p)||{}).u30;
     const adTxt=ad&&ad.units>0&&u30>0?`ads: ${fmt(ad.units)} of ${fmt(u30)} sales (${fmt(Math.min(100,Math.round(100*ad.units/u30)))}%)`:'';
@@ -5499,12 +5841,12 @@ function vOverview(){
       lasts:u.lasts!=null&&r.alloc>0?`lasts ~${fmt(Math.max(1,Math.round(u.lasts)))} days`:'',
       foot:[`<span title="${esc(paceTip(pc))}">${esc(d.label||'')}</span>`,pc.sizeWhy?`sized on the fastest pace — ${esc(pc.sizeWhy)}`:'',r.up?`<span style="color:#c4b5fd" title="Jack, 29 Oct: gift and hamper lines are expected to sell more before Christmas. Forecast days in the window use the measured pace plus this; from the day after, each line's September sales a day (Jack, 21 Nov: sales drop to September volume from 24 Dec), never more than today — a new line a share of today's pace, Reindeer Food and the Christmas Eve Box none. The per-day figure is as measured. Settings, Christmas uplift.">${esc(r.up.txt)}</span>`:''].filter(Boolean).join(' · ')};
     const sendBy=!losing&&!covered&&!gapNow?(u.slack<0?`<b style="color:#fdba74">lands with ${fmt(Math.max(0,Math.floor(u.end-fbaCalDays())))} of the ${u.saf} buffer days left</b>`:u.slack===0?'<b>send today</b>':`send by <b>${dshort(u.by)}</b>`):'';
-    put('send',{k:'send_'+p.id,urg:losing||oos?0:covered?2:1,
+    put('send',{k:'send_'+p.id,shipId:p.id,urg:losing||oos?0:covered?2:1,
       val:losing||oos?(u.profit!=null?u.profit:day):(-(u.slack||0)*1000+(u.profit||0)),   /* b700: empty now ranks by the money it makes a day, like a losing line */
       lostDay:lossOfRows([r]).lost,
       chip:losing?[oos?'EMPTY AT AMAZON':'RUNS OUT BEFORE A SEND LANDS','#ef4444']
         :gapNow?(ms?[`0 ON THE SHELF · ${fmt(r.mov)} MOVING, STILL SELLING`,'#fbbf24']:[oos?'EMPTY · STOCK ON ITS WAY':'RUNS OUT · STOCK ON ITS WAY','#fb923c'])
-        :covered?['COVERED · ON ITS WAY','#60a5fa']
+        :covered?['COVERED · ON ITS WAY','#d6d3d1']
         :[u.slack<0?`SEND NOW · LANDS INSIDE THE ${u.saf}-DAY BUFFER`:u.slack===0?'SEND TODAY':`SEND BY ${dshort(u.by).toUpperCase()}`,u.slack<=3?'#fb923c':'#fbbf24'],
       chip2:losing&&u.profit!=null?[`≈ ${money(u.profit)} a day${oos?'':' until it lands'}`,'#f87171',`${day.toFixed(2)} a day × £${L.pu.toFixed(2)} profit a unit`]:null,
       title:esc(p.name),stats:st,card,
@@ -5513,15 +5855,19 @@ function vOverview(){
       big:[`Send ${fmt(r.alloc)}`,`the planned send — record it on the Shipments page as usual; this line clears itself once it is saved`],
       btns:[['Not selling — pause','ghost',`acPause('${p.asin}')`]]});});
   /* RECEIVE — due within a week, overdue, or with no date */
+  const _limOf=r=>r.lim&&r.p.type==='bundle'?r.lim:r.p;_acFirstIn=[];
   M.inbound.forEach(g=>{const x=g.x,l=x.l,due=g.due,d=due==='9999'?99:Math.round((new Date(due)-new Date(today))/864e5);
     if(!g.late&&due!=='9999'&&d>7)return;
+    /* b713: a delivery holding up a send goes first, and says which — by the £ a day it is costing */
+    const H0=M.short.filter(r=>_limOf(r)===x.o),hv=H0.length?Math.max(.01,lossOfRows(H0).lost):0;
+    if(H0.length&&d<=0)_acFirstIn.push(`${fmt(l.qty)} ${x.o.name}`);
     const mv=l.etaMoved;
-    put('recv',{k:'arr_'+l.id,urg:g.late?0:d<=0?1:due==='9999'?2:3,
-      chip:g.late?[`${fmt(Math.max(1,-d))} DAY${-d===1?'':'S'} LATE`,'#ef4444']:d<=0?['DUE TODAY','#fb923c']:due==='9999'?['NO DATE YET','#fbbf24']:[`DUE ${dshort(due)}`,'#60a5fa'],late:g.late?Math.max(1,-d):0,week:(!g.late&&due!=='9999'&&d>=0&&d<=7)?1:0,nodate:due==='9999'?1:0,
+    put('recv',{k:'arr_'+l.id,val:hv,urg:g.late?0:d<=0?1:due==='9999'?2:3,
+      chip:g.late?[`${fmt(Math.max(1,-d))} DAY${-d===1?'':'S'} LATE`,'#ef4444']:d<=0?['DUE TODAY','#fb923c']:due==='9999'?['NO DATE YET','#fbbf24']:[`DUE ${dshort(due)}`,'#d6d3d1'],late:g.late?Math.max(1,-d):0,week:(!g.late&&due!=='9999'&&d>=0&&d<=7)?1:0,nodate:due==='9999'?1:0,
       title:`<b>${fmt(l.qty)}</b> × ${esc(x.o.name)}`,
-      facts:`${esc(l.sup||'?')}${l.oid&&l.oid!=='—'?' · '+esc(l.oid):''} · ordered ${dshort(l.date)}`
+      facts:(H0.length?`<b>Needed for</b> ${H0.map(r=>`${esc(r.p.name)} (${fmt(r.rec-r.alloc)} waiting)`).join(', ')}<br>`:'')+`${esc(l.sup||'?')}${l.oid&&l.oid!=='—'?' · '+esc(l.oid):''} · ordered ${dshort(l.date)}`
         +(g.late&&g.st&&g.st.sub?` · ${esc(g.st.sub)}`:'')+(l._etaGuess?' · date estimated':'')
-        +(mv?` · <b style="color:#93c5fd">date moved to ${dshort(mv.to)}${mv.from?' (was '+dshort(mv.from)+')':''} — ${esc(mv.by)}</b>`:''),
+        +(mv?` · <b style="color:#e7e5e4">date moved to ${dshort(mv.to)}${mv.from?' (was '+dshort(mv.from)+')':''} — ${esc(mv.by)}</b>`:''),
       btns:[['Receive','pri',`markArrived('${x.kind}','${x.o.id}','${l.id}')`],['Change date','ghost',`acDate('${x.kind}','${x.o.id}','${l.id}',this)`]]});});
   /* b697 (Jack, 13 Dec audit): three things an order on its way can be wrong about, said on the Receive card.
      (1) Becki's count found extra stock about the size of this order, after it was placed → it has probably
@@ -5564,29 +5910,40 @@ function vOverview(){
   /* TO ORDER — one line per supplier; a part with nothing on order folds into its supplier's
      line instead of appearing twice (Always Size 2, Piper's crisps, Ebin, Ube did) */
   const inBuy=new Set();M.sups.forEach(g=>g.lines.forEach(Ln=>inBuy.add(String(Ln.o.id))));
-  M.sups.forEach(g=>{const d=g.byDays,lines=g.lines;
-    const k='buy_'+g.sup.toLowerCase().replace(/[^a-z0-9]/g,'')+'_'+lines.map(Ln=>String(Ln.o.id)).sort().join('.');
-    const holds=[],hRows=[];M.parts.forEach(pg=>{if(pg.part&&lines.some(Ln=>String(Ln.o.id)===String(pg.part.id)))pg.rows.forEach(r=>{holds.push(r.p.name);hRows.push(r);});});
-    const HL=lossOfRows(hRows,Math.max(0,...lines.map(Ln=>Ln.lead||0)),true);
+  /* b713: a tick is kept for each part, not for the exact list — one part joining or leaving used to bring the whole
+     order back as never ordered. It hides that part for 5 working days, or until the part is on the sheet. */
+  M.sups.forEach(g=>{const sk=_supKey(g.sup),dk='done_'+sk;
+    const hid=g.lines.filter(L=>tickOf(dk,L)==='hid'),lines=g.lines.filter(L=>!hid.includes(L));lines.forEach(L=>L.tickLate=tickOf(dk,L)==='late');
+    if(hid.length)put(_ownLane(g.sup),{k:dk,urg:9,chip:['DONE','#4ade80'],title:`<b>${esc(g.sup)}</b> — ${fmt(hid.length)} part${hid.length===1?'':'s'} ordered`,facts:hid.map(L=>esc(L.o.name)).join(', '),btns:[]});
+    if(!lines.length)return;g.cost=lines.reduce((t,L)=>t+(L.cost||0),0);const d=Math.min(...lines.map(L=>L.buyByDays));
+    const k='buy_'+sk;
+    const holds=[],hRows=[];(M.short||[]).forEach(r=>{if((r.p.recipe||[]).some(rc=>lines.some(L=>String(L.o.id)===String(rc.c)&&_shortReal(L)))){holds.push(r.p.name);hRows.push(r);}});
+    const lead=Math.max(0,...lines.map(L=>L.lead||0)),byProd={};/* each product waits only for its own parts, not the slowest one in the order (Pedigree's 35 days said Gorilla lost £102, not £16) */
+    const own=r=>Math.max(0,...lines.filter(L=>(r.p.recipe||[]).some(rc=>String(rc.c)===String(L.o.id)&&_shortReal(L))).map(L=>L.lead||0)),each=hRows.map(r=>lossOfRows([r],own(r),true));
+    hRows.forEach((r,i)=>byProd[r.p.id]=each[i].stake);
+    /* b713: orders rank by what a week's wait would cost, not by what is lost already (that is gone whatever is ordered) */
+    const wait=hRows.reduce((t,r,i)=>t+Math.max(0,lossOfRows([r],own(r)+7,true).stake-each[i].stake),0);
+    const first=lines.some(L=>L.grp==='first'),landD=onWorkDay(addCalDays(today,lead));
+    const HL={lost:each.reduce((t,x)=>t+x.lost,0),stake:each.reduce((t,x)=>t+x.stake,0),worst:lossOfRows(hRows,0,true).worst};
     /* Jack, 26 Oct: "Tesco is all in person" — a shop run is logged after the fact, never ordered */
     const shop=supModeOf(g.sup)==='collect';
     /* Jack, 26 Oct (7): 3 working days past its date, an order line is chased — top of the lane,
        and a line on Jack's Dashboard */
     const wdPast=d<0?workDaysBetween(addCalDays(today,d),today):0,chase=wdPast>=3;
-    put(_ownLane(g.sup),{k,urg:chase?-1:HL.lost>=0.5?0:d<0?1:d===0?2:d<=3?3:4,val:HL.stake,chase,pastDays:d<0?-d:0,
+    put(_ownLane(g.sup),{k,byProd,urg:first?0:1,val:wait,chase,pastDays:d<0?-d:0,
       why:g.lines.some(Ln=>Ln.sendDriven)?`the date comes from the send it holds up — ${esc([...new Set([].concat(...g.lines.filter(Ln=>Ln.sendDriven).map(Ln=>Ln.sendFor||[])))].slice(0,2).join(', '))}`:'',
-      chip2:HL.lost>=0.5?[`≈ £${fmt(Math.round(HL.stake))} lost even if ${shop?'bought':'ordered'} today`,'#f87171',`≈ £${HL.lost.toFixed(2)} a day, for the days it sits empty before this ${shop?'shop run':'order'} can land and be sent on`]:null,cost:g.cost||0,stake:HL.stake||0,
-      chip:shop?(d<0?[chase?`SHOP RUN NOW · ${fmt(-d)} DAY${-d===1?'':'S'} LATE`:`SHOP RUN · ${fmt(-d)} DAY${-d===1?'':'S'} PAST`,'#ef4444']:d===0?['SHOP RUN TODAY','#fb923c']:[`SHOP RUN BY ${dshort(addCalDays(today,d))}`,'#fbbf24'])
-        :(d<0?[chase?`ORDER NOW · ${fmt(-d)} DAY${-d===1?'':'S'} LATE`:`${fmt(-d)} DAY${-d===1?'':'S'} PAST ORDER-BY`,'#ef4444']:d===0?['ORDER TODAY','#fb923c']:[`ORDER BY ${dshort(addCalDays(today,d))}`,'#fbbf24']),
-      title:`<b>${esc(g.sup)}</b> — ${lines.slice(0,4).map(Ln=>_buyQtyTxt(Ln)+' '+esc(Ln.o.name)+(Ln.topUp?` <span class="acxSrc">(top-up — ${fmt(Ln.pendQty)} already on order)</span>`:'')+(Ln.staleQty>0?` <span class="acxSrc">(${fmt(Ln.staleQty)} on an old order not counted — over 14 days late)</span>`:'')).join(', ')}${lines.length>4?' +'+(lines.length-4)+' more':''}`,
-      facts:`${chase?'<b style="color:#fca5a5">'+fmt(wdPast)+' working days past its date — '+(shop?'do the shop run now':'order it now')+'</b> · ':''}${fmt(lines.length)} part${lines.length===1?'':'s'}${g.cost?' · about '+gbp(g.cost):''}${holds.length?' · holds up '+esc([...new Set(holds)].slice(0,3).join(', ')):''}${_buyWork(lines)}${HL.worst&&HL.worst.left<30?` · <b style="color:#fca5a5">${esc(HL.worst.name)} ${HL.worst.left<1?'is empty at Amazon':'empties in '+fmt(Math.max(1,Math.floor(HL.worst.left)))+' day'+(Math.floor(HL.worst.left)===1?'':'s')}</b>`:''}`,
-      btns:[[shop?'Bought — it is on the sheet':'Ordered — it is on the sheet','pri',`acDone('${k}')`]]});});
+      chip2:wait>=1?[`≈ £${fmt(Math.round(wait))} more lost if it waits a week`,'#fbbf24',`The orders are ranked by this.${HL.stake>=1?` ≈ £${fmt(Math.round(HL.stake))} goes whatever is done today`:''}`]:HL.stake>=1?[`≈ £${fmt(Math.round(HL.stake))} lost even if ${shop?'bought':'ordered'} today`,'#f87171',`≈ £${HL.lost.toFixed(2)} a day, for the days it sits empty before this ${shop?'shop run':'order'} can land and be sent on`]:null,cost:g.cost||0,stake:HL.stake||0,
+      chip:first?['BUY FIRST · RUNS OUT BEFORE IT CAN LAND','#ef4444']:['BUY NOW · STILL IN TIME','#fb923c'],
+      title:`<b>${esc(g.sup)}</b> — ${shop?'shop run':'one order'}, ${fmt(lines.length)} part${lines.length===1?'':'s'}, about ${gbp(g.cost)}`,
+      facts:`${_buyRows(lines)}${shop?'Buy as many as the shop has':lines.some(L=>(L.lead||0)<lead-3)?'Ordered today, each part lands on the date beside it':'If ordered today, here about '+dshort(landD)+((x=>x?` <span class="acxSrc" title="From our own deliveries: ${x.learned.n} orders, usually ${x.learned.typ} days, the slow ones ${x.learned.slow}. The saved figure was ${x.was}.">(they really take ~${x.hi} days)</span>`:'')(lines.map(L=>L.route).filter(r=>r&&r.learned).sort((a,b)=>b.hi-a.hi)[0]))}${holds.length?' · needed for '+esc([...new Set(holds)].join(', ')):''}${HL.worst&&HL.worst.left<30?` · <b style="color:#fca5a5">${esc(HL.worst.name)} ${HL.worst.left<1?'is empty at Amazon':'empties in '+fmt(Math.max(1,Math.floor(HL.worst.left)))+' day'+(Math.floor(HL.worst.left)<=1?'':'s')}</b>`:''}<details class="acOff"><summary>Why this many</summary>${_buyWork(lines)}</details>`,
+      btns:[[lines.length>1?(shop?'All bought — on the sheet':'All ordered — on the sheet'):shop?'Bought — it is on the sheet':'Ordered — it is on the sheet','pri',`acDone('${dk}','${lines.map(L=>L.o.id).join('.')}')`],['Copy','ghost',`acCopyBuy('${sk}')`]]});});
   M.parts.forEach(g=>{if(!g.part||inBuy.has(String(g.part.id)))return;const g2=g.gap||{kind:'none'};
     if(g2.kind==='intime'||g2.kind==='noeta')return;   /* in time = nothing to do; no date shows under Receive */
     const names=g.rows.map(r=>r.p.name),list=g.rows.length===1?esc(names[0]):fmt(g.rows.length)+' products';
     if(g2.kind==='late'){put('recv',{k:'part_'+g.part.id,urg:g.oos?0:2,chip:[`LANDS ${dshort(g2.eta)} · AFTER AMAZON RUNS OUT`,g.oos?'#ef4444':'#fb923c'],
       title:`<b>${fmt(g2.qty)}</b> × ${esc(g.part.name)} on the way`,facts:`holds up ${list}${g.oos?` · 0 on the shelf at Amazon${g.worst&&g.worst.inb?`, ${fmt(g.worst.inb)} on the way`:''}`:''}`,
       btns:[['Open','pri',`openPlanRow('${g.worst.p.id}')`],['Change date','ghost',`openDeliveries()`]]});return;}
+    if(['hold','wait','jack'].includes((((M.PE&&M.PE.byComp)||{})[g.part.id]||{}).grp))return;
     const _pl=((M.PE&&M.PE.byComp)||{})[g.part.id]||{},PL0=lossOfRows(g.rows,_pl.lead||0,true),bd=_pl.buyByDays;
     const pshop=supModeOf(compSupplier(g.part))==='collect';
     const hot=PL0.lost>=0.5,pwd=(bd!=null&&bd<0)?workDaysBetween(addCalDays(today,bd),today):0,pchase=pwd>=3;
@@ -5597,6 +5954,9 @@ function vOverview(){
       chip2:PL0.lost>=0.5?[`≈ £${fmt(Math.round(PL0.stake))} lost even if ${pshop?'bought':'ordered'} today`,'#f87171',`≈ £${PL0.lost.toFixed(2)} a day, for the days it sits empty before this part can land and be sent on`]:null,
       title:`<b>${esc(g.part.name)}</b> — ${pshop?'not bought yet':'not ordered yet'}`,facts:`holds up ${list}${g.missing?` · ${fmt(g.missing)} units waiting`:''}${pshop?' · in person':''}`,
       btns:[[pshop?'Bought — it is on the sheet':'Ordered — it is on the sheet','pri',`acDone('part_${g.part.id}')`]]});});
+  M.PE.buys.filter(L=>L.grp==='jack').forEach(L=>{const cq=L.o.caseQty>1?L.o.caseQty:0,sh=Math.max(L.short,L.minQty||0);put('orderj',{k:'src_'+L.o.id,urg:0,val:0,chip:[L.state==='nosup'?'NO SUPPLIER SAVED':'NO DELIVERY TIME SAVED','#fb923c'],
+    title:`<b>${esc(L.o.name)}</b> — ${fmt(sh)} short`,facts:`${cq?'Minimum '+fmt(Math.ceil(sh/cq))+' cases of '+fmt(cq)+' · ':''}${L.sup?esc(L.sup)+' · ':''}needed for ${esc([...new Set(L.shortFor)].join(', '))}`,
+    btns:[[L.state==='nosup'?'Set supplier':'Set delivery','pri',L.state==='nosup'?"go('components')":"go('planner')"]]});});
   /* set-up jobs for the warehouse (link a purchase, set a route) sit with Receive */
   H.wh.forEach(j=>put('recv',{k:j.k,urg:2,chip:['SET UP','#fbbf24'],title:j.t,facts:j.s,btns:[[j.btn,'pri',j.go]]}));
   /* plain words for the record — the log used to say "ticked off buy alibaba 51308bdf…" */
@@ -5645,13 +6005,13 @@ function vOverview(){
         clock:'<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.6"/></svg>',
         box:'<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 5 8 2.2 13.5 5v6L8 13.8 2.5 11z"/><path d="M2.5 5 8 7.8 13.5 5M8 7.8v6"/></svg>'};
       const P=C.plan||{},short=P.rec>0&&P.alloc<P.rec,pct=P.rec?Math.max(4,Math.round(100*P.alloc/P.rec)):100;
-      return `<div class="acx acxS" style="--c:${chip[1]};">
+      return `<div class="acx acxS" data-k="${esc(x.k)}" style="--c:${chip[1]};">
         <div class="sHead">${num?`<span class="acxNum">${num}</span>`:''}
           <div class="sName"><b>${C.name}</b>
             <div class="sTags"><span class="acxChip">${chip[0]}</span>
               <span class="sAsin" role="button" tabindex="0" title="Copy the ASIN" onclick="event.stopPropagation();LV3.copyAsinChip(this,'${C.asin}')" onkeydown="if(event.key==='Enter')LV3.copyAsinChip(this,'${C.asin}')"><span class="sAsinT">${C.asin}</span>${IC.copy}</span></div>
           </div>
-          ${x.big?`<div class="sSend"><span class="acxSendN" title="${esc(x.big[1])}">${esc(x.big[0])}</span>
+          ${x.big?`<div class="sSend">${x.shipId?`<button class="acxSendN" title="Opens the send form with ${esc(x.big[0].replace(/^Send /,''))} filled in" onclick="LV3.openShip('${x.shipId}',${x.units})">${esc(x.big[0])}</button>`:`<span class="acxSendN" title="${esc(x.big[1])}">${esc(x.big[0])}</span>`}
             ${short?`<div class="sPlan" title="${fmt(P.alloc)} can be built now — the plan is ${fmt(P.rec)}"><i style="width:${pct}%"></i></div><small><b>${fmt(P.alloc)}</b> of ${fmt(P.rec)} planned</small>`:`<small class="sFull">the full plan</small>`}
             ${C.lasts?`<small>${C.lasts}</small>`:''}</div>`:''}
         </div>
@@ -5660,12 +6020,12 @@ function vOverview(){
         ${C.limit?`<div class="sLimit"><span class="sIc">${IC.box}</span>
           <div class="sLimT"><div class="sLimH"><i>${C.limit.self?'Limited by stock here':'Limited by'}</i>${C.limit.self?'':`<b>${C.limit.name}</b>`}</div>
             <div class="sLimS">Enough for <b>${fmt(C.limit.have)}</b> of the <b>${fmt(C.limit.plan)}</b> planned · <b class="w">${fmt(C.limit.wait)}</b> wait for ${C.limit.self?'more stock':'it'}</div></div>
-          ${C.limit.st?`<span class="sLimSt" style="--h:${C.limit.st[1]}" title="${esc(C.limit.st[2])}">${C.limit.st[0]}</span>`:''}</div>`:''}
+          ${C.limit.more?`<div class="sLimMore">${C.limit.more}</div>`:''}${C.limit.st?`<span class="sLimSt" style="--h:${C.limit.st[1]}" title="${esc(C.limit.st[2])}">${C.limit.st[0]}</span>`:''}</div>`:''}
         ${(C.warn||[]).map(w=>`<div class="sShort sWarn">${w}</div>`).join('')}
         <div class="sFoot"><span class="sSrc">${C.foot}${C.ad?` <span class="sAd" title="${fmt(C.ad.units)} of ${fmt(C.ad.u30)} sales in 30 days came through a Sponsored Products ad (SellerFuse, weekly)${C.ad.tacos!=null?' · TACOS '+C.ad.tacos+'%':''}">${C.ad.pct}% from ads</span>`:''}${age?` <span class="sDot">·</span> ${age}`:''}</span>
           <span class="sActs">${x.btns.map(b=>`<button class="sBtn" onclick="LV3.${b[2]}">${/pause/i.test(b[0])?IC.pause:''}${esc(b[0])}</button>`).join('')}<button class="sBtn" onclick="LV3.acSnoozeMenu('${x.k}',this)">${IC.clock}Snooze</button></span></div>
       </div>`;}
-    return `<div class="acx${s0==='todo'?'':' dim'}" style="--c:${chip[1]};">
+    return `<div class="acx${s0==='todo'?'':' dim'}" data-k="${esc(x.k)}" style="--c:${chip[1]};">
       <div class="acxMain">
         <div class="acxTop">${num?`<span class="acxNum">${num}</span>`:''}<span class="acxChip">${chip[0]}</span>${s0==='todo'&&x.chip2?`<span class="acxChip2" style="--c2:${x.chip2[1]}"${x.chip2[2]?` title="${esc(x.chip2[2])}"`:''}>${x.chip2[0]}</span>`:''}<span class="acxTitle">${x.title}</span>${s0==='todo'&&x.age>0?`<span class="acxAge${x.age>=2?' late':''}" title="On this list since ${dshort((D.settings.acFirst[x.k]||{}).f)}">on the list ${fmt(x.age)} working day${x.age===1?'':'s'}${x.age>=2?' ▲':''}</span>`:''}</div>
         ${x.stats&&s0==='todo'?`<div class="acxStats">${x.stats.map(s=>`<span class="acxStat"${s.c?` style="--sc:${s.c}"`:''}${s.t?` title="${esc(s.t)}"`:''}><b>${s.v}</b><i>${s.l}</i></span>`).join('')}</div>`:''}
@@ -5684,10 +6044,10 @@ function vOverview(){
     /* one line of totals per lane — Jack, 26 Oct */
     let strip='';
     if(lane==='send'&&rows.length){const lost=rows.reduce((t,x)=>t+(x.lostDay||0),0);
-      strip=`<b>${fmt(rows.length)}</b> line${rows.length===1?'':'s'} · <b>${fmt(rows.reduce((t,x)=>t+(x.units||0),0))}</b> units${lost>=0.5?` · <b style="color:#f87171">≈ ${money(lost)}</b> a day being lost on these lines`:''}`;}
+      strip=`<b>${fmt(rows.length)}</b> line${rows.length===1?'':'s'} · <b>${fmt(rows.reduce((t,x)=>t+(x.units||0),0))}</b> units${lost>=0.5?` · <b style="color:#f87171">≈ ${money(lost)}</b> a day at risk`:''}`;}
     if(lane==='recv'&&rows.length){const late=rows.filter(x=>x.late).length,wk=rows.filter(x=>x.week).length,nd=rows.filter(x=>x.nodate).length;
       strip=[late?`<b style="color:#f87171">${fmt(late)}</b> late`:'',wk?`<b>${fmt(wk)}</b> due this week`:'',nd?`<b>${fmt(nd)}</b> without a date`:''].filter(Boolean).join(' · ')||`<b>${fmt(rows.length)}</b> to receive`;}
-    if((lane==='order'||lane==='orderj')&&rows.length){const cost=rows.reduce((t,x)=>t+(x.cost||0),0),stake=rows.reduce((t,x)=>t+(x.stake||0),0);
+    if((lane==='order'||lane==='orderj')&&rows.length){const cost=rows.reduce((t,x)=>t+(x.cost||0),0),_bp={};rows.forEach(x=>{if(x.byProd)Object.entries(x.byProd).forEach(([p,s])=>_bp[p]=Math.max(_bp[p]||0,s));});const stake=Object.values(_bp).reduce((t,s)=>t+s,0)+rows.reduce((t,x)=>t+(x.byProd?0:(x.stake||0)),0);
       strip=`<b>${fmt(rows.length)}</b> ${lane==='orderj'?'order':'supplier'}${rows.length===1?'':'s'}${cost?` · about <b>${gbp(cost)}</b>`:''}${stake>=0.5?` · <b style="color:#f87171">≈ ${money(stake)}</b> lost even if ordered today`:''}`;}
     /* the send lane: lines already covered by what is on its way fold away (a little is better
        than nothing, but they are not today's job) */
@@ -5695,14 +6055,19 @@ function vOverview(){
     return `<section class="panel acLane" id="ac-${lane}">
       <div class="acLaneHd"><span class="acLaneT">${lab}</span><span class="acLaneN">${fmt(rows.length)}</span><span class="acLaneWho">${owner}</span></div>
       <div class="acLaneSub">${sub}</div>
-      ${strip?`<div class="acSendHd${lane==='send'?'':' plain'}">${lane==='send'?'<b>Send in this order — top first.</b>':''}<span>${strip}</span>${lane==='send'?'<button class="btn sm" onclick="LV3.acCopySend()">Copy list</button>':''}</div>`:''}
+      ${lane==='send'&&rows.length&&_firstInTxt()?`<div class="acFirstIn">${esc(_firstInTxt()).replace(/^Look for these first:/,'<b>Look for these first:</b>')}</div>`:''}
+      ${strip?`<div class="acSendHd${lane==='send'?'':' plain'}">${lane==='send'?'<b>Send in this order — top first.</b>':''}<span>${strip}</span>${lane==='send'?'<button class="btn sm" onclick="LV3.acPick()">Pick list</button><button class="btn sm" onclick="LV3.acCopySend()">Copy list</button>':''}</div>`:''}
       <div class="acLaneBody">
-      ${now.length?now.map((x,i)=>rowHtml(x,lane==='send'?i+1:null)).join(''):(cov.length?'':'<div class="acxEmpty">Nothing to do here.</div>')}
+      ${now.length?now.map((x,i)=>rowHtml(x,lane==='send'||(lane==='order'&&rows.length>1)?i+1:null)).join(''):(cov.length?'':'<div class="acxEmpty">Nothing to do here.</div>')}
       ${cov.length?`<details class="acOff"><summary>${fmt(cov.length)} covered by what is on its way — open to see them</summary>${cov.map((x,i)=>rowHtml(x,now.length+i+1)).join('')}</details>`:''}
+      ${/^order/.test(lane)?[['wait','Can wait'],['hold','Do not buy yet']].map(([g,t])=>{const W=M.PE.buys.filter(L=>!L.isProd&&L.grp===g&&_ownLane(L.sup)===lane);
+        return W.length?`<details class="acOff"><summary>${t}: ${fmt(W.length)} part${W.length===1?'':'s'}</summary>${W.map(L=>`<div class="acBuyRow"><b>${g==='hold'?'—':_buyQtyTxt(L)}</b><span>${esc(L.o.name)}<small>${g==='hold'?esc(L.holdWhy):`${esc(L.sup)} · order by ${dshort(L.buyBy)} · it moves up by itself`}</small></span></div>`).join('')}</details>`:'';}).join(''):''}
       ${off.length?`<details class="acOff"><summary>${fmt(off.length)} snoozed or done</summary>${off.map(x=>rowHtml(x)).join('')}</details>`:''}
       ${lane==='send'?(()=>{/* b700 (Jack: "where is Tea & Biscuits?"): empty at Amazon, yet nothing to send because what is on its way covers it — said, not hidden */
         const W=((M.PE&&M.PE.az&&M.PE.az.rows)||[]).filter(r=>r.state==='waiting'&&(r.sell||0)<=0&&(r.inb||0)>0&&(r.want||0)>0&&!r.p.archived);
         return W.length?`<div class="acPaused" title="The planner looked at these: they are empty (or nearly) at Amazon, but the stock already on its way is enough for when a send made today would land. Nothing to build or send.">Empty at Amazon, nothing to send — covered by what is on its way: ${W.map(r=>{const t=(r.tranches||[])[0];return `<span><b style="color:var(--text2)">${esc(r.p.name)}</b> <i>(${fmt(r.inb)} on the way${t?`, first ${fmt(t.q)} ${t.late?'late — Amazon is checking it in':'due '+dshort(t.eta)}`:''})</i></span>`;}).join(' · ')}</div>`:'';})():''}
+      ${lane==='send'?(()=>{const W=((M.PE&&M.PE.az&&M.PE.az.rows)||[]).filter(r=>r.rec>0&&!(r.alloc>0)&&!r.p.archived&&r.p.type==='bundle'&&!((D.settings.acPause||{})[r.p.asin]));
+        return W.length?`<div class="acPaused acWait">Waiting for parts: ${W.map(r=>{const m=(r.p.recipe||[]).map(rc=>[comp(rc.c),+rc.q||1]).filter(([c,q])=>c&&!c.untracked&&!c.scoop&&onHand(c)<q).map(([c])=>c.name);return `<span><b style="color:var(--text2)">${esc(r.p.name)}</b> <i>(${fmt(r.rec)} wanted${m.length?', no '+esc(m.slice(0,2).join(', '))+(m.length>2?` and ${fmt(m.length-2)} more`:''):', its parts go to better earners'})</i></span>`;}).join(' · ')}</div>`:'';})():''}
       ${paused.length?`<div class="acPaused">Paused — not selling: ${paused.map(p=>{const z=D.settings.acPause[p.asin]||{};return `<span>${esc(p.name)} <i>(${esc(z.by||'someone')}${z.at?', '+dshort(String(z.at).slice(0,10)):''})</i> <a href="javascript:void(0)" onclick="LV3.acUnpause('${p.asin}')">selling again</a></span>`;}).join(' · ')}</div>`:''}
       </div>
     </section>`;};
@@ -5725,18 +6090,14 @@ function vOverview(){
   <div class="kpis acKpis">
     ${kpi2('send','Build &amp; send',nTodo('send'),'#ef4444','Becki · UK team')}
     ${kpi2('recv','Receive',nTodo('recv'),'#fb923c','Becki · UK team')}
-    ${kpi2('order','Becki to order',nTodo('order'),'#60a5fa','every supplier but Alibaba')}
+    ${kpi2('order','Becki to order',nTodo('order'),'#d6d3d1','every supplier but Alibaba')}
     ${kpi2('orderj','Jack to order',nTodo('orderj'),'#a78bfa','Alibaba')}
     ${kpi2('snz','Snoozed',snzAll.length,'#94a3b8','they come back on their day')}
     ${kpi2('done','Today',doneToday.length,'#4ade80','sent · received · ordered · snoozed · moved')}
     ${(()=>{const W=whNow();return `<div class="kpi clk" style="--rail:#fbbf24" title="PLUB parts on the shelf, not sent yet, at what they cost${W.noCost?` — ${fmt(W.noCost)} units have no cost yet, so it is a little more`:''} · click for the biggest by £" onclick="LV3.go('health');setTimeout(()=>{const e=[...document.querySelectorAll('.shPanel .ph .t')].find(x=>/In the warehouse now/.test(x.textContent));if(e)e.scrollIntoView({block:'start'});},250)"><div class="k">Warehouse stock</div><div class="v" style="color:#fbbf24">£${fmt(Math.round(W.v))}</div><div class="s">${fmt(Math.round(W.u))} units at cost · £${fmt(Math.round(W.ordV))} on order</div></div>`;})()}
   </div>
-  <div class="acSeen">${acSfTxt()}</div>
-  ${(()=>{const az=(M.PE&&M.PE.az)||{rows:[]};const rows=_lostRows(az);
-    const all=rows.reduce((t,r)=>t+lossOfRows([r]).lost,0),snd=rows.filter(r=>r.alloc>0).reduce((t,r)=>t+lossOfRows([r]).lost,0),parts=Math.max(0,all-snd);
-    const money=x=>'£'+(x<10?x.toFixed(2):fmt(Math.round(x)));
-    return all>=0.5?`<div class="acLost"><b>≈ ${money(all)} a day being lost now</b>${snd>=0.5?` · <span style="color:#86efac">${money(snd)} on lines you can send today</span>`:''}${parts>=0.5?` · <span style="color:#fdba74">${money(parts)} waiting on parts</span>`:''}</div>`:'';})()}
-  ${_only?'':`<div class="acJump">${[['send','Send',nTodo('send'),'#ef4444'],['recv','Receive',nTodo('recv'),'#fb923c'],['order','Becki to order',nTodo('order'),'#60a5fa'],['orderj','Jack to order',nTodo('orderj'),'#a78bfa']].map(([l,t,n,c])=>`<button class="acJumpB" style="--c:${c}" onclick="LV3.acJump('${l}')">${t}<b>${fmt(n)}</b></button>`).join('')}</div>`}
+  <div class="acTop">${lostHtml()?`<div class="acLost">${lostHtml()}</div>`:''}<div class="acSeen">${acSfTxt()}</div></div>
+  ${_only?'':`<div class="acJump">${[['send','Send',nTodo('send'),'#ef4444'],['recv','Receive',nTodo('recv'),'#fb923c'],['order','Becki to order',nTodo('order'),'#d6d3d1'],['orderj','Jack to order',nTodo('orderj'),'#a78bfa']].map(([l,t,n,c])=>`<button class="acJumpB" style="--c:${c}" onclick="LV3.acJump('${l}')">${t}<b>${fmt(n)}</b></button>`).join('')}</div>`}
   ${acUkMissing()?`<div class="acBanner"><b>Nobody from the UK team has opened this today.</b><span>It's past 12:00 — the lines below are waiting.</span></div>`:''}
   ${_only==='snz'?`<section class="panel acLane"><div class="acLaneHd"><span class="acLaneT">Snoozed</span><span class="acLaneN">${fmt(snzAll.length)}</span></div>${snzAll.map(rowHtml).join('')||'<div class="acxEmpty">Nothing snoozed.</div>'}</section>`:''}
   ${_only==='done'?'':`<div class="acGrid">${laneHtml(LANES[0])}${laneHtml(LANES[1])}</div><div class="acGrid">${laneHtml(LANES[2])}${laneHtml(LANES[3])}</div>`}
@@ -6164,13 +6525,13 @@ function cselKind(k){
   toastUndo(`${fmt(n)} set to ${k==='packaging'?'Packaging':'Component'}`,'ok');
 }
 function cselTrack(on){
-  let n=0;
+  snap({track:1});let n=0;
   D.settings.untracked=D.settings.untracked||{};
   D.components.forEach(c=>{if(!CSEL.has(c.id))return;
     if(on)delete D.settings.untracked[String(c.id)];else D.settings.untracked[String(c.id)]=true;
     c.untracked=!on;n++;});
   savePrefs();CSEL.clear();render();
-  toast(`${fmt(n)} component${n===1?'':'s'} ${on?'now tracked':'no longer tracked'}`,'ok');
+  toastUndo(`${fmt(n)} component${n===1?'':'s'} ${on?'now tracked':'no longer tracked'}`,'ok');
 }
 function cselArchive(on){
   snap();let n=0;
@@ -6399,7 +6760,7 @@ function prodRow(p){
     <td><span class="num" style="color:${col}">${a.kind==='norecipe'?'—':fmt(a.n)}</span>
       <div class="pmeta">${a.kind==='build'?'buildable':a.kind==='norecipe'?'on the shelf':'in stock'}</div>
       ${(()=>{const R=a.kind==='build'?(plData().azBy||{})[p.id]:null,hf=R&&R.limHeld;   /* b666 */
-        return hf&&hf.length&&R.buildCap!=null&&R.buildCap<a.n?`<div class="pmeta" style="color:#7dd3fc;font-weight:600" title="${esc(`${R.lim?R.lim.name:'A part'} is kept for ${hf.join(', ')} first (Q4 tab → Settings ▾ → goes first) — ${fmt(R.buildCap)} can be built once that is kept back.`)}">${fmt(R.buildCap)} after ${esc(hf[0])}</div>`:'';})()}
+        return hf&&hf.length&&R.buildCap!=null&&R.buildCap<a.n?`<div class="pmeta" style="color:#e7e5e4;font-weight:600" title="${esc(`${R.lim?R.lim.name:'A part'} is kept for ${hf.join(', ')} first (Q4 tab → Settings ▾ → goes first) — ${fmt(R.buildCap)} can be built once that is kept back.`)}">${fmt(R.buildCap)} after ${esc(hf[0])}</div>`:'';})()}
       </td>
     ${COL('pNeed')?`<td class="ndTd">${needCell(p,PL)}</td>`:''}
     ${COL('pIncoming')?`<td>${(()=>{
@@ -6409,8 +6770,8 @@ function prodRow(p){
          first lands. The detail is one click away in the expanded row. */
       const inc=[];
       if(p.type==='bundle')p.recipe.forEach(r=>{const c=comp(r.c);if(!c||c.untracked)return;
-        (c.layers||[]).filter(l=>_lnComing(l)).forEach(l=>inc.push({n:c.name,q:l.qty,d:l.date}));});
-      else (p.layers||[]).filter(l=>_lnComing(l)).forEach(l=>inc.push({n:p.name,q:l.qty,d:l.date}));
+        (c.layers||[]).filter(l=>_lnComing(l)).forEach(l=>inc.push({n:c.name,q:_lnDue(l),d:l.date}));});
+      else (p.layers||[]).filter(l=>_lnComing(l)).forEach(l=>inc.push({n:p.name,q:_lnDue(l),d:l.date}));
       if(!inc.length)return '<span class="dim">—</span>';
       inc.sort((a,b)=>(a.d||'').localeCompare(b.d||''));
       const units=inc.reduce((t,x)=>t+(x.q||0),0);
@@ -6458,11 +6819,11 @@ function prodRow(p){
       const fba=fbaCalDays(),trig=fba+safetyDays(),pd=R.protDays,today=dayISO();
       const on=d=>dshort(addCalDays(today,Math.max(0,Math.floor(d))));
       const _rec=R.rec||0,_al=R.alloc||0,L2=[];
-      let top='',topCol='var(--text)',tip=`${Math.round(pd)} days of stock at Amazon and on its way at the planned pace, against a ${trig}-day trigger (${fba} days for a send to become sellable + ${safetyDays()} safety).`;
+      let top='',topCol='var(--text)',tip=`${Math.round(pd)} days of stock at Amazon and on its way. We send when it is under ${fba+(R.saf!=null?R.saf:safetyDays())+aheadDays()} days (${fba} to get on sale + ${R.saf!=null?R.saf:safetyDays()} spare + ${aheadDays()} to plan ahead), or top up once a quarter of its cover has gone.`;
       const line=(h,c,t)=>L2.push(`<span class="nsL"${c?` style="color:${c}"`:''}${t?` title="${esc(t)}"`:''}>${h}</span>`);
       if(R.state==='critical'||R.state==='act'){
         if(R.state==='critical'){top='today';topCol='var(--red)';tip+=pd<fba?' A send today lands after it runs out — every day counts.':' Send today.';}
-        else{top='by '+on(pd-fba);topCol='var(--amb)';tip+=` Send by ~${on(pd-fba)} at the latest — after that a send lands after it runs out. Sooner keeps the safety reserve.`;}
+        else{const U=sendUrgency(R);top=!U?'by '+on(pd-fba):U.slack<=0?'today':'by '+dshort(U.by);topCol='var(--amb)';tip+=` The same date as the Action centre. After ${on(pd-fba)} a send lands after it runs out.`;}
         if(_rec>0){
           line(`send <b>${fmt(_rec)}</b>`,'',`Recommended send: ${fmt(_rec)}${R.want!=null?' · aim for '+fmt(R.want)+' at Amazon when it lands ('+coverDaysOf(p)+' days’ worth)':''}`);
           if(_al<_rec){
@@ -6475,7 +6836,7 @@ function prodRow(p){
               `${hf.join(', ')} ${hf.length===1?'goes':'go'} first for shared parts (Q4 tab → Settings ▾ → goes first): the ${SL.name} for the rest of ${hf.length===1?'its':'their'} Q4 target is kept for ${hf.length===1?'it':'them'} before anything else gets some. Untick it there to share it out again.`);
             else if(SL&&(tk.length||!(lim&&String(lim.id)===String(SL.id))))line(tk.length?`${esc(SL.name)} shared with ${esc(tk[0])}${tk.length>1?' +'+fmt(tk.length-1):''}`
                 :`short: ${esc(SL.name)}${onOrder(SL)>0?` · ${fmt(onOrder(SL))} on order`:' · none on order'}`,'var(--text3)',
-              tk.length?`A shared part: every product that needs a send gets some first, then its 3-week minimum, then the rest goes to the fastest seller. Also getting it: ${tk.join(', ')}`:`What stops more being built: ${SL.name}`);
+              tk.length?`A shared part: every product that needs a send gets 10% of its plan first, then the rest goes to the one that earns the most a day. Also getting it: ${tk.join(', ')}`:`What stops more being built: ${SL.name}`);
           }
         }
       }else if(R.state==='safe'){
@@ -6489,8 +6850,8 @@ function prodRow(p){
       }else if(R.state==='waiting'){
         /* Jack, 30 Oct: "wait for what?" — the part a send today would land with */
         const t=(R.tranches||[]).filter(x=>x&&x.eta&&(!R.landIso||x.eta<=R.landIso)).sort((x,y)=>x.eta<y.eta?-1:1).slice(-1)[0];
-        top=t?'~'+dshort(t.eta):'';topCol='#93c5fd';tip=(R.why?R.why+' ':'')+tip;
-        if(t)line(`for ${fmt(t.q)} on the way`,'#93c5fd');
+        top=t?'~'+dshort(t.eta):'';topCol='#e7e5e4';tip=(R.why?R.why+' ':'')+tip;
+        if(t)line(`for ${fmt(t.q)} on the way`,'#e7e5e4');
         /* b698: Hot Choc said WAIT ~29/12 with 9 days left — say the empty spell, and that a send today can't beat it */
         if(PL.legs&&PL.legs.length){line(`empty ${PL.legs.map(l=>`${dshort(l.from)}–${dshort(l.to)}`).join(', ')} first`,'#f87171');
           tip+=` It runs empty ${PL.legs.map(l=>`${dshort(l.from)}–${dshort(l.to)}`).join(' and ')} — a send made today lands ~${dshort(R.landIso)}, after the stock on the way, so sending now would not fill that gap.`;}
@@ -6520,14 +6881,14 @@ function prodRow(p){
        against the trigger (as a bar, with the trigger marked), what to send,
        and why — the why no longer cut off at one line. */
     const _k=_blocked?'parts':_R.state, _hue=plStateCol(_k);
-    const _trig=fbaCalDays()+safetyDays(), _pd=_R.protDays;
+    const _saf=_R.saf!=null?_R.saf:safetyDays(),_trig=fbaCalDays()+_saf+aheadDays(), _pd=_R.protDays;
     const _pct=_pd==null?0:Math.max(2,Math.min(100,Math.round(_pd/Math.max(1,_trig*2)*100)));
     planStrip=`<div class="rplan" style="background:${_hue}12;border-color:${_hue}40">
       <div class="rpChip">${plStateChip(_k)}</div>
-      ${_pd!=null?`<div class="rpStat"><b style="color:${_hue}">${fmt(Math.round(_pd))}d</b><span>protection</span></div>
-      <div class="rpMeter" title="${fmt(Math.round(_pd))} days of protection against a ${_trig}-day trigger (${fbaCalDays()} FBA + ${safetyDays()} safety)">
+      ${_pd!=null?`<div class="rpStat"><b style="color:${_hue}">${fmt(Math.round(_pd))}d</b><span>days left</span></div>
+      <div class="rpMeter" title="${fmt(Math.round(_pd))} days left. We send when it is under ${_trig} (${fbaCalDays()} to get on sale + ${_saf} spare + ${aheadDays()} to plan ahead)">
         <div class="rpTrack"><i style="width:${_pct}%;background:${_hue}"></i><em></em></div>
-        <div class="rpScale"><span>0</span><span>${_trig}d trigger</span><span>${_trig*2}d</span></div></div>`:''}
+        <div class="rpScale"><span>0</span><span>send under ${_trig}d</span><span>${_trig*2}d</span></div></div>`:''}
       ${(_R.state==='act'||_R.state==='critical')&&_R.alloc>0?`<div class="rpStat"><b>${fmt(_R.alloc)}</b><span>to send${_R.alloc<_R.rec?' of '+fmt(_R.rec)+' wanted':''}</span></div>`:''}
       <div class="rpWhy" title="${esc(_R.why||'')}">${esc(_R.why||'')}</div>
       <button class="btn sm" onclick="event.stopPropagation();LV3.openPlanRow('${p.id}')">Full working</button>
@@ -6971,7 +7332,7 @@ function recipePreview(){
   document.querySelectorAll('#recipeRows .rrow').forEach(r=>{
     const sel=r.querySelector('.rc-c');if(!sel)return;
     const c=comp(sel.value),info=r.querySelector('.rcinfo');
-    const q=parseInt(r.querySelector('.rc-q').value)||1;
+    const q=Math.max(1,parseInt(r.querySelector('.rc-q').value)||1);
     if(!c){info.innerHTML='';r.classList.remove('lim');return;}
     if(c.untracked){info.innerHTML='<span style="color:var(--text3)">not tracked — never blocks</span>';return;}
     const can=Math.floor(onHand(c)/q);
@@ -7008,7 +7369,7 @@ function recipePreview(){
 }
 function readRecipeRows(){
   return [...document.querySelectorAll('#recipeRows .rrow')].map(r=>{
-    const q=parseInt(r.querySelector('.rc-q').value)||1;
+    const q=Math.max(1,parseInt(r.querySelector('.rc-q').value)||1);
     const sel=r.querySelector('.rc-c');
     if(sel)return{c:sel.value,q};
     const nm=(r.querySelector('.rc-new')||{}).value||'';
@@ -7155,7 +7516,7 @@ function openShip(id,planned){
   const start=plan>0?Math.min(plan,avail(p).n||plan)
     :clean>0?Math.min(clean,avail(p).n||clean):Math.max(1,avail(p).n||1);
   SHIP={id,units:Math.max(1,start),override:false,reason:''};
-  drawShip();om('lav3Ov1');}
+  drawShip();om('lav3Ov1');setTimeout(()=>{const e=$('shipId');if(e&&!e.value)e.focus();},60);}
 function drawShip(){
   const p=prod(SHIP.id),a=avail(p),n=SHIP.units;
   const cg=cogOf(p,n);
@@ -7164,7 +7525,8 @@ function drawShip(){
   /* A batch booked in without a price is missing information, not free stock —
      cogOf says so in a SEPARATE array, and testing only `blocked` let it ship
      under a green chip at a COG of £0.00. */
-  const noprice=!blocked&&(cg.unpriced||[]).length>0;
+  const noList=p.type==='bundle'&&!(p.recipe||[]).length;   /* b713: no build list = nothing to take off and a COG of £0.00 */
+  const noprice=!blocked&&((cg.unpriced||[]).length>0||noList);
   const mixed=!blocked&&!noprice&&chk.mixed.length>0;   // stock is fine, but prices would mix
   const stopped=blocked||noprice||(mixed&&!SHIP.override);
   $('lav3Mod1').className='mod wide';
@@ -7173,7 +7535,7 @@ function drawShip(){
   <div class="mb">
     <div class="lvsTop">
       <label class="lvsF"><span class="lvsL">Units</span>
-        <input class="lvsIn lvsNum" id="shipQty" type="number" min="1" value="${n}" oninput="LV3.shipQty(this.value)"></label>
+        <input class="lvsIn lvsNum" id="shipQty" type="text" inputmode="numeric" autocomplete="off" value="${n||''}" oninput="LV3.shipQty(this.value)"></label>
       <label class="lvsF grow"><span class="lvsL">FBA shipment ID <span style="color:var(--red)">*</span></span>
         <input class="lvsIn ${SHIP.fba?'':'unset'}" id="shipId" placeholder="Paste it here — FBA15…" value="${esc(SHIP.fba||'')}" oninput="LV3.shipFba(this)"></label>
       <div class="lvsF"><span class="lvsL">${p.type==='bundle'?'Can build':'In stock'}</span>
@@ -7182,8 +7544,8 @@ function drawShip(){
     ${blocked?shipBlock(p,cg,n):noprice?`<div class="mixWrap">
       <div class="mixHead">
         <span class="mixIcon">!</span>
-        <div><div class="mixT">Blocked — no purchase price on record</div>
-          <div class="mixS">Sending now would stamp this shipment £0.00 a unit, for good. Put the cost on the delivery in Purchases and it will price itself.</div></div>
+        <div><div class="mixT">${noList?'Blocked — no build list yet':'Blocked — no purchase price on record'}</div>
+          <div class="mixS">${noList?'PrepHub does not know which parts go in this one, so nothing would come off the shelf and it would go out at £0.00. Add its parts on the Products tab first.':`Sending now would stamp this shipment £0.00 a unit, for good. Put the cost on the delivery in Purchases and it will price itself.`}</div></div>
       </div>
       ${cg.unpriced.map(u=>`<div class="att"><span class="dot" style="background:var(--amb)"></span>
         <span>${esc(u.name)} — ${fmt(u.units)} unit${u.units===1?'':'s'} booked in with no cost</span></div>`).join('')}
@@ -7192,7 +7554,7 @@ function drawShip(){
   </div>
   <div class="mf">
     ${blocked?`<span class="pmeta" style="margin:0">Fix the shortfall or lower the quantity.</span>`
-      :noprice?`<span class="pmeta" style="margin:0;color:var(--amb);font-weight:700">Blocked — a part has no price, so this cannot be costed.</span>`
+      :noprice?`<span class="pmeta" style="margin:0;color:var(--amb);font-weight:700">${noList?'Blocked — add the build list first.':'Blocked — a part has no price, so this cannot be costed.'}</span>`
       :mixed&&!SHIP.override?`<span class="pmeta" style="margin:0;color:var(--amb);font-weight:700">Pick one above to carry on.</span>`
       :SHIP.override?`<span class="pmeta" style="margin:0;color:var(--amb);font-weight:700">Going together at the dearer price — reason saved on the shipment.</span>`
       :`<span class="pmeta" style="margin:0">Stock comes off oldest-first the moment you send.</span>`}
@@ -7349,6 +7711,7 @@ function doShip(){
     toast('Blocked — no price on '+cg.unpriced.map(u=>u.name).join(', ')+'. Price the delivery in Purchases first, or this ships at £0.00.','er');
     return;
   }
+  if(!(cg.per>0)){toast(p.type==='bundle'&&!(p.recipe||[]).length?'Blocked — no build list. Add its parts on the Products tab first, or it goes out at £0.00.':'Blocked — this would go out at £0.00. Put the cost on the delivery in Purchases first.','er');return;}   /* b713 */
   const chk=cogCheck(p,n);
   if(chk.mixed.length&&!SHIP.override){toast('Blocked — mixed costs. Send '+fmt(chk.cleanMax)+' instead, or override.','er');return;}
   /* Without an FBA ID this took stock off the shelf and told the Shipments page
@@ -7367,7 +7730,8 @@ function doShip(){
      is monkey-patched to call shipConsume — so every send from this modal took
      the stock off twice. One send, one deduction: the patch owns it now, and
      it is the same path the Shipments page uses. */
-  p.ship30=(p.ship30||0)+n;p.lastSent=dayISO();
+  const _d0=(typeof shipDateFor==='function')?shipDateFor(fba):dayISO(),_dOn=(_d0===dayISO()&&SHIP.on&&SHIP.on.fba===fba)?SHIP.on.d:_d0;
+  p.ship30=(p.ship30||0)+n;p.lastSent=String(p.lastSent||'')>_dOn?p.lastSent:_dOn;
   /* record it where the rest of the app looks: the Shipments page, the monthly
      numbers and the COG history all read lavShipments */
   const rec={shipId:fba,asin:p.asin,sku:p.sku||'',prod:p.name,units:n,
@@ -7376,7 +7740,7 @@ function doShip(){
     /* A blend lands on fractions of a penny. It rounds UP — a COG guessed high
        costs nothing, a COG guessed low flatters every margin downstream. */
     cost:chk.mixed.length?Math.ceil(((dearUnit(p,n)||{}).per||cg.per)*100-1e-6)/100:Number(cg.per.toFixed(4)),
-    date:(typeof shipDateFor==='function')?shipDateFor(fba):dayISO()};
+    date:_dOn};
   try{
     if(typeof lavShipments!=='undefined')lavShipments.push(rec);
     const _rp=()=>{try{if(typeof _sfPlubRepaint==='function')_sfPlubRepaint();}catch(e){}
@@ -7444,8 +7808,8 @@ function vComponents(){
     return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
       ${card(fmt(buys.length),'to buy',spend?('about '+gbp(spend)):'nothing due',buys.length?'#fbbf24':'#4ade80')}
       ${card(fmt(overdue),'overdue orders','should already be placed',overdue?'#f87171':'#4ade80')}
-      ${card(fmt(incU),'units incoming',incV?gbp(incV)+' on the way':'nothing on order','#60a5fa')}
-      ${card(gbp(stockV),'on the shelf','at what you paid','#22d3ee')}
+      ${card(fmt(incU),'units incoming',incV?gbp(incV)+' on the way':'nothing on order','#d6d3d1')}
+      ${card(gbp(stockV),'on the shelf','at what you paid','#fbbf24')}
     </div>`;})();
   $('lav3View').innerHTML=`
   ${_stat}
@@ -7539,7 +7903,7 @@ function vComponents(){
         <td class="l">${sup?`<div style="font-size:12px;font-weight:600;color:var(--text)">${esc(sup)}</div>`:'<span class="dimNum">—</span>'}
           <div class="pmeta">${[
             avg?`<span style="color:${'var(--accent)'}">${gbp(avg)} each</span>`:'',
-            (function(){const r=sup?routeDaysFor(sup):null;
+            (function(){const r=sup?routeDaysFor(sup,c.id):null;
               if(r)return esc(String(r.label).replace(' / parcel',''))+' '+r.hi+'d';
               if(sup&&EL&&EL.state!=='safe'&&!c.untracked)return '<a href="javascript:void(0)" onclick="event.stopPropagation();LV3.go(\'planner\')" style="color:var(--amb)">route not set</a>';
               return '';})()
@@ -7554,7 +7918,7 @@ function vComponents(){
                 const eq=EL&&EL.buyQty>0?EL.buyQty:0;
                 const cases=EL&&EL.cases?EL.cases:0;
                 const primary=eq>0
-                  ? `<button class="btn sm pri" title="Log an order for this part — the Planner's quantity" onclick="LV3.openLogOrder('${c.id}')">${cases?`Order ${fmt(cases)} case${cases===1?'':'s'}`:`Order ${fmt(eq)}`}</button>`
+                  ? `<button class="btn sm pri" title="Log an order for this part — the Planner's quantity" onclick="LV3.openLogOrder('${c.id}')">${cases&&cases!==eq?`Order ${fmt(cases)} case${cases===1?'':'s'}`:`Order ${fmt(eq)}`}</button>`
                   : (oo?`<button class="btn sm" title="Book in what has arrived" onclick="LV3.openReceiveFor('${c.id}')">Receive</button>`
                        :`<button class="btn sm" title="Book in stock you already have" onclick="LV3.openAddBatch('${c.id}','component')">+ Batch</button>`);
                 return primary+`<button class="btn sm dots" title="Adjust, add to a build list, archive or delete" onclick="LV3.rowMenu(event,'component','${c.id}')">⋯</button>`;
@@ -7606,7 +7970,7 @@ function compTimeline(c){
     if(l.repl&&l.repl.qty>0)ev.push({on:l.repl.on,k:'repl',
       txt:`${fmt(l.repl.qty)} replacement${l.repl.qty===1?'':'s'} agreed`,
       sub:`${esc(l.sup||'the supplier')} sending more${l.repl.by?' · '+esc(l.repl.by):''}${l.repl.note?' · '+esc(l.repl.note):''}`});
-    if(l.writtenOff)ev.push({on:l.writtenOff,k:'off',txt:`Written off`,sub:`accepted it was not coming`});
+    if(l.writtenOff)ev.push({on:typeof l.writtenOff==='string'?l.writtenOff:(l.shortOn||l.recvOn||l.date),k:'off',txt:`Written off`,sub:`accepted it was not coming`});
   });
   /* the log holds corrections and sends; match on the name */
   const nm=c.name.toLowerCase();
@@ -7617,7 +7981,7 @@ function compTimeline(c){
     else if(g.k==='ship')ev.push({on:(g.t||'').slice(0,10),k:'ship',txt:g.txt,sub:g.who||''});
   });
   /* builds consume it silently, so name the products that drew it down */
-  return ev.filter(e=>e.on).sort((a,b)=>b.on.localeCompare(a.on)).slice(0,60);
+  return ev.filter(e=>e.on).sort((a,b)=>String(b.on).localeCompare(String(a.on))).slice(0,60);
 }
 const TL_ICON={order:'○',recv:'✓',short:'!',dmg:'⚠',repl:'↻',off:'✕',adj:'±',ship:'→'};
 const TL_COL={order:'var(--blu)',recv:'var(--grn)',short:'var(--red)',dmg:'var(--amb)',repl:'var(--vio)',
@@ -7681,7 +8045,7 @@ function openComp(id,from){
         `<div class="cpSub">${unit?`${gbp(unit)} a unit · ${lastL?'latest batch in stock':'last bought'}`:'no price yet'}</div>${sups.length>1&&best!=null&&best<unit?`<div class="cpSub" style="color:var(--grn)">cheapest now: ${esc(sups[0].sup)} ${gbp(best*cq)}</div>`:''}`,
         'Every batch keeps its own price — this is the latest one in stock, times the case size')
       :tile('A unit',unit?gbp(unit):'—','var(--accent)',
-        `<div class="cpSub">${lastL?'latest batch in stock':'last bought'}</div><div class="cpSub"><a href="javascript:void(0)" onclick="LV3.editComp('${c.id}')" style="color:#93c5fd;font-weight:700">+ set the case size</a> for case prices</div>`)
+        `<div class="cpSub">${lastL?'latest batch in stock':'last bought'}</div><div class="cpSub"><a href="javascript:void(0)" onclick="LV3.editComp('${c.id}')" style="color:#e7e5e4;font-weight:700">+ set the case size</a> for case prices</div>`)
   ].join('');
   const supHtml=sups.length?`<div class="cpSec"><span class="lab">A case from each supplier</span><span class="pmeta">${cq?`case of ${fmt(cq)} · `:''}from every batch we've bought — cheapest now first</span></div>
     <table class="ltab cpSupT"><thead><tr><th>Supplier</th><th>Last bought</th><th>A unit</th><th>${cq?`A case of ${fmt(cq)}`:'A case'}</th><th>Cheapest we've paid</th><th>Bought from them</th></tr></thead><tbody>
@@ -7691,7 +8055,7 @@ function openComp(id,from){
       <td class="cpCaseP">${cq?gbp(s.last.cost*cq):'<span class="cpDim">—</span>'}</td>
       <td>${s.min<s.last.cost?`${gbp(s.min)}${cq?`<div class="cpCsT">${gbp(s.min*cq)} a case</div>`:''}`:'<span class="cpDim">the same</span>'}</td>
       <td>${fmt(s.units)}${csT(s.units)}<div class="cpCsT cpDim">${fmt(s.n)} order${s.n===1?'':'s'}</div></td></tr>`).join('')}
-    </tbody></table>${cq?'':`<div class="pmeta" style="margin-top:6px">No case size saved, so there are no case prices — <a href="javascript:void(0)" onclick="LV3.editComp('${c.id}')" style="color:#93c5fd;font-weight:700">set it on Edit</a>.</div>`}`:'';
+    </tbody></table>${cq?'':`<div class="pmeta" style="margin-top:6px">No case size saved, so there are no case prices — <a href="javascript:void(0)" onclick="LV3.editComp('${c.id}')" style="color:#e7e5e4;font-weight:700">set it on Edit</a>.</div>`}`:'';
   const status=l=>{const nextOut=l.arr&&l.rem>0&&live[0]===l;
     return (!l.arr&&l.writtenOff)?'<span class="chip vat">closed</span>'
       :!l.arr?`<button class="btn sm go" onclick="LV3.markArrived('component','${c.id}','${l.id}')">Receive</button>`
@@ -7805,8 +8169,10 @@ function setQ(v){
   if(sc&&sc.scrollTop>0)sc.scrollTo({top:0,behavior:'smooth'});
   else window.scrollTo({top:0,behavior:'smooth'});
 }
-function shipQty(v){SHIP.units=parseInt(v)||0;SHIP.override=false;SHIP.reason='';drawShip();
-  const q=document.getElementById('shipQty');if(q){q.focus();try{q.setSelectionRange(q.value.length,q.value.length);}catch(e){}}}
+/* b713: a number box can't be told where the cursor is, so it jumped to the front and 25 went in as 52 */
+function shipQty(v){const _q=document.getElementById('shipQty'),_at=_q?String(_q.value).slice(0,_q.selectionStart==null?99:_q.selectionStart).replace(/\D/g,'').length:99;
+  SHIP.units=Math.min(99999,parseInt(String(v).replace(/\D/g,''))||0);SHIP.override=false;SHIP.reason='';drawShip();
+  const q=document.getElementById('shipQty');if(q){q.focus();const at=Math.min(_at,q.value.length);try{q.setSelectionRange(at,at);}catch(e){}}}
 function shipFba(el){SHIP.fba=(el.value||'').toUpperCase();el.value=SHIP.fba;}
 /* Settings live in Supabase so everyone sees the same hub — but this used to
    write the WHOLE settings object straight over whatever was there. Two people
@@ -7938,6 +8304,8 @@ async function refreshShared(){
         if(_isMap(v.ack)){ACK=_prefsMerge(v.ack,ACK,_ackBase);_ackBase=_clone(v.ack);}
       }
     });
+    /* b713: a laptop still on an older version can put its own Amazon count back (Ube's 218). The latest check is read again. */
+    try{if(window.SFRUN)sfApplyFromRun(window.SFRUN);if(window.SFSALES)sfApplySalesRun(window.SFSALES);}catch(e){console.warn('[lav3] sellerfuse',e);}
     return true;
   }catch(e){return false;}
 }
@@ -8392,6 +8760,7 @@ function rcvConfirm(){
    and the order works out what is left. Only the person holding the boxes can
    say the delivery has finished — thatsIt is that sentence, and nothing else
    in the app is allowed to assume it. */
+const _logIt=(k,t)=>logIt(k,t);
 function receiveRow(kind,oid,lid,qtyIn,noteIn,dmgIn,thatsIt,opts){
   opts=opts||{};
   /* Booking stock in is the one action nobody can check afterwards, so it is
@@ -8402,6 +8771,7 @@ function receiveRow(kind,oid,lid,qtyIn,noteIn,dmgIn,thatsIt,opts){
   const who=(window.currentUserName||'someone');
   const landed=opts.landed||dayISO();
   const quiet=!!opts.quiet;                 // one snap/save/render for the whole batch
+  const logIt=(k,t)=>{if(!quiet)_logIt(k,t);};   // b713: Receive several writes its own fuller line, so the history had each one twice
   const say=(msg,tone)=>{if(!quiet)toastUndo(msg,tone);};   // `kind` is taken
   const ordered=ordQty(l), before=rcvdQty(l), outstanding=Math.max(0,ordered-before);
   const first=!(l.rcpts&&l.rcpts.length);
@@ -8448,6 +8818,7 @@ function receiveRow(kind,oid,lid,qtyIn,noteIn,dmgIn,thatsIt,opts){
       sup:l.sup,oid:l.oid,loc:l.loc,arr:1,src:l.src||'',note:l.note||'',mode:l.mode,
       recvOn:landed,recvBy:who,ofOrd:l.id,...(dmg?{dmg,dmgOn:landed,dmgBy:who}:{})};
     stamp(batch);
+    {const ov=Math.max(0,got-outstanding);if(ov){batch.extra=ov;batch.note=((batch.note?batch.note+' · ':'')+`${ov} more than ordered`);}}   /* b713 */
     (o.layers=o.layers||[]).push(batch);
     l.qty=left;                              // what is still owed on this order
     /* b700: the box that came is counted. "It's here" stayed on, so the units that never came sat ticked in Receive
@@ -8487,7 +8858,13 @@ function fixOverRem(kind,oid,lid){
   logIt('adj',`Stock safety: ${o.name} (${dshort(l.date)}) showed ${fmt(r)} left of ${fmt(q)} — set back to ${fmt(q)} by ${window.currentUserName||'someone'}`);
   save();render();toastUndo(`${o.name}: ${fmt(r-q)} that didn't exist taken off`,'ok');
 }
+/* b713: the second click of a double click landed on whatever had moved under the mouse — it booked in a delivery nobody had opened,
+   or the next one down. Only the first click counts. */
+const _dblClick=()=>{try{const e=window.event;return !!(e&&e.type==='click'&&e.isTrusted&&e.detail>1);}catch(x){return false;}};
+document.addEventListener('click',e=>{if(!e.isTrusted||!(e.detail>1)||!e.target.closest)return;
+  const b=e.target.closest('button');if(b&&b.closest('.acx')){e.preventDefault();e.stopImmediatePropagation();}},true);
 function markArrived(kind,oid,lid){
+  if(_dblClick())return;
   if(lavGate(()=>markArrived(kind,oid,lid)))return;
   const o=kind==='component'?comp(oid):prod(oid);
   const l=(o.layers||[]).find(x=>x.id===lid);if(!l)return;
@@ -8507,12 +8884,13 @@ function markArrived(kind,oid,lid){
   /* a delivery arriving marks its sheet row arrived, and releases every other
      destination that same purchase was split across */
   /* the batch's own purchase — by order number it could be another line of the same order (b700) */
-  const ps=D.purchases.find(x=>'P:'+x.id===l.src);
+  const ps=D.purchases.find(x=>'P:'+x.id===l.src),_also=[];
   if(ps&&!ps.arr){ps.arr=1;
     D.components.concat(D.products).forEach(o=>(o.layers||[]).forEach(x=>{
-      if(x.src==='P:'+ps.id&&!x.arr&&!x.writtenOff&&!x.short){x.ord=ordQty(x);x.rcvd=(x.rcvd||0)+x.qty;x.arr=1;x.rem=x.qty;x.recvOn=_on;x.recvBy=_who;}}));}
+      if(x.src==='P:'+ps.id&&!x.arr&&!x.writtenOff&&!x.short){x.ord=ordQty(x);x.rcvd=(x.rcvd||0)+x.qty;x.arr=1;x.rem=x.qty;x.recvOn=_on;x.recvBy=_who;_also.push(`${fmt(x.qty)} × ${o.name}`);}}));}
+  if(_also.length)logIt('recv','Same order, booked in with it: '+_also.join(', '));
   render();if($('lav3Ov1').classList.contains('on')){kind==='component'?openComp(oid):openProduct(oid);}
-  toastUndo(`${fmt(l.qty)} × ${o.name} received into stock`,'ok');
+  toastUndo(`${fmt(l.qty)} × ${o.name} received into stock${_also.length?' — and from the same order '+_also.join(', '):''}`,'ok');
 }
 /* ── ADD A BATCH ──────────────────────────────────────────────────────────
    Backstock that is already on the shelf at a price of its own. Correcting the
@@ -8582,6 +8960,7 @@ function doAddBatch(oid,kind){
   const qty=parseInt(($('ab-qty')||{}).value)||0;
   if(qty<1){toast('Enter how many','er');const q=$('ab-qty');if(q)q.focus();return;}
   const cost=parseFloat(($('ab-cost')||{}).value)||0;
+  if(cost<0){toast('The cost can’t be a minus','er');$('ab-cost').focus();return;}
   const date=($('ab-date')||{}).value||dayISO();
   const sup=(($('ab-sup')||{}).value||'').trim()||'Backstock';
   const ref=(($('ab-ref')||{}).value||'').trim()||'—';
@@ -9901,7 +10280,7 @@ function rsSave(){
    NOW: the latest month's daily rate x the replenishment period. And no more
    inventing 50 when there is no sales figure — a made-up number in a costed
    plan is the thing the team keeps getting bitten by. */
-function rsDefaultQty(p){return replenQty(p,coverDaysOf(p))||0;}
+function rsDefaultQty(p){return target60(p)||0;}
 function rsSet(id){
   const p=prod(id);if(!p)return;
   if(!RS_PICKS[id])RS_PICKS[id]=rsDefaultQty(p);
@@ -10030,7 +10409,7 @@ function rsIncoming(c){
   const t=dayISO();
   let ok=0,late=0,blind=0,eta='';
   (c.layers||[]).filter(l=>_lnComing(l)).forEach(l=>{
-    const q=l.qty||0;
+    const q=_lnDue(l);
     const e=String(l.eta2||l.eta1||'').slice(0,10);
     if(!e){blind+=q;return;}
     if(e<t){late+=q;return;}
@@ -10078,7 +10457,7 @@ function restockPlanMulti(){
     const coming=arriveBy==null?inc.ok
       :(e.c.layers||[]).filter(l=>_lnComing(l)).reduce((t,l)=>{
         const et=String(l.eta2||l.eta1||'').slice(0,10);
-        return t+((et&&et>=today&&et<=arriveBy)?(l.qty||0):0);},0);
+        return t+((et&&et>=today&&et<=arriveBy)?_lnDue(l):0);},0);
     const shortfall=Math.max(0,e.need-stock-coming);
     const caseQty=parseInt(e.c.caseQty)||0;
     const cases=shortfall>0?(caseQty>1?Math.ceil(shortfall/caseQty):shortfall):0;
@@ -10086,7 +10465,7 @@ function restockPlanMulti(){
     /* latest safe order date = arrival deadline minus production minus route */
     let orderBy=null,orderLate=false,routeMissing=false;
     if(arriveBy!=null&&shortfall>0){
-      const route=routeDaysFor(compSupplier(e.c));
+      const route=routeDaysFor(compSupplier(e.c),e.c.id);
       if(!route)routeMissing=true;
       else{
         const lead=route.hi+(prodTimeOf(e.c)||0);
@@ -10651,8 +11030,10 @@ function cntUndo(rid){
   confirmBox('Take this count back?',`<b>${esc(r.name)}</b>: ${fmt(r.counted)} counted ${cntWhen(r.at)} by ${esc(r.who||'')}.
      ${c&&!c.undone?`<div class="pmeta" style="margin-top:8px">Stock goes back to how it was before (${c.diff<0?'+':'−'}${fmt(Math.abs(c.diff))}), and it comes off the Losses page.</div>`:''}`,()=>{
     if(c&&!c.undone){snap();
-      if(c.diff<0){const units=-c.diff,cost=units?(+c.value||0)/units:0;
-        (o.layers=o.layers||[]).push({id:newId('A'),date:dayISO(),qty:units,rem:units,cost,sup:'Stock correction',oid:'—',loc:'Warehouse',arr:1,corr:c.id+'-undo',
+      if(c.diff<0){const tot=-c.diff,cost=tot?(+c.value||0)/tot:0;let units=tot;
+        /* b713: back onto the batches it came off, newest first, so dates and prices stay as they were */
+        for(const l of arrLayers(o).slice().reverse()){if(units<=0)break;const room=Math.max(0,(+l.qty||0)-(parseInt(l.dmg)||0)-(+l.rem||0)),k=Math.min(room,units);l.rem=(+l.rem||0)+k;units-=k;}
+        if(units>0)(o.layers=o.layers||[]).push({id:newId('A'),date:dayISO(),qty:units,rem:units,cost,sup:'Stock correction',oid:'—',loc:'Warehouse',arr:1,corr:c.id+'-undo',
           note:`Count taken back (${dshort(c.on)})`});}
       else{o.layers=(o.layers||[]).filter(x=>x.corr!==c.id);}
       c.undone=true;c.undoneAt=new Date().toISOString();c.undoneBy=window.currentUserName||'someone';
@@ -11081,7 +11462,7 @@ function lavLateList(){
 }
 let _acOnly='';
 function acOnly(b){_acOnly=(_acOnly===b)?'':b;render();}
-function acJump(l){const el=document.getElementById('ac-'+l);if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
+function acJump(l){const el=document.getElementById('ac-'+l);if(el)el.scrollIntoView({block:'start'});}
 function ppGo(id){
   const e=document.getElementById(id);
   if(e){e.scrollIntoView({behavior:'smooth',block:'start'});
@@ -11549,7 +11930,7 @@ function supplierPanel(){
     if(m===ASK_MODE)return '#c084fc';
     if(!m)return '#7d7568';
     const d=modeDays(m);if(!d)return '#7d7568';
-    return d.hi<=2?'#4ade80':d.hi<=6?'#60a5fa':d.hi<=15?'#fbbf24':d.hi<=60?'#fb923c':'#f87171';
+    return d.hi<=2?'#4ade80':d.hi<=6?'#d6d3d1':d.hi<=15?'#fbbf24':d.hi<=60?'#fb923c':'#f87171';
   };
   return `<div class="panel" id="supPanel">
     <div class="ph"><span class="t">Who ships how</span>
@@ -11861,14 +12242,14 @@ function paintHealth(){
   let issues=[];
   try{issues=healthCheck();}catch(e){console.warn('health',e);return;}
   if(!issues.length){el.innerHTML='';return;}
-  const total=issues.reduce((t,i)=>t+i.n,0);
+  const total=issues.length;   /* b713: it added up every line inside each job, so it said 19 where the Action centre shows 9 */
   const worst=issues.some(i=>i.sev==='bad')?'bad':'warn';
   /* the full list lives ONCE, on Overview — repeating it on five tabs pushed
      every page down and taught everyone to scroll past it */
   el.innerHTML=`<div class="hlth ${worst}" style="cursor:pointer" onclick="LV3.go('overview')">
     <div class="hlthTop"><span class="hlthDot">${worst==='bad'?'!':'i'}</span>
-      <b>${fmt(total)} data fix${total===1?'':'es'} for Jack</b>
-      <span class="hlthSub">the list is on Overview under “For Jack” — click to see it</span></div>
+      <b>${fmt(total)} job${total===1?'':'s'} for Jack</b>
+      <span class="hlthSub">the list is on the Action centre under “For Jack” — click to see it</span></div>
   </div>`;
 }
 /* The Kingdom Coffee hole, level two. A purchase can point at a component that
@@ -12788,7 +13169,8 @@ const shipMode=k=>{
 };
 function openLogOrder(prefill){
   /* "Log the order" on a buy suggestion pre-picks the part and the quantity */
-  const sugg=prefill?buyLine(comp(prefill)):null;
+  const _L=prefill?(plData().byComp||{})[prefill]:null;
+  const sugg=_L&&_L.buyQty>0?{c:_L.o,qty:_L.buyQty,sup:_L.sup,mode:supModeOf(_L.sup)}:null;
   const opts=D.components.filter(c=>!c.archived).map(c=>({id:c.id,name:c.name,k:'component'}))
     .concat(D.products.filter(p=>!p.archived&&p.type!=='bundle').map(p=>({id:p.id,name:p.name,k:'product'})));
   $('lav3Mod2').className='mod';
@@ -12853,7 +13235,7 @@ function openLogOrder(prefill){
     const sp=$('lo-sup');if(sp&&sugg.sup)sp.value=sugg.sup;
     const sh=$('lo-ship');if(sh&&sugg.mode)sh.value=sugg.mode;
     /* last price paid, so the batch isn't costed at zero */
-    const last=avgCostOf(sugg.c);
+    const last=lastPaid(sugg.c,sugg.sup)||avgCostOf(sugg.c);
     const co=$('lo-cost');if(co&&last>0)co.value=last.toFixed(2);
     const w=$('lo-why');if(w)w.value='Not on the purchase sheet yet';}
   loEta(0);setTimeout(()=>{const q=$('lo-qty');if(q){q.focus();q.select&&q.select();}},60);
@@ -12896,11 +13278,13 @@ function loFilter(q){
   const sel=$('lo-to');if(!sel)return;
   [...sel.querySelectorAll('option')].forEach(o=>{o.style.display=!q||o.textContent.toLowerCase().includes(q)?'':'none';});
   const first=[...sel.querySelectorAll('option')].find(o=>o.style.display!=='none');
-  if(first&&q)sel.value=first.value;
+  /* b713: a name that matched nothing left the part picked before it, and the order went on that one */
+  if(q)sel.value=first?first.value:'';
 }
 function saveOrder(){
   const id=$('lo-to').value,qty=parseInt($('lo-qty').value)||0;
-  if(!id||qty<1){toast('Pick something and enter a quantity','er');return;}
+  if(!id||qty<1){toast(!id&&($('lo-find')||{}).value?'No part or product has that name — pick one from the list':'Pick something and enter a quantity','er');return;}
+  if((parseFloat(($('lo-cost')||{}).value)||0)<0){toast('The unit cost can’t be a minus','er');$('lo-cost').focus();return;}
   const whySel=($('lo-why')||{}).value||'';
   const why=whySel==='other'?(($('lo-why2')||{}).value||'').trim():whySel;
   if(!why){toast('Say why this is being added by hand','er');const w=$('lo-why');if(w)w.focus();return;}
@@ -12974,8 +13358,9 @@ function etaState(l){
     return{txt:`${dshort(add(m.lo))} – ${dshort(add(m.hi))}`,col:'var(--text2)',k:'guess',sub:'estimated from '+m.label.split('—')[0].trim()};
   }
   const end=e2||e1;
-  const days=Math.round((new Date(end)-new Date(t))/864e5);
-  const range=e1&&e2&&e1!==e2?`${dshort(e1)} – ${dshort(e2)}`:dshort(end);
+  /* b713: nothing is delivered on a weekend or a bank holiday — due then means the next working day */
+  const due=onWorkDay(String(end).slice(0,10)),days=Math.round((new Date(due)-new Date(t))/864e5);
+  const range=e1&&e2&&e1!==e2?`${dshort(e1)} – ${dshort(due)}`:dshort(due);
   /* an auto-filled window says so, so nobody chases a supplier over a date the
      app guessed rather than one they were given */
   const est=l._etaGuess?' · estimated':'';
@@ -13298,7 +13683,7 @@ function shortLines(){
    that supplier takes. */
 function usualSupplier(c){
   const ls=realLayers(c).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-  const l=ls.find(x=>x.sup&&x.sup!=='—'&&x.sup!=='Opening stock');
+  const l=ls.find(x=>x.sup&&!_SUP_JUNK.test(String(x.sup).trim()));
   return l?l.sup:'';
 }
 function buyLine(c){
@@ -13448,9 +13833,9 @@ const BUY_SHOW=8;
 function buyToggle(){_buyAll=!_buyAll;render();}
 function copyBuyList(){
   const P=plData();
-  const list=P.buys.filter(L=>!L.isProd&&L.buyQty>0&&['buy','soon'].indexOf(L.state)>=0);
+  const list=P.buys.filter(L=>!L.isProd&&L.buyQty>0&&!L.skip&&['first','now','add'].includes(L.grp));
   if(!list.length){toast('Nothing due to order right now');return;}
-  const lines=list.map(L=>[L.o.name,L.buyQty,(L.sup||''),L.cases?L.cases+' cases':''].join('\t'));
+  const lines=list.map(L=>[L.o.name,L.buyQty,(L.sup||''),L.caseQty>1&&L.cases?L.cases+(L.cases===1?' case of ':' cases of ')+L.caseQty:''].join('\t'));
   const txt='Part\tUnits\tSupplier\tCases\n'+lines.join('\n');
   try{navigator.clipboard.writeText(txt).then(
     ()=>toast('\u2713 '+list.length+' lines copied — paste straight into the purchase sheet','ok'),
@@ -13512,7 +13897,7 @@ function buyPanel(){
       <b style="color:var(--amb)">${fmt(gated.length)} more part${gated.length===1?'':'s'} cannot be given a date</b> — the supplier has no route yet.
       <a href="javascript:void(0)" onclick="LV3.go('planner')" style="color:var(--blu)">Set the routes</a> and they appear here, priced and dated.</div>`:''}
     <div class="pmeta" style="padding:9px 14px;border-top:1px solid var(--border)">
-      Buy enough that after it lands you hold ${cycleDaysN()} + ${safetyDays()} days, worked from the position projected at arrival and rounded to cases. Routes and timings live in <b>Settings → Who ships how</b>.</div>
+      Buy enough that after it lands you hold ${cycleDaysN()} days at Amazon, plus ${buySpare()} days to build it and get it there, worked from the position projected at arrival and rounded to cases. Routes and timings live in <b>Settings → Who ships how</b>.</div>
   </div>`;
 }
 const avgCostOf=c=>{const ls=arrLayers(c).filter(l=>l.rem>0&&l.cost>0);
@@ -13931,7 +14316,7 @@ function openDeliveries(){
                   if(u.blocked.length)return `· <b style="color:var(--grn)">unblocks ${esc(u.blocked[0].name)}</b>`;
                   if(u.uses.length)return `· makes ~${fmt(u.adds)} more ${esc(u.uses[0].name)}`;return'';})()}</div></div>
             <div class="dvEta" style="color:${e.col}">${e.txt}<div class="pmeta" style="margin:0">${e.sub||''}</div></div>
-            <div class="dvQty"><span class="num">${fmt(outQty(x.l))}</span><div class="pmeta" style="margin:0">${rcvdQty(x.l)?'still owed':'ordered'}</div>${caseOfO(x.o)&&outQty(x.l)>=caseOfO(x.o)?`<div class="pmeta" style="margin:0;color:#93c5fd;font-weight:700">${casesTxt(outQty(x.l),caseOfO(x.o))}</div>`:''}</div>
+            <div class="dvQty"><span class="num">${fmt(outQty(x.l))}</span><div class="pmeta" style="margin:0">${rcvdQty(x.l)?'still owed':'ordered'}</div>${caseOfO(x.o)&&outQty(x.l)>=caseOfO(x.o)?`<div class="pmeta" style="margin:0;color:#e7e5e4;font-weight:700">${casesTxt(outQty(x.l),caseOfO(x.o))}</div>`:''}</div>
             <button class="btn sm hereBtn" onclick="LV3.dlvArrived('${x.l.id}')">It's here</button>
           </div>`;}).join('')}
       </div>`).join('')}
@@ -13989,7 +14374,7 @@ function openDeliveries(){
           ${(()=>{const cq=parseInt(x.o&&x.o.caseQty)||0;if(cq<2)return'';
             const n=outQty(x.l),full=Math.floor(n/cq),rem=n%cq;
             if(full<1)return'';
-            return `<div class="pmeta" style="margin:1px 0 0;color:#93c5fd;font-weight:700" title="Case size ${fmt(cq)}">${fmt(full)} case${full===1?'':'s'} of ${fmt(cq)}${rem?` + ${fmt(rem)}`:''}</div>`;})()}
+            return `<div class="pmeta" style="margin:1px 0 0;color:#e7e5e4;font-weight:700" title="Case size ${fmt(cq)}">${fmt(full)} case${full===1?'':'s'} of ${fmt(cq)}${rem?` + ${fmt(rem)}`:''}</div>`;})()}
           ${rcvdQty(x.l)?`<div class="pmeta" style="margin:2px 0 0;color:var(--grn)">${fmt(rcvdQty(x.l))} of ${fmt(ordQty(x.l))} already in</div>`:''}</div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px"><div style="display:flex;align-items:center;gap:7px;justify-content:flex-end">
           <span class="pmeta" style="margin:0">received</span>
@@ -14788,11 +15173,12 @@ function trBuild(L,src){
             else{a=_trS(_trN(o)+Math.round(PMED));how=`Estimated — usual ${Math.round(PMED)} days`;}}
           if(u>0)plub.push(Object.assign({},base,{units:u,arr:a<o?o:a,how}));}
       }else{
-        const u=(+l.rem||+l.qty||0);
+        const all=(+l.rem||+l.qty||0),u=l.short?_lnDue(l):all;   /* b713: the short part of an order is not on its way */
+        if(all>u&&!l.writtenOff&&!cp.archived)left.push(Object.assign({},base,{units:all-u,why:'marked short, nobody is sending them'}));
         if(l.writtenOff){if(ordQ-done>0)left.push(Object.assign({},base,{units:ordQ-done,why:'written off'}));}
         else if(cp.archived){if(u>0)left.push(Object.assign({},base,{units:u,why:'part archived'}));}
         else if(u>0)plub.push(Object.assign({},base,{units:u,arr:null,how:'Still on its way'}));
-        else if(ordQ-done>0)left.push(Object.assign({},base,{units:ordQ-done,why:'closed short (nothing left to come)'}));
+        else if(!all&&ordQ-done>0)left.push(Object.assign({},base,{units:ordQ-done,why:'closed short (nothing left to come)'}));
       }
     });});
   return {prep,plub,left,today,MED,ALL,PMED,days:L.days||[]};
@@ -15389,7 +15775,7 @@ function whNow(){
   D.components.filter(c=>!c.archived&&!c.untracked).forEach(c=>{
     const L=(c.layers||[]).filter(l=>!l.writtenOff);let u=0,v=0;
     L.forEach(l=>{const q=+l.rem||0;if(l.arr){u+=q;v+=q*(+l.cost||0);if(q>0&&!(+l.cost>0))W.noCost+=q;}
-      else{const oq=+l.rem||+l.qty||0;W.ordU+=oq;W.ordV+=oq*(+l.cost||0);}});
+      else if(_lnComing(l)){const oq=_lnDue(l);W.ordU+=oq;W.ordV+=oq*(+l.cost||0);}});   /* b713: short stock nobody is sending was still money on order */
     if(u>0){W.n++;W.u+=u;W.v+=v;W.rows.push({c,u,v});}});
   W.rows.sort((a,b)=>b.v-a.v);
   return W;
@@ -15415,7 +15801,7 @@ function vHealth(){
   const ms=months.map(m=>({m,...score(m)})),mx=Math.max(1,...ms.map(x=>x.lost));
   const strip=`<div class="shStrip">${ms.map(x=>`<div class="shBar" title="${ymName(x.m)}: ${fmt(x.n)} stock-out${x.n===1?'':'s'}, ${fmt(x.days)} days, ≈ ${money(x.lost)}"><i style="height:${Math.round(4+56*x.lost/mx)}px;${x.n?'':'background:var(--border2)'}"></i><b>${x.n?fmt(x.n):''}</b><span>${ymName(x.m).slice(0,3)}</span></div>`).join('')}</div>`;
   const chip=(t,c)=>`<span class="shChip" style="--c:${c}">${esc(t)}</span>`;
-  const causeCol=t=>/not ordered|no route/i.test(t)?'#f87171':/late/i.test(t)?'#fb923c':/jump/i.test(t)?'#c4b5fd':/new line/i.test(t)?'#93c5fd':/season/i.test(t)?'#94a3b8':'#a8a196';
+  const causeCol=t=>/not ordered|no route/i.test(t)?'#f87171':/late/i.test(t)?'#fb923c':/jump/i.test(t)?'#c4b5fd':/new line/i.test(t)?'#e7e5e4':/season/i.test(t)?'#94a3b8':'#a8a196';
   const row=r=>{const n=soDays(r),lost=soLost(r);
     return `<tr class="${r.to?'':'shOpen'}"><td><b>${esc(r.name)}</b><small>${esc(r.asin)}</small></td>
       <td>${dshort(r.from)}</td><td>${r.to?dshort(r.to)+(r.toApprox?' <small>±2d</small>':''):'<b style="color:#f87171">still empty</b>'}</td>
@@ -15702,7 +16088,14 @@ function confirmBox(title,body,fn,opt){
     <button class="btn ${opt.danger?'dgr':'pri'}" id="cfOk">${esc(opt.ok||'Confirm')}</button></div></div>`;
   om('lav3Ov2');$('cfOk').onclick=()=>{cm('lav3Ov2');fn();};
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){cm('lav3Ov2');cm('lav3Ov1');}});
+/* b713: Escape threw away whatever had been typed, and closed both popups at once. Now it closes the top one, and asks for a second press if something was typed. */
+let _escAt=0;
+document.addEventListener('input',e=>{const o=e.target&&e.target.closest&&e.target.closest('#lav3Ov1,#lav3Ov2');if(o&&!/^(lo-find)$/.test(e.target.id||''))o.dataset.typed='1';},true);
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;
+  const on=x=>{const el=$(x);return el&&(el.classList.contains('on')||el.classList.contains('open'));};
+  const id=on('lav3Ov2')?'lav3Ov2':on('lav3Ov1')?'lav3Ov1':null;if(!id)return;
+  if($(id).dataset.typed&&Date.now()-_escAt>3000){_escAt=Date.now();toast('Not saved yet — press Escape again to close it','er');return;}
+  _escAt=0;cm(id);});
 
 
 /* the UI calls save() after every change — but a repaint must never write */
@@ -15787,11 +16180,11 @@ function writeBack(){
 
 /* undo has to snapshot the real stores, not the hydrated view */
 let _undoKills=[];   /* b704: lines put on the ignore list since the snapshot — Undo takes them off it again */
-function snap(){
+function snap(o){
   _undoKills=[];
   _undoState=JSON.stringify({L:LAYERS,P:PURCH,
     R:JSON.parse(JSON.stringify(RECIPES)),
-    T:D.products.map(p=>({id:p.id,type:p.type,name:p.name,vat:p.vat,a:!!p.archived})),C:D.components.map(c=>({id:c.id,a:!!c.archived}))});
+    T:D.products.map(p=>({id:p.id,type:p.type,name:p.name,vat:p.vat,a:!!p.archived})),at:new Date().toISOString(),tr:!!(o&&o.track),C:D.components.map(c=>({id:c.id,a:!!c.archived,k:c.kind,u:!!c.untracked}))});
 }
 function doUndo(){
   if(!_undoState){toast('Nothing to undo','er');return;}
@@ -15811,8 +16204,14 @@ function doUndo(){
   hydrate();
   if(_undoKills.length){const K=(D.settings||{}).purchKilled||{};_undoKills.forEach(k=>delete K[k]);_undoKills=[];savePrefs();}
   s.T.forEach(t=>{const p=prod(t.id);if(p){p.type=t.type;p.name=t.name;p.vat=t.vat;if(!!p.archived!==t.a)_archSet(p,t.a,true);}});
-  (s.C||[]).forEach(t=>{const c=comp(t.id);if(c&&!!c.archived!==t.a)_archSet(c,t.a,false);});
+  (s.C||[]).forEach(t=>{const c=comp(t.id);if(c&&!!c.archived!==t.a)_archSet(c,t.a,false);
+    /* b713: Undo put the stock back but left "Set to Packaging" and "Track stock" as they were */
+    if(c&&t.k!==undefined&&c.kind!==t.k)c.kind=t.k;
+    if(c&&s.tr&&!!c.untracked!==t.u){const U=D.settings.untracked=D.settings.untracked||{};if(t.u)U[String(c.id)]=true;else delete U[String(c.id)];c.untracked=t.u;}});
+  if(s.tr)savePrefs();
   writeBack();
+  /* b713: the history kept saying a delivery came in after it was undone */
+  {const g=(D.log||[])[0];if(g&&s.at&&String(g.t||'')>=s.at&&!/^Undone: /.test(g.txt||''))try{logIt('edit','Undone: '+g.txt);}catch(e){}}
   cm('lav3Ov1');cm('lav3Ov2');render();toast('Undone','ok');
 }
 
@@ -15908,7 +16307,14 @@ function shipRestore(asin,units,shipId,at){
   };
   let restored=0;
   if(p.type!=='bundle')restored=give(p,units);
-  else{recipeAt(p,at).forEach(r=>{const c=comp(r.c);if(c)give(c,r.q*units);});restored=units;}
+  else{
+    /* b713: a scooped part's count is a guess, so a send often takes less than the build list says. Only what came off goes back. */
+    let rec=null;try{rec=lavShipments.find(x=>x.asin===asin&&x.shipId===shipId&&Array.isArray(x.layersUsed)&&(!at||x.at===at));}catch(e){}
+    recipeAt(p,at).forEach(r=>{const c=comp(r.c);if(!c)return;let n=r.q*units;
+      if(c.scoop&&rec){const u=rec.layersUsed.find(x=>x&&x.name===c.name),took=u?(u.parts||[]).reduce((t,x)=>t+(+x.qty||0),0):0;
+        n=Math.min(n,Math.round(took*Math.min(1,units/(+rec.units||units))));}
+      if(n>0)give(c,n);});
+    restored=units;}
   writeBack();
   return{restored,short:units-restored,fromOwed};
 }
@@ -16107,7 +16513,12 @@ function stockLedger(run,when){
     const ls=(S.sfLastSold||{})[a]||null;
     if(q===0){
       /* b631: still selling while the count says 0 — the record moves to the day after the last sale */
-      if(open&&open.kind==='out'&&ls&&ls>=open.from){const was=open.from;open.from=addCalDays(ls,1);open.movedFrom=was;
+      if(open&&open.kind==='out'&&ls&&ls>=open.from){const was=open.from;
+        {const sm=run.summary||{},seen={};(sm.dailyMeta||[]).forEach(x=>seen[x.day]=0);(sm.daily||[]).forEach(x=>{if(String(x.asin).toUpperCase()===a.toUpperCase())seen[x.day]=(seen[x.day]||0)+(+x.units||0);});
+          const first=Object.keys(seen).sort()[0];let st=null;
+          const shut=to=>{if(st)Lg.push(Object.assign({},open,{id:'so_'+a+'_'+st,from:st,to,closed:when,part:true}));st=null;};
+          if(first)for(let f=was,i=0;f<=ls&&i<200;i++,f=addCalDays(f,1)){const none=f<ls&&(f<first||seen[f]===0);if(none){if(!st)st=f;}else shut(addCalDays(f,-1));}}
+        open.from=addCalDays(ls,1);open.id='so_'+a+'_'+open.from;open.movedFrom=was;
         try{logIt('edit',`Still selling at Amazon: ${p.name} — sold on ${dshort(ls)}, so not empty since ${dshort(was)}`);}catch(e){}}
       if(open||!d||!(d.m>0))return;
       if(!ls&&!((parseInt(sf.u30)||0)>0)){   /* no sale on record in 30 days: empty since before tracking */
@@ -16191,13 +16602,22 @@ function seedJack556(){
     S.stockOuts.push({id:'so_'+a+'_i0_'+f,asin:a,name:name(a),kind:'instock0',from:f,to:t,pace,pu,cause:['sold nothing with '+c],said:'—',src:by,conf:'from the daily sales file',opened:'2026-10-26'});});
   S.seed556Ledger=true;savePrefs();
 }
+/* two SKUs of one ASIN showing the SAME stock: the same Amazon barcode where SellerFuse gives one, else every figure
+   identical. Under 5 units two real SKUs can match by chance, so those are still added up. */
+function _samePool(seen,x){
+  const n=(o,k)=>parseInt(o&&o[k])||0,K=['available','inbound','reserved','transfer','processing','orders','pending'];
+  if(K.slice(0,3).reduce((t,k)=>t+n(x,k),0)<5)return false;
+  return (seen||[]).some(y=>{
+    if(x.fnsku&&y.fnsku)return String(x.fnsku)===String(y.fnsku);
+    return K.every(k=>n(x,k)===n(y,k));});
+}
 function sfApplyFromRun(run){
   if(!run||!run.id||!_booted)return 0;
   /* "@555": v55.5 reads the SAS rule (on the way = inbound + moving between Amazon
      warehouses), so a run an older build already applied is applied once more — newer hand
      counts still win */
   /* "@557" (b620): re-read the latest run once — the check's receipts and ads ride in its summary */
-  const _ak=run.id+'@557';
+  const _ak=run.id+'@713';   /* b713: read the latest run once more, so Ube is put right without waiting for the next one */
   if(D.settings.sfApplied===_ak)return 0;
   const when=ukStamp(ukDT(new Date(run.at)));
   const runMs=new Date(run.at).getTime();
@@ -16214,8 +16634,17 @@ function sfApplyFromRun(run){
      counted. Price and the last-sold date come for every listing, empty ones too. */
   D.settings.atAmzMov=D.settings.atAmzMov||{};D.settings.sfProfitSrc=D.settings.sfProfitSrc||{};D.settings.sfLastSold=D.settings.sfLastSold||{};
   const _byA={};(run.stock||[]).forEach(x=>{const k=String(x.asin||'').toUpperCase();if(!k)return;
-    const t=_byA[k]=_byA[k]||{asin:x.asin,available:0,inbound:0,transfer:0,processing:0,orders:0,pending:0,profit:null,profitSrc:null,price:null,lastSold:null,_pa:-1,_pr:-1};
+    const t=_byA[k]=_byA[k]||{asin:x.asin,available:0,inbound:0,transfer:0,processing:0,orders:0,pending:0,profit:null,profitSrc:null,price:null,lastSold:null,_pa:-1,_pr:-1,_seen:[]};
     const av=parseInt(x.available)||0;
+    /* b713 (28 Dec audit): Ube's two batches share one Amazon barcode, so SellerFuse gives BOTH SKUs the whole pool — 109 and
+       109 were added up to 218, and the planner called it safe. The same pool again is not more stock: it counts once, and the
+       SKU that sold last speaks for the profit. */
+    if(_samePool(t._seen,x)){
+      if(x.profit!=null&&Number.isFinite(+x.profit)&&String(x.lastSold||'')>String(t.lastSold||'')){t.profit=+x.profit;t.profitSrc=x.profitSrc||'sf';}
+      if(x.price!=null&&+x.price>0&&String(x.lastSold||'')>String(t.lastSold||''))t.price=+x.price;
+      if(x.lastSold&&(!t.lastSold||String(x.lastSold)>String(t.lastSold)))t.lastSold=String(x.lastSold).slice(0,10);
+      return;}
+    t._seen.push(x);
     t.available+=av;t.inbound+=parseInt(x.inbound)||0;t.transfer+=parseInt(x.transfer)||0;t.processing+=parseInt(x.processing)||0;t.orders+=parseInt(x.orders)||0;t.pending+=parseInt(x.pending)||0;
     /* profit a unit: SellerFuse's costed figure beats one from sales history; the SKU with the
        most on the shelf speaks for the ASIN */
@@ -16253,8 +16682,12 @@ function sfApplyFromRun(run){
   (run.sold||[]).forEach(x=>{const p=_prodByAsin(x.asin);if(!p||x.units30==null)return;
     const v={u30:Math.max(0,parseInt(x.units30)||0),u7:x.units7==null?null:Math.max(0,parseInt(x.units7)||0),u14:x.units14==null?null:Math.max(0,parseInt(x.units14)||0),
       p30:x.unitsPrev30==null?null:Math.max(0,parseInt(x.unitsPrev30)||0),at:run.at};
+    {const w=(D.settings.sfSold[p.asin]||{}).at;if(w&&new Date(w).getTime()>runMs)return;}   /* re-reading an older check never puts older sales back over a newer one */
     D.settings.sfSold[p.asin]=v;ns++;});
-  {const sm=run.summary||{};
+  {const sm=run.summary||{},G=D.settings.sfDays=D.settings.sfDays||{};   /* units a day, PLUB lines only, 75 days kept */
+    (sm.dailyMeta||[]).forEach(x=>{if(x&&x.day)G[x.day]={};});
+    (sm.daily||[]).forEach(x=>{if(!x||!G[x.day]||!(+x.units>0))return;const p=_prodByAsin(x.asin);if(!p)return;const a=String(p.asin).toUpperCase();G[x.day][a]=(G[x.day][a]||0)+(+x.units||0);});
+    Object.keys(G).forEach(d=>{if(daysSince(d)>75)delete G[d];});{const O=D.settings.sfDaysOld||{};Object.keys(O).forEach(d=>{if(daysSince(d)>75)delete O[d];});}
     if(Array.isArray(sm.receipts)){
       /* b696: the day each send's first unit is checked in (= sellable) — SellerFuse only gives the last one.
          Exact when the check before still saw 0 received; a send already part-received when first seen is left out. */
@@ -16277,14 +16710,16 @@ function sfApplyFromRun(run){
 /* "Record the send" on a PLUB send Amazon has but PLUB doesn't: the normal Ship
    popup, already filled in — Becki checks it and presses Send, so the parts come
    off by the one route that takes them off. */
-function sfShipPreset(asin,units,fba){
+function sfShipPreset(asin,units,fba){let on='';
   const p=_prodByAsin(asin);if(!p){toast('That product is not in PLUB','er');return;}
   /* 20 Dec: the card could be pressed again before the page caught up — re-check what is still missing */
   try{if(typeof sfPlubIssues==='function'){
     const it=sfPlubIssues().find(x=>x.kind==='missing'&&x.asin===asin&&_sfSameShip(x.shipId,fba));
     if(!it){toast('Already recorded — this one is done','ok');try{_sfPlubRepaint();}catch(e){}return;}
-    units=it.miss;}}catch(e){}
-  openShip(p.id);SHIP.units=Math.max(1,parseInt(units)||1);SHIP.fba=String(fba||'').toUpperCase();SHIP.sf=true;drawShip();
+    units=it.miss;on=String(it.date||'').slice(0,10);}}catch(e){}
+  openShip(p.id);SHIP.units=Math.max(1,parseInt(units)||1);SHIP.fba=String(fba||'').toUpperCase();SHIP.sf=true;
+  /* 28 Dec (the 150 Ube of 13 Dec): a send recorded late keeps the day it went. Saved as today, the planner thought it was still on its way */
+  if(/^\d{4}-\d\d-\d\d$/.test(on)&&on<=dayISO())SHIP.on={fba:SHIP.fba,d:on};drawShip();
 }
 /* 23 Oct 2026 — two of Jack's answers, applied once and written into the history:
    N "Dove 75ml MD — go back in but low sales not in summer": last winter it sold 53 in six
@@ -16362,7 +16797,46 @@ async function boot(){
   checkStockSafety().then(()=>{try{paint();}catch(e){}});
   /* b681: stock on its way to us — save the day before, once a day (cheap when done: one comparison) */
   setTimeout(()=>{trFreeze();},30e3);setInterval(()=>{trFreeze();},120e3);
+  setTimeout(()=>{diaryRun();},45e3);setInterval(()=>{diaryRun();},600e3);
 }
+/* ── The planner's diary (b713). js/diary.js does the sums; here its one row (app_settings 'plub_diary') is read, brought up to date
+   once a day and put back. Nothing is written in test mode, before the sales have loaded, or after a read that failed. ── */
+let _dry=null,_dryF=null,_dryBusy=null,_dryDay='';
+function diaryRun(force){
+  if(_dryBusy)return _dryBusy;const day=dayISO(),PD=window.PLUBDIARY,RN=window.SFRUN;
+  if(!PD||!READY||_prefsBase===null||HUB.state!=='ok'||!RN||!RN.summary||!Array.isArray(RN.summary.dailyMeta))return Promise.resolve(false);
+  const k=day+'|'+RN.id;if(!force&&_dryDay===k)return Promise.resolve(false);
+  return _dryBusy=(async()=>{await null;try{
+    const test=!!window.__TESTMODE__;let st;
+    if(test)st=_dry||_clone(window.__DIARY_DEMO__||{});
+    else{const r=await sb.from('app_settings').select('value').eq('key','plub_diary').maybeSingle();if(!r||r.error)throw (r&&r.error)||new Error('no answer');
+      st=(r.data&&r.data.value)?JSON.parse(r.data.value):{};if(!_isMap(st))throw new Error('diary row is not a map');}
+    const was=JSON.stringify(st);
+    PD.setWork(d=>isWorkDay(new Date(d+'T00:00:00')));
+    const F=PD.factsFromApp({D,ships:typeof lavShipments!=='undefined'?lavShipments:[],today:day,profitOf,unitCostOf});
+    PD.record(st,day,PD.snapshot(plData(),{upNow:p=>{const u=upliftOf(p);return!!(u&&upTodayIn(u,day));}}),{build:713,time:ukStamp(ukDT(new Date())).slice(11,16)});
+    PD.recordSales(st,RN.summary.daily,RN.summary.dailyMeta,D.products.filter(p=>p.asin).map(p=>p.asin));
+    PD.judge(st,F);PD.thin(st,day);
+    if(!test&&JSON.stringify(st)!==was){const w=await sb.from('app_settings').upsert({key:'plub_diary',value:JSON.stringify(st)},{onConflict:'key'});if(w&&w.error)throw w.error;}
+    _dry=st;_dryF=F;_dryDay=k;return true;
+  }catch(e){console.warn('[lav3] diary',e);return false;}finally{_dryBusy=null;}})();
+}
+let _dryOpen=false;
+function diaryHtml(){
+  if(!window.PLUBDIARY)return '';
+  if(!_dry){diaryRun().then(ok=>{if(ok)try{renderJack();}catch(e){}});return '<details class="jkMore"><summary>Planner diary — reading…</summary></details>';}
+  const s=PLUBDIARY.summary(_dry,_dryF),P=PLUBDIARY.plan(s);
+  return `<details class="jkMore" id="plubDiary" ${_dryOpen?'open':''} ontoggle="LV3.diaryOpen(this.open)"><summary>Planner diary — <b>£${fmt(Math.round(s.lost))}</b> lost by running out · <b style="color:${P.n?'var(--accent)':'#4ade80'}">£${fmt(Math.round(P.g))}</b> of it because the plan was too low or too late</summary>${PLUBDIARY.render(_dry,_dryF)}</details>`;
+}
+function diaryMd(){if(!_dry)return;const a=document.createElement('a'),u=URL.createObjectURL(new Blob([PLUBDIARY.markdown(_dry,_dryF)],{type:'text/markdown'}));
+  a.href=u;a.download='PLUB planner diary '+dayISO()+'.md';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4e3);}
+/* Jack's own answer beats the rule, for good */
+async function diaryCause(key,c){if(_dryBusy)await _dryBusy;if(!_dry||!_dry[key]||!PLUBDIARY.CAUSE[c])return;
+  if(window.__TESTMODE__)PLUBDIARY.setCause(_dry,key,c);
+  else try{const r=await sb.from('app_settings').select('value').eq('key','plub_diary').maybeSingle();if(!r||r.error||!r.data)throw (r&&r.error)||new Error('no answer');
+    const st=JSON.parse(r.data.value||'{}');if(!PLUBDIARY.setCause(st,key,c))throw new Error('gone');const w=await sb.from('app_settings').upsert({key:'plub_diary',value:JSON.stringify(st)},{onConflict:'key'});if(w&&w.error)throw w.error;_dry=st;
+  }catch(e){toast('Not saved — try again','er');return;}
+  toast('Saved: '+PLUBDIARY.CAUSE[c],'ok');try{renderJack();}catch(e){}}
 /* b675 (Becki, 11 Nov: "it is marginal the amount we get out of the KG … we already know we have a lot more at home";
    Jack: "Yes to A"). A SCOOPED part is tipped into a bin and scooped into bags — nobody counts how many bags a KG makes,
    so its count is a guess. It never limits Can build and never blocks a send: the countable parts (bags, tags) decide.
@@ -16405,13 +16879,13 @@ const API={go,render:paint,boot,__needOf:p=>needOf(p),__suggestFor:p=>suggestFor
   openData,exportCsv,backupAll,trXlsx,trFreeze,__trBuild:(L,S)=>trBuild(L,S),__trOnWay:(T,d)=>trOnWay(T,d),__trRecord:(T,d)=>trDayRecord(T,d),
   __trParse:l=>_trParse(l),__trWriteMany:r=>_trWriteMany(r),__trRead:()=>_trRead(),__trNow:()=>trNow(),__trSheets:T=>trSheets(T),__whNow:()=>whNow(),exportHistory,setHFilter,setHQ,setHWho,copySql,dbCheck,clearAll,doUndo,gsRun,gsGo,toggleOos,toggleLog,openLogOrder,loFilter,loEta,loDays,loWhy,saveOrder,setEta,setEtaDM,setModeDays,shipModes,modeDraft,modeEdit,modeAdd,modeRemove,modesSave,modesReset,markChased,shortEnd,shortState,writeOffShort,orderState,ordQty,rcvdQty,outQty,
   sendBy,sendState,primeDays,setPrimeDays,workDaysBefore,workDaysBetween,
-  undeclareShort,openRepl,saveRepl,damagedLines,dmgEnd,usedIn,usedInBadge,usedInPop,usedInShut,usedInAdd,usedInAddAll,coverSet,coverDaysOf,rsAlso,estCogOf,__D:()=>D,__planComponents:()=>planComponents(),hubSlim,__hubGet:()=>hubGet(),rsPicked,refreshShared,reloadData,lostNow,rtChange,checkStockSafety,__save:()=>save(),__remRpc:()=>_remRpc,__setRemRpc:v=>{_remRpc=v;},settleIssue,sheetSays,relinkOrphans,openSheetDiff,mergeIntoSheetLine,dropDiffLine,cancelDiffLine,ackDiffLine,sheetDiffItems,__persist:()=>persist(),__pushNow:()=>pushNow(),__PURCH:()=>PURCH,__prefsMerge:_prefsMerge,__savePrefs:()=>savePrefs(),__saveState:()=>saveState(),__prefsBase:()=>_prefsBase,__setPrefsBase:v=>{_prefsBase=v;},__ack:()=>ACK,__hubTest:raw=>{const keep=HUB;try{const sum=()=>JSON.stringify({o:HUB.order,n:HUB.order.map(ym=>HUB.months[ym].rows),u:HUB.order.map(ym=>Object.keys(HUB.months[ym].by).sort().map(a=>a+':'+HUB.months[ym].by[a].units)),all:hubAll()});hubIngest(JSON.parse(JSON.stringify(raw)),false);const a=sum();hubIngest(JSON.parse(JSON.stringify(hubSlim(raw))),true);const b=sum();return{same:a===b,full:JSON.stringify(raw).length,slim:JSON.stringify(hubSlim(raw)).length};}finally{HUB=keep;}},allProducts:()=>D.products,acOnly,supplierIssues,logSupplierIssue,setSupplierIssueField,rcvThatsIt,shortLines,showReview,ghostAllocs,staleDupes,dropDupes,dropOneDupe,dupKeepAll,dupTwin,nameClose,typoOf,openFixLinks,fxFind,fxPick,fxClear,fxSaveAll,buyToggle,revToggle,shipOvConfirm,repairAllocLinks,healthCheck,fixHealth,setSupplierMode,knownSuppliers,dlvArrived,dlvArrivedOrder,dlvPast,openAtAmz,amzParse,amzSave,amzMode,amzGridSum,sold60,openOrderPlan,atAmz,
+  undeclareShort,openRepl,saveRepl,damagedLines,dmgEnd,usedIn,usedInBadge,usedInPop,usedInShut,usedInAdd,usedInAddAll,coverSet,coverDaysOf,rsAlso,estCogOf,diaryRun,diaryHtml,diaryMd,diaryCause,diaryOpen:v=>{_dryOpen=!!v;},__dry:()=>_dry,__D:()=>D,__lift:v=>{_liftOn=!!v;},__planComponents:()=>planComponents(),hubSlim,__hubGet:()=>hubGet(),rsPicked,refreshShared,reloadData,buySpare,learnLead,routeDaysFor,lostNow,lostSoon,realLayers,buyGroups,lastPaid,onWorkDay,etaState,byWorkDay,__tickOf:tickOf,rtChange,checkStockSafety,__save:()=>save(),__remRpc:()=>_remRpc,__setRemRpc:v=>{_remRpc=v;},settleIssue,sheetSays,relinkOrphans,openSheetDiff,mergeIntoSheetLine,dropDiffLine,cancelDiffLine,ackDiffLine,sheetDiffItems,__persist:()=>persist(),__pushNow:()=>pushNow(),__PURCH:()=>PURCH,__prefsMerge:_prefsMerge,__savePrefs:()=>savePrefs(),__saveState:()=>saveState(),__prefsBase:()=>_prefsBase,__setPrefsBase:v=>{_prefsBase=v;},__ack:()=>ACK,__hubTest:raw=>{const keep=HUB;try{const sum=()=>JSON.stringify({o:HUB.order,n:HUB.order.map(ym=>HUB.months[ym].rows),u:HUB.order.map(ym=>Object.keys(HUB.months[ym].by).sort().map(a=>a+':'+HUB.months[ym].by[a].units)),all:hubAll()});hubIngest(JSON.parse(JSON.stringify(raw)),false);const a=sum();hubIngest(JSON.parse(JSON.stringify(hubSlim(raw))),true);const b=sum();return{same:a===b,full:JSON.stringify(raw).length,slim:JSON.stringify(hubSlim(raw)).length};}finally{HUB=keep;}},allProducts:()=>D.products,acOnly,supplierIssues,logSupplierIssue,setSupplierIssueField,rcvThatsIt,shortLines,showReview,ghostAllocs,staleDupes,dropDupes,dropOneDupe,dupKeepAll,dupTwin,nameClose,typoOf,openFixLinks,fxFind,fxPick,fxClear,fxSaveAll,buyToggle,revToggle,shipOvConfirm,repairAllocLinks,healthCheck,fixHealth,setSupplierMode,knownSuppliers,dlvArrived,dlvArrivedOrder,dlvPast,openAtAmz,amzParse,amzSave,amzMode,amzGridSum,sold60,openOrderPlan,atAmz,
   hubLoad,hubRefresh,openHubReview,hbFind,hbPick,hbSkip,hbUnskip,hbSaveAll,hubMonth,ymName,hubClashes,
   sortCol,amzWhen,amzNow,localDT,ukDT,ukStamp,whenTxt,amzUnlock,amzLocked,amzSfLast,copyAsin,copyAsinChip,shelfWalk,shareParts,upliftOf,nextCog,lavShipList,lavShipInfo,amzIn,atAmzAll,sentSince,amzDry,openUseIn,saveUseIn,rsSet,rsQty,rsClear,rsDrop,rsFind,setLead,reorderIn,replenQty,openKilled,revivePurchLine,openMerge,mergeIntoTwin,mergeKeepBoth,restockPlanMulti,rsLogAll,rsToggle,rsToggleTbl,supFind,supToggleAll,alFind,alPick,alKey,openDeliveries,dlvSum,dlvPickOrder,dlvReceive,receiveRow,openReceive,rcvPreview,rcvConfirm,rcvShowDmg,rcvDmgBump,rcvSet,rcvFromCases,rcvCqTyped,dlvCs,dlvCsIn,ordCsIn,__cpBuyCases:(n,cq)=>_cpBuyCases(n,cq),__cpSuppliers:c=>_cpSuppliers(c),__casesTxt:(n,cq)=>casesTxt(n,cq),rcvBump,ofFind,ofToggleBiz,ofCopy,clearNote,openNotes,toggleHist,ack,ackClear,compOptions,setCol,setPref,
-  __setAlloc:(p,a)=>setAlloc(p,a),fixOverRem,lastBuy,woList,acSnoozeMenu,acSnoozeTo,acDone,acPause,acUnpause,acDate,acDateSet,__plRow:p=>plAmazonRow(p),sfApplyFromRun,sfApplySalesRun,__sfSalesInto:_sfSalesInto,sfShipPreset,setPlanSeason,planSeasonOf,setCompSupplier,sendUrgency,lossOfRows,lossLine,profitSrcOf,fbaCalDays,priceOf,acCopySend,acJump,sfPace,safetyFor,emptyDaysIn,stockAt,stockLedger,vHealth,coverDaysOf,isWorkDay,workDaysAfter,fbaLearn,primeDays,primeSet,copyAsin,prodLine,sfPace,profitOf,acUkMissing,__plData:()=>plData(),__prodByAsin:a=>_prodByAsin(a),__booted:()=>_booted,shipCheck,shipConsume,shipRestore,extraPlan:(a,u)=>extraPlan(a,u).map(x=>({name:x.name,qty:x.qty,cost:x.cost})),bookExtraForBuild,shipExtra,supplierAsks,leadApplyAll,leadSuggest,noteOverSent,overSentFor,settleOverSent,openOverSent,noteOverride,lavShipSplit,lossSet,lsRecord,lsPickList,lsPick,lsRecPrev,lsRecSave,lsFound,lsCsv,cntSet,cntPrev,cntSave,cntSaveAll,cntUndo,cntNote,cmOpen,cmClose,cmIn,cmStep,cmZero,cmWhy,cmNote,cmKey,cmMove,cmSave,stockValueNow,__REC:()=>REC,plSet,setPlanDemand,plUnskip,toggleProdTime,setProdTime,plSkip,setRouteGroup,shortMore,openPlanRow,rsDate,rsGoalMode,wlTick,wlUntick,wlWho,ppGo,buySkipSet,ovModel,acSnooze,acUnsnooze,build:()=>BUILD,copyBuyList,lavLateCount,lavLateList,rsCopyList,
+  __setAlloc:(p,a)=>setAlloc(p,a),fixOverRem,acPick,pickDraw,__pickRows:pickRows,__tickIn:tickIn,lastBuy,woList,acSnoozeMenu,acSnoozeTo,acDone,acPause,acUnpause,acDate,acDateSet,psSave,__plRow:p=>plAmazonRow(p),sfApplyFromRun,sfFillDays,sfApplySalesRun,__refreshShared:refreshShared,__sfSalesInto:_sfSalesInto,sfShipPreset,setPlanSeason,planSeasonOf,setCompSupplier,sendUrgency,lossOfRows,lossLine,profitSrcOf,fbaCalDays,priceOf,acCopySend,acCopyBuy,acJump,sfPace,safetyFor,emptyDaysIn,stockAt,stockLedger,vHealth,coverDaysOf,isWorkDay,workDaysAfter,fbaLearn,primeDays,primeSet,copyAsin,prodLine,sfPace,profitOf,acUkMissing,__plData:()=>plData(),__prodByAsin:a=>_prodByAsin(a),__booted:()=>_booted,shipCheck,shipConsume,shipRestore,extraPlan:(a,u)=>extraPlan(a,u).map(x=>({name:x.name,qty:x.qty,cost:x.cost})),bookExtraForBuild,shipExtra,supplierAsks,leadApplyAll,leadSuggest,noteOverSent,overSentFor,settleOverSent,openOverSent,noteOverride,lavShipSplit,lossSet,lsRecord,lsPickList,lsPick,lsRecPrev,lsRecSave,lsFound,lsCsv,cntSet,cntPrev,cntSave,cntSaveAll,cntUndo,cntNote,cmOpen,cmClose,cmIn,cmStep,cmZero,cmWhy,cmNote,cmKey,cmMove,cmSave,stockValueNow,__REC:()=>REC,plSet,setPlanDemand,plUnskip,toggleProdTime,setProdTime,plSkip,setRouteGroup,shortMore,openPlanRow,rsDate,rsGoalMode,wlTick,wlUntick,wlWho,ppGo,buySkipSet,ovModel,acSnooze,acUnsnooze,build:()=>BUILD,copyBuyList,lavLateCount,lavLateList,rsCopyList,
   setUplift,upliftCfg,upliftOf,upliftNote,demandBetween,daysCovered,quietOf,upTodayIn,upSeasonEnd,upQuietYM,
   ovReasons:()=>OV_REASONS.map(r=>[r[0],r[1]]),
-  cm:id=>cm(id),om:id=>om(id),
+  cm:id=>cm(id),om:id=>om(id),__onOrder:o=>onOrder(o),
   setFilter:(k,v)=>{if(k==='p'){pFilter=v;SEL.clear();}if(k==='c')cFilter=v;if(k==='u')uFilter=v;render();},
   rehydrate:()=>{try{hydrate();}catch(e){}},
   flush:()=>{clearTimeout(_pt);return pushNow();},
@@ -16542,7 +17016,7 @@ let _mhChart='units';
 function _mhSetChart(k){_mhChart=k;_mhRender(_insMonthSeries());}
 
 function _mhRender(ser){
-  const GOLD='#f59e0b', CYAN='#22d3ee';
+  const GOLD='#f59e0b', CYAN='#fbbf24';
   const TXT='#e8e4dc', SUB='#a8a196', MUTE='#7d7568', LINE='rgba(255,255,255,.07)';
   const i=ser.findIndex(s=>s.key===_mhKey);
   const m=ser[i]||ser[ser.length-1];
@@ -16593,7 +17067,7 @@ function _mhRender(ser){
       ${note?`<div style="font-size:11px;color:${MUTE};margin-top:3px;">${note}</div>`:''}
     </div>`;
 
-  const segs=[['Standard',m.mixStd||0,'#60a5fa'],['DG',m.mixDG||0,'#f87171'],
+  const segs=[['Standard',m.mixStd||0,'#d6d3d1'],['DG',m.mixDG||0,'#f87171'],
               ['Oversize',m.mixOS||0,'#fb923c'],['PLUB',m.mixLav||0,'#c084fc']];
   const mixTot=segs.reduce((a,s)=>a+s[1],0), mixDen=mixTot||1;
   const mixBar=segs.filter(s=>s[1]>0).map(([l,u,c])=>{

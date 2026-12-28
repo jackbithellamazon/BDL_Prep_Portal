@@ -324,16 +324,16 @@
 #page-lavarion .rcvDmg,.lav3 .rcvDmg{margin-top:10px;}
 #page-lavarion .rcvDmg>button,.lav3 .rcvDmg>button{background:none;border:none;padding:0;cursor:pointer;
   font:700 12px var(--sans);color:var(--text2);border-bottom:1px dashed var(--border2);}
-#page-lavarion .rcvDmg>button:hover,.lav3 .rcvDmg>button:hover{color:var(--accent);border-bottom-color:var(--accent);}
+#page-lavarion .rcvDmg>button:hover,.lav3 .rcvDmg>button:hover{color:var(--lm-acc,var(--accent));border-bottom-color:var(--accent);}
 #page-lavarion .rcvDmg label,.lav3 .rcvDmg label{display:block;font:800 11px var(--sans);
-  color:#c9c3b7;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;}
+  color:var(--lm-txt,#c9c3b7);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;}
 /* received / into stock / damaged, said plainly before anything is committed */
 #page-lavarion .rcvSplit,.lav3 .rcvSplit{display:flex;gap:14px;flex-wrap:wrap;margin-top:11px;
   padding:9px 12px;border-radius:9px;background:var(--bg3);border:1px solid var(--border2);}
 #page-lavarion .rcvSplit span,.lav3 .rcvSplit span{font:600 12px var(--sans);color:var(--text2);}
 #page-lavarion .rcvSplit b,.lav3 .rcvSplit b{font:800 15px var(--num);color:var(--text);margin-right:4px;}
-#page-lavarion .rcvSplit .ok b,.lav3 .rcvSplit .ok b{color:var(--green);}
-#page-lavarion .rcvSplit .bad b,.lav3 .rcvSplit .bad b{color:#f87171;}
+#page-lavarion .rcvSplit .ok b,.lav3 .rcvSplit .ok b{color:var(--lm-grn,var(--green));}
+#page-lavarion .rcvSplit .bad b,.lav3 .rcvSplit .bad b{color:var(--lm-red,#f87171);}
 /* ── ONE ORDER, MANY DELIVERIES ─────────────────────────────────────────── */
 /* What has already been counted in against this order. Without it a second box
    was counted against a number nobody could see. */
@@ -342,7 +342,7 @@
 #page-lavarion .rcvHist>b,.lav3 .rcvHist>b{display:block;font:800 9.5px var(--sans);letter-spacing:.07em;
   text-transform:uppercase;color:var(--text3);margin-bottom:6px;}
 #page-lavarion .rcvHistRow,.lav3 .rcvHistRow{display:flex;align-items:baseline;gap:10px;padding:2px 0;}
-#page-lavarion .rcvHistRow .num,.lav3 .rcvHistRow .num{font:800 14px var(--num);color:var(--green);
+#page-lavarion .rcvHistRow .num,.lav3 .rcvHistRow .num{font:800 14px var(--num);color:var(--lm-grn,var(--green));
   min-width:38px;text-align:right;}
 #page-lavarion .rcvHistRow>span:last-child,.lav3 .rcvHistRow>span:last-child{font:600 11.5px var(--sans);color:var(--text2);}
 /* the running total, in words, before anything is committed */
@@ -366,35 +366,35 @@
   border-color:#f87171;color:#160b0b;}
 #page-lavarion .rcvThatTxt b,.lav3 .rcvThatTxt b{display:block;font:800 13px var(--sans);
   letter-spacing:.05em;color:var(--text);}
-#page-lavarion .rcvThatBtn.on .rcvThatTxt b,.lav3 .rcvThatBtn.on .rcvThatTxt b{color:#fca5a5;}
+#page-lavarion .rcvThatBtn.on .rcvThatTxt b,.lav3 .rcvThatBtn.on .rcvThatTxt b{color:var(--lm-red,#fca5a5);}
 #page-lavarion .rcvThatTxt i,.lav3 .rcvThatTxt i{display:block;font-style:normal;font:600 11.5px var(--sans);
   color:var(--text2);margin-top:2px;}
 /* the four states, on the order row */
 #page-lavarion .ordSt,.lav3 .ordSt{display:inline-block;font:800 9.5px var(--sans);letter-spacing:.05em;
   text-transform:uppercase;padding:2px 7px;border-radius:5px;margin-left:4px;white-space:nowrap;
   border:1px solid;}
-#page-lavarion .ordSt.part,.lav3 .ordSt.part{color:#fbbf24;border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.14);}
-#page-lavarion .ordSt.short,.lav3 .ordSt.short{color:#fca5a5;border-color:rgba(248,113,113,.5);background:rgba(248,113,113,.14);}
+#page-lavarion .ordSt.part,.lav3 .ordSt.part{color:var(--lm-amb,#fbbf24);border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.14);}
+#page-lavarion .ordSt.short,.lav3 .ordSt.short{color:var(--lm-red,#fca5a5);border-color:rgba(248,113,113,.5);background:rgba(248,113,113,.14);}
 #page-lavarion .ordSt.repl,.lav3 .ordSt.repl{color:var(--text2);border-color:var(--border2);background:var(--bg3);}
-#page-lavarion .ordSt.done,.lav3 .ordSt.done{color:#4ade80;border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.14);}
+#page-lavarion .ordSt.done,.lav3 .ordSt.done{color:var(--lm-grn,#4ade80);border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.14);}
 #page-lavarion .ordSplit,.lav3 .ordSplit{margin-top:3px;font:700 10.5px var(--sans);line-height:1.4;}
 /* case maths under the ordered figure — counting a delivery is counting boxes */
-#page-lavarion .ordCases,.lav3 .ordCases{margin-top:2px;text-align:center;font:700 10px var(--sans);color:#93c5fd;white-space:nowrap;letter-spacing:.01em;}
+#page-lavarion .ordCases,.lav3 .ordCases{margin-top:2px;text-align:center;font:700 10px var(--sans);color:var(--lm-txt,#93c5fd);white-space:nowrap;letter-spacing:.01em;}
 /* the Deliveries table carried a lot of dead height per row */
 #page-lavarion table.dlvTbl td,.lav3 table.dlvTbl td{padding-top:7px;padding-bottom:7px;}
-#page-lavarion .ordSplit .ok,.lav3 .ordSplit .ok{color:var(--green);display:block;}
-#page-lavarion .ordSplit .out,.lav3 .ordSplit .out{color:#fbbf24;display:block;}
+#page-lavarion .ordSplit .ok,.lav3 .ordSplit .ok{color:var(--lm-grn,var(--green));display:block;}
+#page-lavarion .ordSplit .out,.lav3 .ordSplit .out{color:var(--lm-amb,#fbbf24);display:block;}
 /* Actioned, replacement agreed — nothing to do today, so it reads that way.
    Lavarion runs deliberately bright (--text3 is #e6e1d6), so "grey" has to be
    said explicitly. The product name stays fully readable — this is a row you
    still want to be able to FIND, just not one that shouts. */
-#page-lavarion tr.ordRow.st-repl>td,.lav3 tr.ordRow.st-repl>td{background:rgba(255,255,255,.022);}
+#page-lavarion tr.ordRow.st-repl>td,.lav3 tr.ordRow.st-repl>td{background:rgba(var(--lm-w,255,255,255),.022);}
 #page-lavarion tr.ordRow.st-repl>td:first-child,.lav3 tr.ordRow.st-repl>td:first-child{
   box-shadow:inset 3px 0 0 #7d7970;}
 #page-lavarion tr.ordRow.st-repl .ordSplit .ok,.lav3 tr.ordRow.st-repl .ordSplit .ok,
-#page-lavarion tr.ordRow.st-repl .ordSplit .out,.lav3 tr.ordRow.st-repl .ordSplit .out{color:#a8a49b;}
-#page-lavarion tr.ordRow.st-repl .num,.lav3 tr.ordRow.st-repl .num{color:#c9c5bc;}
-#page-lavarion tr.ordRow.st-repl .pmeta,.lav3 tr.ordRow.st-repl .pmeta{color:#9d998f;}
+#page-lavarion tr.ordRow.st-repl .ordSplit .out,.lav3 tr.ordRow.st-repl .ordSplit .out{color:var(--lm-txt,#a8a49b);}
+#page-lavarion tr.ordRow.st-repl .num,.lav3 tr.ordRow.st-repl .num{color:var(--lm-txt,#c9c5bc);}
+#page-lavarion tr.ordRow.st-repl .pmeta,.lav3 tr.ordRow.st-repl .pmeta{color:var(--lm-txt,#9d998f);}
 /* the status select must fit "Sent to Amazon" — it was being cut to "Sent to Amaz" */
 #prepTable select.ci-sel{min-width:0;text-overflow:ellipsis;}
 /* "Sent to Amazon" is the longest option and needs ~90px of text room. 150px

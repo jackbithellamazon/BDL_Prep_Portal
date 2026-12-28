@@ -374,6 +374,16 @@ function dateSortKey(dmy){
   }
   return String(y).padStart(4,'0')+String(m).padStart(2,'0')+String(d).padStart(2,'0');
 }
+/* b713 (Jack, 28 Dec: "if I type in it, it replaces the current number — it tried to do 10 instead of 1"). Clicking into
+   any number box selects what is there, so the first key replaces it. Only on the click that enters the box: a second
+   click still puts the cursor where you want it, and a page repaint that puts the focus back never selects mid-typing. */
+let _numEnter=null;
+const _isNumBox=e=>e&&e.tagName==='INPUT'&&!e.readOnly&&!e.disabled&&(e.type==='number'||(e.type==='text'&&/^(numeric|decimal)$/.test(e.inputMode||'')));
+document.addEventListener('pointerdown',e=>{_numEnter=_isNumBox(e.target)&&document.activeElement!==e.target?e.target:null;},true);
+document.addEventListener('click',e=>{const i=_numEnter;_numEnter=null;if(i&&e.target===i&&document.activeElement===i&&i.value!==''){try{i.select();}catch(x){}}},true);
+/* b713 (Jack, 28 Dec): 30/08 above 02/09 read as "a 09 above an 08". Said in words it cannot be misread. */
+function dayMon(d){const m=/^(\d{1,2})\/(\d{1,2})/.exec(String(d||'').trim());
+  const n=m&&['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m[2]-1];return n?`${+m[1]} ${n}`:String(d||'');}
 // Sort rows — respects current sortBy field, defaults to date ascending
 function sortRows(){
   const field=sortBy.field||'date';
@@ -431,7 +441,8 @@ function getVisibleCols(){
 // Track previous focused elements directly — no loops on nav
 let _prevFocusTr=null,_prevFocusTd=null;
 
-function getRowEls(){return Array.from(document.querySelectorAll('#prepBody tr'));}
+/* b713: only rows that are showing. Arrow keys walked onto rows the search had hidden, and Enter booked one in */
+function getRowEls(){return Array.from(document.querySelectorAll('#prepBody tr')).filter(tr=>tr.style.display!=='none');}
 
 // Get only visible tds — uses getComputedStyle so CSS-cascade hidden cols are caught
 function getVisibleTds(tr){
@@ -565,7 +576,6 @@ document.addEventListener('keydown',e=>{
     const inp=td.querySelector('input.ci,input.ci-num,input.ci-note');
     const chk=td.querySelector('input[type="checkbox"]');
     const sas=td.querySelector('.sas-btn');
-    const btn=td.querySelector('button');
     if(inInput){
       active.blur();
       _navigating=true;
@@ -590,9 +600,7 @@ document.addEventListener('keydown',e=>{
       if(inp.select)inp.select();
     }else if(sas){
       sas.click();
-    }else if(btn){
-      btn.click();
-    }
+    }   /* b713: Enter never presses a button (Arrived, Shipped, undo) — a scanner sends Enter after every barcode */
   }else if(e.key==='Escape'){
     if(inInput)active.blur();
     else{
@@ -694,7 +702,7 @@ function paintWebhookInputs(){
 }
 function navToPage(page){
   const btn=document.querySelector(`.sb-item[onclick*="goPage('${page}'"]`);
-  if(btn)goPage(page,btn);
+  goPage(page,btn||null);
 }
 function closeGlobalSearch(){
   const box=document.getElementById('globalSrchResults');
@@ -732,7 +740,7 @@ function _runGlobalSearchCore(qRaw){
   if(q.length<2){box.style.display='none';box.innerHTML='';return;}
   const hits=[];
   const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const match=r=>((r.sku||'')+' '+(r.asin||'')+' '+(r.ean||'')+' '+(r.prod||'')).toLowerCase().includes(q);
+  const words=q.split(/\s+/),match=r=>{const t=[r.sku,r.asin,r.ean,r.prod,r.oid,r.shipId].map(x=>x||'').join(' ').toLowerCase();return words.every(w=>t.includes(w));};   /* b713: order numbers too, and words in any order */
   // Prep rows + their shipment segments.
   rows.forEach(r=>{
     if(!match(r))return;
@@ -758,7 +766,7 @@ function _runGlobalSearchCore(qRaw){
   const seen=new Set();const uniq=hits.filter(h=>{const k=h.page+'|'+h.where+'|'+h.detail;if(seen.has(k))return false;seen.add(k);return true;});
   const colors={ship:'var(--amber)',prep:'var(--green)',return:'var(--blue)',lav:'#c084fc',claim:'var(--red)'};
   box.style.display='block';
-  box.innerHTML=`<div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;padding:4px 8px 6px;">${uniq.length} result${uniq.length!==1?'s':''}</div>`+
+  box.innerHTML=`<div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;padding:4px 8px 6px;">${uniq.length} result${uniq.length!==1?'s':''}${uniq.length>40?' · first 40 shown':''}</div>`+
     uniq.slice(0,40).map(h=>`
       <div onclick="gsJump('${h.page}','${esc(h.term).replace(/'/g,"\\'")}')" style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:7px;cursor:pointer;" onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background='transparent'">
         <span style="width:7px;height:7px;border-radius:50%;background:${colors[h.kind]||'var(--text3)'};flex-shrink:0;"></span>
@@ -803,6 +811,9 @@ function copyShipId(id,el){
     setTimeout(()=>{el.style.color=oc;el.style.background=obg;tick.remove();},1100);
   }).catch(()=>{});
 }
+/* Jack, 28 Dec: Sellerfuse has no box count, so a shipment links to its own page in Seller Central. Copy too: his seller sign-in may be in another browser. */
+function amzShipUrl(id){const i=String(id||'').trim().toUpperCase();return/^FBA[A-Z0-9]{6,}$/.test(i)?'https://sellercentral.amazon.co.uk/fba/inbound-shipment/summary/'+i+'/contents':'';}
+function copyAmzShip(id,el){const u=amzShipUrl(id);if(!u||!navigator.clipboard)return;navigator.clipboard.writeText(u).then(()=>{if(el.dataset.t)return;el.dataset.t=el.textContent;el.textContent='Copied ✓';setTimeout(()=>{el.textContent=el.dataset.t;delete el.dataset.t;},1300);}).catch(()=>toast('Could not copy','er'));}
 function cpIco(){return`<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" class="copy-ico"><rect x="1" y="3" width="7" height="7" rx="1"/><path d="M3 3V2a1 1 0 011-1h4a1 1 0 011 1v6a1 1 0 01-1 1H8"/></svg>`;}
 // ── ORDER NUMBERS ────────────────────────────────────────────────────────────
 /* Jack, 30 Sep: order numbers are click-to-copy everywhere, the way they
@@ -1261,6 +1272,7 @@ function renderNoBoxBanner(){
 async function nbxSave(sid,inp){
   const n=parseInt(inp&&inp.value,10);
   if(!(n>0)){toast('Type how many boxes went on '+sid,'er');if(inp)inp.focus();return;}
+  if(n>999){toast('That was a barcode, not a box count. Nothing was saved.','er');if(inp){inp.value='';inp.focus();}return;}
   if(n>200&&!confirm(n+' boxes on '+sid+'? That is a lot — press OK if it is right.'))return;
   if(inp)inp.disabled=true;
   const before=shipBoxes[sid];
@@ -1283,8 +1295,9 @@ async function nbxSave(sid,inp){
 function openShipment(sid){
   jumpToShipments('all');
   setTimeout(()=>{
-    const el=document.getElementById('ship-'+String(sid).replace(/[^a-z0-9]/gi,'_'));
-    if(!el)return;
+    const _id='ship-'+String(sid).replace(/[^a-z0-9]/gi,'_');let el=document.getElementById(_id);
+    if(!el){_shipShowAll=true;renderShipments();el=document.getElementById(_id);}   /* b713: only the newest 50 are drawn */
+    if(!el){toast(sid+' is not on the Shipments page','er');return;}
     el.classList.add('open');
     el.scrollIntoView({behavior:'smooth',block:'center'});
     el.classList.add('nbFlash');

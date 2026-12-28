@@ -1,0 +1,251 @@
+/* BDL PrepHub — css/look.css — b713. Loaded last.
+   Movement only, no colours: 120ms for a page or a hover, 180ms for a popup or a list closing up. */
+
+.page.active{animation:pgIn .12s ease-out;}
+@keyframes pgIn{from{opacity:.35}to{opacity:1}}
+/* popups fade out the way they fade in (they used to vanish) */
+.overlay{opacity:0;transition:opacity .18s ease,display .18s allow-discrete;}
+.overlay.open,.overlay.on,.overlay[style*="flex"],.overlay[style*="block"]{opacity:1;}
+@starting-style{.overlay.open,.overlay.on,.overlay[style*="flex"],.overlay[style*="block"]{opacity:0;}}
+.overlay:not(.open):not(.on):not([style*="flex"]):not([style*="block"]){pointer-events:none;}
+.toast{animation:tIn .18s ease-out;}
+@media(prefers-reduced-motion:reduce){.page.active,.toast{animation:none;}.overlay{transition:none;}}
+#page-lavarion .acDateBox,.lav3 .acDateBox{display:inline-flex;gap:5px;align-items:center;}
+
+/* b713: the buy list, one part a row; the note about deliveries to look for first */
+#page-lavarion .acBuy{margin:6px 0 8px;border-top:1px solid var(--border);}
+#page-lavarion .acBuyRow{display:grid;grid-template-columns:minmax(132px,max-content) 1fr auto;gap:12px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--text);}
+#page-lavarion .acBuyRow>b{font-weight:700;white-space:nowrap;}
+#page-lavarion .acBuyRow small{display:block;font-size:11.5px;color:var(--text2);margin-top:1px;}
+#page-lavarion .acBuyRow>i{font-style:normal;font-size:12px;color:var(--text2);white-space:nowrap;}
+#page-lavarion .acOff .acBuyRow{padding:7px 14px;}
+#page-lavarion .acx .acOff>summary{padding:4px 0;}
+#page-lavarion .acFirstIn{margin:0 14px 10px;padding:9px 12px;border-left:3px solid var(--org,#f97316);background:rgba(249,115,22,.08);border-radius:6px;font-size:12.5px;line-height:1.45;color:var(--text);}
+#page-lavarion .sLimSt{white-space:normal;max-width:50%;}
+/* an order card: the buttons sit top right, the parts use the full width */
+#page-lavarion .acx:has(.acBuy){position:relative;}
+#page-lavarion .acx:has(.acBuy) .acxBtns{position:absolute;top:10px;right:14px;max-width:none;flex-wrap:nowrap;}
+#page-lavarion .acx:has(.acBuy) .acxTop{padding-right:270px;}
+#page-lavarion .acx:has(.acBuy) .acxTitle{flex-basis:100%;}
+#page-lavarion .acBuyRow{grid-template-columns:210px 1fr auto;}
+#page-lavarion .acx .acOff>summary{cursor:pointer;color:var(--text2);}
+@media(max-width:1300px){#page-lavarion .acBuyRow{grid-template-columns:minmax(90px,170px) 1fr auto;}#page-lavarion .acBuyRow>b{white-space:normal;}}
+#page-lavarion button.acxSendN{border:0;cursor:pointer;transition:filter .15s,transform .12s;}
+#page-lavarion button.acxSendN:hover{filter:brightness(1.08);}
+#page-lavarion button.acxSendN:active{transform:scale(.97);}
+#page-lavarion .acBuyRow:has(.acOne){grid-template-columns:210px 1fr auto auto;}
+#page-lavarion .acOne{padding:3px 9px;font-size:11.5px;}
+@media(max-width:1300px){#page-lavarion .acBuyRow:has(.acOne){grid-template-columns:minmax(90px,150px) 1fr auto auto;}}
+
+/* ===== b713 · fits a laptop (1280 and 1366 wide) — sizes only, no colours ===== */
+/* Purchases, On order: prep.css table{min-width:1280px} made it wider than the panel, so the pinned Receive column sat on
+   "Arriving now". It takes the panel's width now; the slim columns apply on a laptop. */
+#page-lavarion .tblScroll>table,.lav3 .tblScroll>table{min-width:0;}
+@media(max-width:1500px){
+  #page-lavarion table.dlvTbl td,#page-lavarion table.dlvTbl td .pmeta,#page-lavarion table.dlvTbl .unlk,#page-lavarion table.dlvTbl .ordCases{white-space:normal;}
+  #page-lavarion table.dlvTbl td,#page-lavarion table.dlvTbl th{padding-left:7px;padding-right:7px;}
+  #page-lavarion table.dlvTbl th:nth-child(1){min-width:180px!important;}
+  #page-lavarion table.dlvTbl th:nth-child(2){width:88px!important;}
+  #page-lavarion table.dlvTbl th:nth-child(3){width:62px!important;}
+  #page-lavarion table.dlvTbl th:nth-child(4){width:120px!important;}
+  #page-lavarion table.dlvTbl th:nth-child(5){width:72px!important;}
+  #page-lavarion table.dlvTbl th:nth-child(6){width:132px!important;}
+  #page-lavarion table.dlvTbl th:nth-child(7){width:152px!important;}
+  #page-lavarion table.dlvTbl th:nth-child(8){width:108px!important;}
+  #page-lavarion table.dlvTbl .csPair{flex-wrap:wrap;}
+}
+/* Products and Components: the strip's buttons go to a second line instead of off the edge */
+#page-lavarion .panel.stick>.ph{flex-wrap:wrap;row-gap:8px;}
+#page-lavarion .panel.stick>.ph .seg,#page-lavarion .panel.stick>.ph .r{flex-wrap:wrap;}
+/* PLUB's top bar between the laptop sizes and a big screen: tighter tabs, and Deliveries / Data drop a line if they must */
+@media(min-width:1761px) and (max-width:2100px){
+  #page-lavarion .lav3bar{gap:8px;padding:0 12px;}
+  #page-lavarion .tabs button{padding:0 9px;}
+  #page-lavarion .lav3acts{gap:6px;}
+  #page-lavarion .gs input,#page-lavarion .gs input:focus{width:150px;}
+}
+@media(min-width:1491px){#page-lavarion .lav3bar{flex-wrap:wrap;}}
+/* Jack's Admin: the order lines inside a card had the same 1280px minimum */
+#jackWrap .ocT{min-width:0;}
+/* Returns: "Product name missing" / "Name only in the SKU box" ran over the cost — the pill wraps inside its own column */
+#page-returns .retChip{white-space:normal;max-width:100%;box-sizing:border-box;line-height:1.3;}
+
+/* ===== b713 · light mode for PLUB and Recovery. Every rule below needs html.light-mode, so dark never reads it. =====
+   plub.css, followup.css, unify.css (Recovery) and plub-overrides.css name their pale colours as var(--lm-amb,#fcd34d):
+   nothing sets --lm-* in dark, so dark uses the colour written there; light gets a dark ink of the same family.
+   The pale blues become a neutral grey in light, never a new blue. */
+html.light-mode{
+  --lm-amb:#7a4300;--lm-org:#8f2f0b;--lm-acc:#7a4300;--lm-grn:#14532d;--lm-red:#991b1b;--lm-vio:#6b21a8;--lm-txt:#374151;
+  --lm-on:#fff;--lm-w:0,0,0;--lm-bg:#d8dde3;
+}
+html.light-mode #page-lavarion,html.light-mode .lav3{
+  --border3:#94a0ac;--accent-hi:#f59e0b;
+  --text:#111827;--text2:#1f2937;--text3:#4b5563;--text4:#4b5563;--muted:#4b5563;--line:var(--border);
+  --red:#b91c1c;--red-br:rgba(185,28,28,.4);
+  --grn:#166534;--grn-bg:rgba(22,101,52,.1);--grn-br:rgba(22,101,52,.4);
+  --blu:#4b5563;--blu-bg:rgba(0,0,0,.06);--blu-br:rgba(0,0,0,.25);
+  --amb:#854d0e;--amb-bg:rgba(180,83,9,.12);--amb-br:rgba(180,83,9,.45);
+  --vio:#6b21a8;--vio-bg:rgba(107,33,168,.1);--vio-br:rgba(107,33,168,.4);
+}
+html.light-mode #page-lavarion,html.light-mode .lav3,html.light-mode #page-shipments{--muted2:#4b5563;}
+/* headings: base.css puts amber on every light heading, which only reads on its dark strip — these sit on light grey */
+html.light-mode #page-lavarion thead tr,html.light-mode .lav3 thead tr,
+html.light-mode #page-recovery table.rec thead tr,html.light-mode table.recGrid thead tr{background:var(--bg3)!important;}
+html.light-mode #page-lavarion th,html.light-mode .lav3 th,html.light-mode #page-recovery table.rec th.on{color:var(--lm-acc)!important;}
+html.light-mode #page-recovery table.rec th,html.light-mode table.recGrid th{color:var(--text2)!important;}
+/* chips whose colour is set per row: the same hue, darkened */
+html.light-mode #page-lavarion :is(.acxChip,.plChip,.shChip,.acJumpB b),html.light-mode #page-lavarion .acxS .sTags .acxChip{color:color-mix(in srgb,var(--c) 42%,#111);}
+html.light-mode #page-lavarion .acxChip2{color:color-mix(in srgb,var(--c2) 42%,#111);}
+html.light-mode #page-lavarion .acxS .sLimSt{color:color-mix(in srgb,var(--h) 42%,#111);}
+html.light-mode #page-recovery .recKpi .v{color:var(--text);}
+/* pale colours written in the page's own markup that base.css does not already darken */
+html.light-mode :is(#page-lavarion,.lav3,#page-recovery,.recModal) :is([style^="color:#fcd34d"],[style*=";color:#fcd34d"],[style*="; color:#fcd34d"],[style^="color:#e2c68a"],[style*=";color:#e2c68a"],[style^="color:#f4b942"],[style*=";color:#f4b942"],[style^="color:var(--accent)"],[style*=";color:var(--accent)"],[style*="; color:var(--accent)"]){color:var(--lm-amb)!important;}
+html.light-mode :is(#page-lavarion,.lav3,#page-recovery,.recModal) :is([style^="color:#fca5a5"],[style*=";color:#fca5a5"],[style*="; color:#fca5a5"],[style^="color:#ef4444"],[style*=";color:#ef4444"],[style*="; color:#ef4444"]){color:var(--lm-red)!important;}
+html.light-mode :is(#page-lavarion,.lav3) :is([style^="color:#fdba74"],[style*=";color:#fdba74"],[style*="; color:#fdba74"]){color:var(--lm-org)!important;}
+html.light-mode :is(#page-lavarion,.lav3) :is([style^="color:#c4b5fd"],[style*=";color:#c4b5fd"],[style*="; color:#c4b5fd"],[style^="color:#a78bfa"],[style*=";color:#a78bfa"]){color:var(--lm-vio)!important;}
+html.light-mode :is(#page-lavarion,.lav3,#page-recovery,.recModal) :is([style^="color:#93c5fd"],[style*=";color:#93c5fd"],[style*="; color:#93c5fd"],[style^="color:#a8a196"],[style*=";color:#a8a196"],[style^="color:#7d7568"],[style*=";color:#7d7568"],[style^="color:#7f8896"],[style*=";color:#7f8896"]){color:var(--lm-txt)!important;}
+html.light-mode #page-lavarion [style*="background:#2b1a3d"]{background:#eadcf6!important;color:var(--lm-vio)!important;}
+/* pinned columns and headings: the black fade is for a black page */
+html.light-mode #page-lavarion :is(td,th).acts,html.light-mode #page-recovery table.rec :is(td.recActsTd,th.recActsTh){box-shadow:-8px 0 10px -8px rgba(0,0,0,.3);}
+html.light-mode #page-lavarion .panel.stick thead th,html.light-mode #page-lavarion table.stickHead thead th{box-shadow:inset 0 -2px 0 var(--border2),0 6px 8px -7px rgba(0,0,0,.3);}
+html.light-mode table.recGrid input[type=date]{color-scheme:light;}
+html.light-mode #page-dashboard,html.light-mode #page-returns{--text2:#3d3a34;--text3:#5c574d;}
+#page-lavarion .plT td.plN small{overflow-wrap:normal;font-size:10.5px;letter-spacing:-.01em;}
+html.light-mode #syncText[style*="55ff55"],html.light-mode #syncIndicator[style*="85, 255, 85"] #syncText,html.light-mode #syncIndicator[style*="#55ff55"] #syncText{color:#166534!important;}
+/* light mode on the two Admin pages: pale text made for black gets a dark version of the same colour */
+html.light-mode :is(#page-jack,#page-admin) :is([style*="color:#c4b5fd"],[style*="color:#a78bfa"],[style*="color:#d8b4fe"]):not([style*="background:#"]){color:#5b21b6!important;}
+html.light-mode :is(#page-jack,#page-admin) :is([style*="color:#93c5fd"],[style*="color:#7dd3fc"],[style*="color:#bfdbfe"],[style*="color:#38bdf8"]):not([style*="background:#"]){color:#3d3a34!important;}
+html.light-mode :is(#page-jack,#page-admin) :is([style*="color:#fcd34d"],[style*="color:#fbbf24"],[style*="color:#fde68a"]):not([style*="background:#"]){color:#854d0e!important;}
+html.light-mode :is(#page-jack,#page-admin) :is([style*="color:#4ade80"],[style*="color:#86efac"],[style*="color:#34d399"]):not([style*="background:#"]){color:#166534!important;}
+html.light-mode :is(#page-jack,#page-admin) :is([style*="color:#fca5a5"],[style*="color:#f87171"]):not([style*="background:#"]){color:#991b1b!important;}
+html.light-mode :is(#page-jack,#page-admin,#jackWrap) .csAct.good{color:#14532d;border-color:#15803d;background:rgba(22,163,74,.16);}
+html.light-mode .sfLink{color:#5b21b6;border-color:#7c3aed;background:rgba(124,58,237,.08);}
+/* 28 Dec screen test: labels on the send and order cards were 8.5-9.5px and hard to read on a laptop */
+#page-lavarion .acxS .sCell i,#page-lavarion .acxS .sLimH i{font-size:11px;letter-spacing:.04em;}
+#page-lavarion .acxS .sTags .acxChip{font-size:11px;letter-spacing:.03em;}
+/* the planner's diary, on Jack's Admin */
+.pDry{padding:8px 0 4px;font-size:13px;line-height:1.45;color:var(--text);}
+.pDryH{display:flex;align-items:center;justify-content:flex-end;gap:14px;margin-top:10px;font-size:12px;color:var(--text2);}
+.pDry .jkKpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px;}
+.pDry .jkKpi{display:flex;align-items:baseline;gap:10px;min-width:0;padding:11px 16px;text-align:left;border-top-color:var(--border);}
+.pDry .jkKpi b{font-size:21px;white-space:nowrap;}.pDry .jkKpi span{font-size:12px;letter-spacing:0;text-transform:none;font-weight:500;color:var(--text2);margin:0;}
+.pDryG{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.25fr);gap:12px;margin-bottom:12px;}
+.pBox{display:flex;flex-direction:column;min-width:0;background:var(--bg1);border:1px solid var(--border);border-radius:12px;overflow:hidden;}
+.pBox>header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border);}
+.pBox>header b{font-size:13.5px;font-weight:700;}.pBox>header span{font-size:11.5px;color:var(--text2);}
+.pBoxB{flex:1;min-height:0;padding:2px 16px 6px;}.pBoxB>p{margin:0;padding:12px 0;color:var(--text2);}
+.pWhy .pBoxB{display:flex;flex-direction:column;}
+.pBar{flex:1;display:grid;grid-template-columns:1fr auto;align-content:center;gap:5px 12px;min-height:50px;padding:6px 0;}.pBar+.pBar{border-top:1px solid var(--border);}
+.pBar b{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;}.pBar i{align-self:center;height:6px;border-radius:3px;background:var(--bg3);overflow:hidden;}
+.pBar u{display:block;height:100%;border-radius:3px;background:var(--accent);}.pBar em{font-style:normal;font-size:11.5px;color:var(--text2);text-align:right;min-width:52px;}.pBar.nil{color:var(--text2);}
+.pToday{position:relative;}.pToday .pBoxB{position:absolute;inset:41px 0 0;overflow-y:auto;}
+.pDry table{width:100%;min-width:0;table-layout:auto;border-collapse:collapse;font-variant-numeric:tabular-nums;}
+.pDry table :is(th,td){text-align:left!important;white-space:normal;background:none!important;border-left:0!important;border-right:0!important;}
+.pDry th{font-size:11px;font-weight:600;text-transform:none!important;letter-spacing:0!important;color:var(--text2);padding:7px 14px 5px 0;}
+.pDry td{padding:5px 14px 5px 0;border-top:1px solid var(--border);}.pDry table :is(th,td):last-child{padding-right:0;}
+.pDry table :is(th,td).n{text-align:right!important;white-space:nowrap;}.pDry tr.bad td:nth-child(n+3){color:var(--accent);font-weight:700;}
+.pMiss td:first-child{white-space:nowrap;color:var(--text2);}.pMiss td i{font-style:normal;color:var(--text2);}.pMiss .pLost{color:#f87171;}
+.pDry select{width:210px;max-width:100%;padding:4px 6px;font-size:12px;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:6px;}
+@media(max-width:1150px){.pDryG{grid-template-columns:1fr 1fr;}.pToday{grid-column:1/-1;}.pToday .pBoxB{position:static;max-height:320px;}.pDry .jkKpis{grid-template-columns:1fr 1fr;}}
+@media(max-width:760px){.pDryG,.pDry .jkKpis{grid-template-columns:1fr;}.pMiss .pBoxB{overflow-x:auto;}}
+/* Seller Central link on a shipment row */
+.shAmz{display:inline-flex;border:1px solid var(--btn-orange-border);border-radius:5px;overflow:hidden;font-size:11px;font-weight:700;white-space:nowrap;}
+.shAmz>*{padding:4px 9px;background:var(--btn-orange-bg);color:var(--btn-orange-text);border:0;font:inherit;text-decoration:none;cursor:pointer;}
+.shAmz button{border-left:1px solid var(--btn-orange-border);min-width:74px;}
+.shAmz>*:hover{filter:brightness(1.25);}
+
+/* ── b713 · Prep Sheet tidy (Jack, 28 Dec: "anything to improve ui ux design wise") ── */
+#page-prep .ppBan{display:flex;flex-wrap:wrap;gap:0 8px;}
+#page-prep .ppBan>div:empty{display:none;}
+#page-prep .ppBan>div{flex:1 1 0;min-width:0;}
+@media(max-width:1199px){#page-prep .ppBan>div{flex:1 1 100%;}}
+#page-prep #showSSBtn,#page-prep #bkViewBtn:not(.on),#page-prep #prepSyncBtn,#page-prep #showArchivedBtn{color:var(--text2)!important;border-color:var(--border2)!important;}
+#page-prep #showSSBtn:not(.on),#page-prep #prepSyncBtn{background:var(--bg2)!important;}
+#page-prep #bkViewBtn.on,#page-prep #showSSBtn.on,#page-prep #showArchivedBtn.on{background:rgba(245,158,11,.16)!important;color:var(--accent)!important;border-color:var(--accent)!important;}
+#page-prep #prepSyncBtn:hover,#page-prep #showSSBtn:hover,#page-prep #bkViewBtn:hover,#page-prep #showArchivedBtn:hover{color:var(--accent)!important;border-color:var(--accent)!important;}
+#page-prep #prepSyncBtn{padding:5px 10px!important;}
+/* nothing to say: whisper until the row is under the mouse or the keyboard */
+#prepTable td .pIssB,#prepTable td:nth-child(12)>.qryAsk:not(.qryNot):not(.qryOc),#prepTable .noteCell.empty .noteAdd,#prepTable .nt-wait{opacity:.38;transition:opacity .15s;}
+#prepTable tr:hover .pIssB,#prepTable tr:hover td:nth-child(12)>.qryAsk,#prepTable tr:hover .noteCell.empty .noteAdd,#prepTable tr:hover .nt-wait,#prepTable .pIssB:focus-visible,#prepTable .qryAsk:focus-visible{opacity:1;}
+#prepTable .s-idline{gap:8px!important;justify-content:flex-start!important;}
+html:not(.light-mode) #prepTable tr:not(.row-sent) .sas-btn{background:var(--bg3)!important;color:var(--text2)!important;border:1px solid var(--border2);}
+html:not(.light-mode) #prepTable .sas-btn:hover{color:var(--accent)!important;border-color:var(--accent);}
+/* the notes and transit columns were cut off to the right of a laptop screen */
+@media(min-width:1200px){
+  #page-prep:not(.bkView) #prepTable th:nth-child(6),#page-prep:not(.bkView) #prepTable td:nth-child(6){min-width:226px;}
+  #page-prep:not(.bkView) #prepTable th:nth-child(12),#page-prep:not(.bkView) #prepTable td:nth-child(12){width:172px;min-width:156px;max-width:172px;}
+  #page-prep:not(.bkView) #prepTable td:nth-child(12) .qryTag,#page-prep:not(.bkView) #prepTable td:nth-child(12) .asinChk,#page-prep:not(.bkView) #prepTable td:nth-child(12) .ownTag{max-width:162px;box-sizing:border-box;white-space:normal!important;}
+  #page-prep:not(.bkView) #prepTable th:nth-child(15),#page-prep:not(.bkView) #prepTable th:nth-child(16){min-width:72px!important;white-space:normal;}
+  #page-prep:not(.bkView) #prepTable th:nth-child(17),#page-prep:not(.bkView) #prepTable td:nth-child(17){min-width:0!important;width:84px;max-width:84px;white-space:normal;}
+  #page-prep:not(.bkView) #prepTable td:nth-child(17) select{width:100%;min-width:0;max-width:100%;}
+  #page-prep:not(.bkView) #prepTable th{letter-spacing:0;font-size:11px;padding-left:4px;padding-right:4px;}
+  #page-prep:not(.bkView) #prepTable th.th-left,#page-prep:not(.bkView) #prepTable td.td-left{padding-left:8px;padding-right:4px;}
+  #page-prep:not(.bkView) #prepTable td:nth-child(9),#page-prep:not(.bkView) #prepTable td:nth-child(17){padding-left:4px;padding-right:4px;}
+  #page-prep:not(.bkView) #prepTable th:nth-child(9),#page-prep:not(.bkView) #prepTable td:nth-child(9){min-width:120px!important;}
+  #page-prep .nbBanner .nbTop{flex-wrap:nowrap;} #page-prep .nbBanner .nbTop>b{white-space:nowrap;} #page-prep .nbBanner .nbSub{min-width:0;}
+}
+.shDiff .shDw small{display:block;font-size:11px;font-weight:500;color:var(--text2);}
+/* In Warehouse was the last purple on the Prep Sheet: gold for "here", orange stays for part sent, green for gone */
+html:not(.light-mode) #prepTable tbody tr.st-warehouse,html:not(.light-mode) #prepTable tbody tr.st-warehouse td{border-bottom-color:rgba(251,191,36,.35)!important;}
+html:not(.light-mode) #prepTable tbody tr.st-warehouse{background:rgba(251,191,36,.07)!important;}
+html:not(.light-mode) #prepTable tbody tr.st-warehouse:hover{background:rgba(251,191,36,.12)!important;}
+/* Next: one button per row that says what to do */
+#prepTable th:nth-child(3),#prepTable td.nxTd{width:70px;min-width:70px;padding:4px 4px;text-align:center;}
+#prepTable td.nxTd .nxB,#prepTable .nxB.quiet{display:block;width:100%;box-sizing:border-box;min-height:28px;padding:4px 3px;margin:0 0 4px;border-radius:6px;font:700 11.5px var(--sans);cursor:pointer;white-space:nowrap;background:var(--bg2);border:1px solid var(--border2);color:var(--text);transition:background .15s,border-color .15s,transform .1s;}
+#prepTable td.nxTd .nxB:last-child{margin-bottom:0;}
+#prepTable td.nxTd .nxB.in{border-color:rgba(245,158,11,.55);color:var(--accent);}
+#prepTable td.nxTd .nxB.in:hover{background:rgba(245,158,11,.16);border-color:var(--accent);}
+#prepTable td.nxTd .nxB.go{background:var(--accent);border-color:var(--accent);color:#14110a;}
+#prepTable td.nxTd .nxB.go:hover{filter:brightness(1.1);}
+#prepTable td.nxTd .nxB:active{transform:scale(.97);}
+#prepTable .nxB:focus-visible,#prepTable .nxU:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+#prepTable .nxB.quiet{margin:4px 0 0;min-height:24px;font-size:11px;color:var(--text2);}
+#prepTable .nxU{background:none;border:0;padding:3px 4px;font:600 11px var(--sans);color:var(--text3);cursor:pointer;text-decoration:underline;text-underline-offset:2px;}
+#prepTable .nxU:hover{color:var(--accent);} #prepTable .nxD{font-size:11px;font-weight:600;color:var(--text3);}
+#prepTable th:nth-child(14),#prepTable td:nth-child(14){width:104px;min-width:100px;max-width:108px;padding-left:2px!important;padding-right:2px!important;}
+html:not(.light-mode) #prepTable .ownTag{color:var(--text)!important;border-color:var(--border2)!important;}
+html:not(.light-mode) #prepTable .expPack{color:var(--text3)!important;} html:not(.light-mode) #prepTable .expPack b{color:var(--text2)!important;}
+@media(min-width:1200px){
+  #page-prep>.toolbar{padding:8px 10px!important;}
+  #page-prep>.toolbar>.search-box{width:206px!important;flex:0 0 206px;}
+  #page-prep>.toolbar>.search-box+div{gap:5px!important;}
+  #page-prep>.toolbar>.search-box+div>button:not(.kbBtn){padding-left:8px!important;padding-right:8px!important;}
+  #page-prep #prepAcctF{width:104px;} #page-prep #prepStF{width:106px;} #page-prep #prepSortF{width:80px;}
+  #page-prep:not(.bkView) #prepTable th:nth-child(15),#page-prep:not(.bkView) #prepTable td:nth-child(15),#page-prep:not(.bkView) #prepTable th:nth-child(16),#page-prep:not(.bkView) #prepTable td:nth-child(16){min-width:64px!important;max-width:86px;}
+  #page-prep:not(.bkView) #prepTable th:nth-child(6),#page-prep:not(.bkView) #prepTable td:nth-child(6){min-width:188px;}
+  #page-prep:not(.bkView) #prepTable th:nth-child(12),#page-prep:not(.bkView) #prepTable td:nth-child(12){width:160px;min-width:150px;max-width:160px;padding-left:4px;padding-right:4px;}
+}
+/* b713: on its way = calm grey, never blue */
+html.light-mode [style*="color:#d6d3d1"],html.light-mode [style*="color:#e7e5e4"]{color:#57534e!important;}
+html.light-mode [style*="--h:#d6d3d1"]{--h:#57534e!important;}
+.sLimMore{flex:1 1 100%;order:9;font-size:13px;line-height:1.45;color:var(--text2);padding-top:6px;} .sLimit{flex-wrap:wrap;}
+.pkHd{font-size:13px;color:var(--text2);margin:0 0 10px;} .pkSel{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;max-height:180px;overflow:auto;margin-bottom:12px;}
+.pkSel label{display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer;} .pkSel label span{flex:1;} #pkOut{max-height:300px;overflow:auto;}
+.pkR{display:grid;grid-template-columns:70px 1.2fr 70px 1.4fr;gap:12px;align-items:center;padding:7px 4px;border-bottom:1px solid var(--border2);font-size:13px;}
+.pkR b{font-size:15px;color:#f59e0b;text-align:right;} .pkR i,.pkR em{font-style:normal;color:var(--text2);} .pkR em{color:var(--text3);font-size:12px;} .pkH{color:var(--text3);font-weight:700;font-size:12px;} .pkH span:first-child{text-align:right;}
+html.light-mode .pkR b{color:#b45309;}
+/* b713: no blue in PLUB */
+#page-lavarion .sAsin,#page-lavarion .sAsinT,#page-lavarion .acLaneWho{color:var(--text2)!important;border-color:var(--border2)!important;background:transparent!important;}
+#page-lavarion .chip.info{background:#f59e0b!important;border-color:#f59e0b!important;color:#1a1206!important;}
+#page-lavarion .panel.sfSec{border-left-color:#f59e0b!important;} #page-lavarion .panel.sfSec .t{color:#fbbf24!important;}
+html.light-mode #page-lavarion .panel.sfSec .t{color:#b45309!important;}
+/* b713: "Minimum 21 cases of 60 (1,260 units)" fits its column */
+@media(min-width:1301px){#page-lavarion .acBuyRow{grid-template-columns:172px 1fr auto;}#page-lavarion .acBuyRow:has(.acOne){grid-template-columns:172px 1fr auto auto;}}
+#page-lavarion .acBuyRow>b{white-space:normal;font-weight:600;} #page-lavarion .acBuyRow>b b{font-weight:800;}
+/* b713 (Jack, 28 Dec): the first job sits higher. The number tiles are one line each, the two status lines share a row */
+#page-lavarion .acKpis .kpi{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:8px;min-height:0;padding:11px 12px 9px;}
+#page-lavarion .acKpis .kpi .k{flex:0 1 auto;}#page-lavarion .acKpis .kpi .v{font-size:20px;margin:0;}
+#page-lavarion .acKpis .kpi:not(.on) .s{display:none;}#page-lavarion .acKpis .kpi.on .s{font-size:10.5px;text-align:right;}
+#page-lavarion .acTop{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 18px;margin:0 2px 8px;}
+#page-lavarion .acTop :is(.acSeen,.acLost){margin:0;}
+/* b713: the last blue in PLUB */
+html:not(.light-mode) #page-lavarion .ordCases{color:#e7e5e4!important;}
+html:not(.light-mode) #page-lavarion .cntTag.info{color:#e7e5e4!important;background:rgba(214,211,209,.12)!important;border-color:rgba(214,211,209,.34)!important;}
+.pMiss td:nth-child(2){white-space:nowrap;}.pToday th{position:sticky;top:0;background:var(--bg1)!important;}
+/* Jack, 28 Dec: black and orange everywhere, never blue: his Admin page header, tiles and old refunds */
+.jkHero{background:var(--bg1)!important;border-color:var(--border)!important;}
+.jkKpi.hot{border-top-color:var(--accent);}.jkKpi.hot b{color:var(--accent);}
+#page-jack .orSec{border-left-color:var(--accent)!important;}#page-jack .orSec h4{color:var(--text)!important;}
+#page-jack .orSec .sfChip{color:var(--accent)!important;background:rgba(245,158,11,.12)!important;border-color:rgba(245,158,11,.4)!important;}
+#page-jack .jkTenBar{border-left-color:var(--accent)!important;}
+.pDry th{color:var(--text2)!important;}

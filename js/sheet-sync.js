@@ -524,7 +524,7 @@ async function triggerManualSync(){
     else if(_verifyBad)SyncUI.fail(_verifyBad);
     else SyncUI.done((_newN>0?_newN+' new row'+(_newN===1?'':'s')+' \u2014 on screen now':'No new rows')+' \u00b7 '+fmt(rows.length)+' rows total \u00b7 screen matches the database \u2713');
     if(icon){icon.style.animation='';icon.style.transform='rotate(0deg)';}
-    if(label)label.textContent='Sync Now';
+    if(label)label.textContent='Sync';
     if(btn){btn.disabled=false;btn.style.opacity='1';btn.style.cursor='pointer';}
   }
 }

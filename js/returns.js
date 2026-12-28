@@ -88,7 +88,7 @@ function renderReturns(){
       <div class="retSearch">
         <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="4"/><line x1="10" y1="10" x2="13" y2="13"/></svg>
         <input id="returnSrch" value="${esc(_retQ||'')}" placeholder="Search returns by product, SKU or ASIN"
-          oninput="_retQ=this.value;renderReturns();" autocomplete="off">
+          oninput="retSearch(this)" autocomplete="off">
       </div>
       <div class="retChips">
         ${chip('all','All',nAll)}${chip('ship','In shipment',nShip)}${chip('none','Not shipped',nNone)}${chip('attn','Needs attention',nAttn)}
@@ -98,6 +98,7 @@ function renderReturns(){
   if(!nAll){w.innerHTML=header+`<div class="empty" style="padding:50px;"><div class="empty-t">No returns yet — press “Add return”.</div></div>`;return;}
 
   const sel=_retSel;
+  {const on=new Set(data.map(x=>x.r.uuid));[...sel].forEach(k=>{if(!on.has(k))sel.delete(k);});}   /* b713: Remove acted on ticks a filter had hidden */
   const bulkBar=sel.size?`<div class="retBulk">
       <span><b>${sel.size}</b> selected</span>
       <button class="retBtn" onclick="retBulkClear()">Clear</button>
@@ -142,6 +143,8 @@ function renderReturns(){
     <div class="retFoot">${data.length===nAll?`${nAll} return${nAll===1?'':'s'}`:`${data.length} of ${nAll} returns`}</div>`;
 }
 let _retFilter='all', _retQ='', _retSel=new Set();
+/* b713: the page redraws on every letter and the box was thrown away with it, so only one letter ever went in */
+function retSearch(el){_retQ=el.value;const at=el.selectionStart;renderReturns();const n=document.getElementById('returnSrch');if(n){n.focus();try{n.setSelectionRange(at,at);}catch(e){}}}
 function setRetFilter(k){_retFilter=k;renderReturns();}
 function retSel(id,on){on?_retSel.add(id):_retSel.delete(id);renderReturns();}
 function retSelAll(on){_retSel.clear();if(on)document.querySelectorAll('#page-returns tbody input[type=checkbox]').forEach(c=>{const m=c.getAttribute('onchange').match(/'([^']+)'/);if(m)_retSel.add(m[1]);});renderReturns();}
@@ -385,6 +388,12 @@ async function _saveReturnSku(){
   if(_retEditId){
     const upd=await sb.from('returns_skus').update({sku:obj.sku,asin:obj.asin,product_name:obj.prod,cog:obj.cog,units:obj.units,notes:obj.notes}).eq('id',obj.uuid);
     if(upd.error){console.error('Return SKU update error:',upd.error);toast('Save failed: '+upd.error.message,'er');return;}
+    const _oldSku=(returnSkus.find(x=>x.uuid===obj.uuid)||{}).sku||'';
+    if(_oldSku&&_oldSku!==obj.sku&&!returnSkus.some(x=>x.uuid!==obj.uuid&&x.sku===_oldSku)&&returnShipments.some(x=>x.sku===_oldSku)){   /* b713: it flipped to Not shipped */
+      let e=null;try{e=(await sb.from('returns_shipments').update({sku:obj.sku}).eq('sku',_oldSku)).error;}catch(x){e=x;}
+      if(e){try{await sb.from('returns_skus').update({sku:_oldSku}).eq('id',obj.uuid);}catch(x){}toast('Save failed, the SKU is still '+_oldSku,'er');return;}
+      returnShipments.forEach(x=>{if(x.sku===_oldSku)x.sku=obj.sku;});
+    }
     const i=returnSkus.findIndex(x=>x.uuid===obj.uuid);if(i>=0)returnSkus[i]=Object.assign({},returnSkus[i],obj);   /* b701: on screen only once it has saved */
   }else{
     const res=await sb.from('returns_skus').insert({sku:obj.sku,asin:obj.asin,product_name:obj.prod,cog:obj.cog,units:obj.units,notes:obj.notes}).select().single();
@@ -497,12 +506,22 @@ async function saveRetShipLine(uuid){
   logAudit('Return units updated',`${rs.sku} → ${rs.shipId} (${units})`);
 }
 
+/* b713: "Done, remove" takes a return off the Returns list, so a shipment line can be the only record left. It goes back on
+   the list before it comes off the shipment, or it was on neither page. */
+async function _retBackOnList(rs){
+  if(returnSkus.some(x=>x.sku===rs.sku))return true;
+  let res;try{res=await sb.from('returns_skus').insert({sku:rs.sku,asin:rs.asin||'',product_name:rs.prod||'',cog:rs.cost||0,units:rs.units||1,notes:'Back from '+rs.shipId}).select().single();}catch(e){res={error:e};}
+  if(!res||res.error)return false;
+  returnSkus.push({uuid:res.data&&res.data.id,sku:rs.sku,asin:rs.asin||'',prod:rs.prod||'',cog:rs.cost||0,units:rs.units||1,notes:'Back from '+rs.shipId,shipped:false});
+  return true;
+}
 // Detach a return from THIS shipment (deletes the returns_shipments row only).
 async function deleteRetShipLine(uuid){
   const rs=returnShipments.find(x=>x.uuid===uuid);if(!rs)return;
   showConfirm('Remove from shipment?',
-    `Detaches "${rs.sku}" (${rs.units} ${rs.units===1?'unit':'units'}) from ${rs.shipId}. The return SKU stays on your Returns page.`,
+    `Detaches "${rs.sku}" (${rs.units} ${rs.units===1?'unit':'units'}) from ${rs.shipId}. It goes back on your Returns page as not shipped.`,
     async()=>{
+      if(!(await _retBackOnList(rs))){toast('Didn’t save, so nothing was taken off. Try again.','er');return;}
       const res=await sb.from('returns_shipments').delete().eq('id',uuid);
       if(res.error){toast('Remove failed: '+res.error.message,'er');return;}
       returnShipments=returnShipments.filter(x=>x.uuid!==uuid);
@@ -576,6 +595,7 @@ function rslFilter(idx){
   if(!inp||!pop)return;
   const q=(inp.value||'').trim().toLowerCase();
   let rows=_rslRows();
+  {const h=document.getElementById('rsl-sku-'+idx);if(h&&h.value&&inp.value!==inp.dataset.picked){h.value='';rslCheck(idx);}}   /* b713: typing over a picked product still sent the first one */
   if(q)rows=rows.filter(r=>((r.name||'')+' '+(r.sku||'')+' '+(r.asin||'')).toLowerCase().includes(q));
   if(!rows.length){
     pop.innerHTML='<div style="padding:9px 11px;font-size:11.5px;color:var(--text3)">'+
@@ -602,7 +622,7 @@ function rslPick(idx,sku){
   const cost=document.getElementById('rsl-cost-'+idx);
   const units=document.getElementById('rsl-units-'+idx);
   if(hid)hid.value=sku;
-  if(inp)inp.value=(r&&r.name)||sku;
+  if(inp){inp.value=(r&&r.name)||sku;inp.dataset.picked=inp.value;}
   /* the COG the return was booked at, filled in for you and still editable */
   if(cost&&r&&r.cog!=null&&!cost.dataset.touched)cost.value=r.cog.toFixed(2);
   /* deliberately does not guess the quantity — it is typed per shipment */
@@ -646,7 +666,10 @@ async function _confirmRetShipGo(){
     const sku=(sel.value||'').trim();
     const units=parseInt(document.getElementById(`rsl-units-${idx}`)?.value)||0;
     const cost=parseFloat(document.getElementById(`rsl-cost-${idx}`)?.value)||0;
-    if(!sku||units<=0)return;
+    const typed=((document.getElementById(`rsl-search-${idx}`)||{}).value||'').trim();
+    if(!sku){if(typed||units)stop.push(typed?`“${typed.slice(0,40)}” is not picked from the list. Pick it, or clear that line.`:'One line has units but no return picked.');return;}   /* b713: it was dropped, with a tick */
+    if(units<=0){stop.push(`${typed||sku}: type how many units.`);return;}
+    if(lines.some(l=>l.sku===sku)){stop.push(`${typed||sku} is on two lines. Put all of them on one.`);return;}
     const r=_rslRows().find(x=>x.sku===sku);
     /* No quantity check against returnSkus: that list is a lookup, its units
        field is not a stock count, and checking against it only ever produced a
@@ -747,9 +770,8 @@ function loadPrepFees(force){
 /* database FIRST — the browser copy used to go first with no guard, so a full
    browser pot stopped the new rates ever reaching the database (v52.7) */
 function savePrepFees(){
-  try{sb.from('app_settings').upsert({key:'prep_fees',value:JSON.stringify(prepFees)},{onConflict:'key'})
-    .then(r=>{if(r&&r.error)console.warn('prep fees save',r.error);});}catch(e){}
   lsSet('prepFees',JSON.stringify(prepFees));
+  return (async()=>{try{const r=await sb.from('app_settings').upsert({key:'prep_fees',value:JSON.stringify(prepFees)},{onConflict:'key'});return !(r&&r.error);}catch(e){return false;}})();
 }
 /* ══ PREP COST ENGINE (b628, 29 Oct 2026) ═════════════════════════════════════
    Jack, 29 Oct: "it's all internal" — there is no warehouse invoice; this is his
@@ -1081,11 +1103,13 @@ async function saveShipmentRename(ok){
   }
   setSyncStatus('syncing');
   let bad=0;
+  const _jd=there?shipDateFor(newId):'';   /* b713: joining keeps the date of the shipment being joined; it took the older one and moved 64 units to November's prep bill */
   // OA rows: rename the matching segment + legacy mirrors.
   for(const r of c.oaRows){
     const segs=[];
-    normaliseSegments(r).forEach(sg=>{const id=sg.shipId===oldId?newId:sg.shipId,same=segs.find(x=>x.shipId===id);
-      if(same)same.units=(same.units||0)+(sg.units||0);else segs.push({...sg,shipId:id});});
+    normaliseSegments(r).forEach(sg=>{const id=sg.shipId===oldId?newId:sg.shipId,same=segs.find(x=>x.shipId===id),up=(parseInt(sg.up)||0);
+      if(same){same.units=(same.units||0)+(sg.units||0);if(up)same.up=(parseInt(same.up)||0)+up;}else segs.push({...sg,shipId:id,...(_jd&&sg.shipId===oldId?{date:_jd}:{})});});
+    if(_jd&&segs.length===1)r.sentDate=_jd;
     r.shipSegments=segs;
     r.allShipIds=[...new Set(segs.map(sg=>sg.shipId))];
     if(r.shipId===oldId)r.shipId=newId;
@@ -1093,8 +1117,8 @@ async function saveShipmentRename(ok){
   }
   // PLUB lines, then returns.
   for(const [list,tbl] of [[c.lav,'lavarion_shipments'],[c.ret,'returns_shipments']])for(const l of list){
-    let e=null;if(l.uuid)try{e=(await sb.from(tbl).update({ship_id:newId}).eq('id',l.uuid)).error;}catch(x){e=x;}
-    if(e)bad++;else l.shipId=newId;
+    let e=null;if(l.uuid)try{e=(await sb.from(tbl).update(Object.assign({ship_id:newId},_jd?(tbl==='lavarion_shipments'?{sent_date:_jd}:{date:_jd,sent_date:_jd}):{})).eq('id',l.uuid)).error;}catch(x){e=x;}
+    if(e)bad++;else{l.shipId=newId;if(_jd)l.date=_jd;}
   }
   if(bad){
     setSyncStatus('error');renderShipments();renderPrep();
@@ -1131,6 +1155,7 @@ async function deleteShipment(){
       // OA rows: remove this shipment's segment; if it was the row's only
       // shipment, revert the row to In Warehouse (un-sent) keeping its data.
       for(const r of c.oaRows){
+        const _gone=normaliseSegments(r).filter(sg=>sg.shipId===shipId);
         const segs=normaliseSegments(r).filter(sg=>sg.shipId!==shipId);
         r.shipSegments=segs;
         r.allShipIds=[...new Set(segs.map(sg=>sg.shipId))];
@@ -1141,6 +1166,7 @@ async function deleteShipment(){
         }else{
           r.shipId='';r.ship=0;r.status='In Warehouse';r.sent='No';r.sentDate='';
         }
+        _segUpBack(r,_gone);   /* b713 */
         // Coming back into the active workflow → make sure it's visible on the
         // prep sheet, not stuck behind "Show Archived".
         r.archived=false;
@@ -1159,7 +1185,7 @@ async function deleteShipment(){
       if(putBack){try{if(window.LV3&&LV3.render)LV3.render();}catch(e){}
         logAudit('PLUB stock returned',`${putBack} units back on the shelf from ${shipId}`);}
       // Detach Returns (the return SKU itself stays on the Returns page).
-      for(const rs of c.ret){let e=null;if(rs.uuid)try{e=(await sb.from('returns_shipments').delete().eq('id',rs.uuid)).error;}catch(x){e=x;}
+      for(const rs of c.ret){let e=null;if(!(await _retBackOnList(rs))){bad++;continue;}if(rs.uuid)try{e=(await sb.from('returns_shipments').delete().eq('id',rs.uuid)).error;}catch(x){e=x;}
         if(e)bad++;else returnShipments=returnShipments.filter(x=>x!==rs&&(!rs.uuid||x.uuid!==rs.uuid));}
       if(bad){
         setSyncStatus('error');renderShipments();renderPrep();renderDashboard();
@@ -1314,7 +1340,8 @@ async function saveEditLavLine(){
       return;
     }
   }
-  const _cost=parseFloat(document.getElementById('editLavCog').value)||0;
+  const _cost=parseFloat(document.getElementById('editLavCog').value);
+  if(!(_cost>0)){toast('Type the cost of one unit, more than £0','er');return;}   /* b713: blank saved £0 and −5 saved −£5 */
   /* the database first: stock used to move even when it refused, so doing it again moved it twice (b700) */
   _lavLineBusy=true;setSyncStatus('syncing');
   let _e=null;try{if(ls.uuid)_e=(await sb.from('lavarion_shipments').update({units:want,cost:_cost}).eq('id',ls.uuid)).error;}catch(x){_e=x;}finally{_lavLineBusy=false;}
@@ -1683,6 +1710,7 @@ async function _saveNewShipmentGo(){
   if(!_cs.ok){toast('That isn\u2019t an FBA shipment ID — it looks like FBA15 and 7 letters/numbers','er');return;}
   const type=document.getElementById('ns-type').value;
   const date=document.getElementById('ns-date').value||todayISO();
+  if(_shipDateBad(date)){toast(_shipDateBad(date),'er');return;}
   const boxes=parseInt(document.getElementById('ns-boxes').value)||0;
 
   // Collect Lavarion rows

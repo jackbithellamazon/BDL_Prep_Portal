@@ -210,6 +210,7 @@ function pkFilter(pfx,idx){
   if(!inp||!pop)return;
   const q=(inp.value||'').trim().toLowerCase();
   let rows=_lslRows();
+  {const h=_pk(pfx,'asin',idx);if(h&&h.value&&inp.value!==inp.dataset.picked){h.value='';delete h.dataset.blend;delete h.dataset.why;pkCheck(pfx,idx);}}   /* b713 */
   if(q)rows=rows.filter(r=>((r.name||'')+' '+(r.sku||'')+' '+(r.asin||'')).toLowerCase().includes(q));
   if(!rows.length){
     pop.innerHTML='<div style="padding:9px 11px;font-size:11.5px;color:var(--text3)">Nothing matches that</div>';
@@ -234,7 +235,7 @@ function pkPick(pfx,idx,asin){
   const info=_lslInfo(asin,u);
   const inp=_pk(pfx,'search',idx),hid=_pk(pfx,'asin',idx),cost=_pk(pfx,'cost',idx);
   if(hid){hid.value=asin;delete hid.dataset.blend;delete hid.dataset.why;}
-  if(inp)inp.value=(info&&info.name)||asin;
+  if(inp){inp.value=(info&&info.name)||asin;inp.dataset.picked=inp.value;}
   /* the auto COG Jack expected and never got — the FIFO cost of one unit,
      filled in for you and still editable if this shipment really did cost
      something else */
@@ -436,9 +437,10 @@ function pkStops(pfx){
     if(seen[k])stop.push(`${(_pk(pfx,'search',idx)||{}).value||sel.value} is on two lines — put all of them on one line.`);seen[k]=1;});}
   document.querySelectorAll(`[id^="${pfx}-asin-"]`).forEach(sel=>{
     const idx=sel.id.split('-').pop();
-    if(!sel.value)return;
+    const typed=((_pk(pfx,'search',idx)||{}).value||'').trim();
     const units=parseInt((_pk(pfx,'units',idx)||{}).value)||0;
-    if(units<=0)return;
+    if(!sel.value){if(typed)stop.push(`“${typed.slice(0,40)}” is not picked from the list. Pick it, or clear that line.`);return;}   /* b713 */
+    if(units<=0){stop.push(`${typed||sel.value}: type how many units.`);return;}
     const cost=parseFloat((_pk(pfx,'cost',idx)||{}).value)||0;
     const v=pkVerdict(pfx,idx);
     const who=(v.info&&v.info.name)||sel.value;

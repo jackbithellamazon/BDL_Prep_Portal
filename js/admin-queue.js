@@ -712,6 +712,7 @@ function lavLateDoneBox(key,btn){
 }
 function lavLateNewDate(key,v){
   if(!v||!saneDate(v)){toast('Pick the date the supplier gave','er');return;}
+  if(v<ukDayISO()){toast('That date has already gone. Pick today or later','er');return;}
   const k=_lavLateParts(key);
   try{
     LV3.setEta(k.kind,k.oid,k.lid,'eta1',v);
@@ -824,6 +825,8 @@ function lavBackFromJack(key){
 function _lavBackGo(key,note){
   try{
     LV3.setSupplierIssueField(key,'toJack','');
+    /* b713: a PLUB issue is on Sarah's page only while it carries a job for her. Without this it said "Back with Sarah" and was on nobody's list */
+    LV3.setSupplierIssueField(key,'toSarah',JSON.stringify({by:_who(),at:new Date().toISOString(),note:note||'Jack has answered — carry on with the supplier'}));
     LV3.logSupplierIssue(key,{by:_who(),at:new Date().toISOString(),msg:'Jack answered — '+(note||'handed back')});
   }catch(e){toast('Could not hand it back','er');return;}
   logAudit('Supplier issue answered',key);
@@ -921,6 +924,7 @@ function jackAmzDate(rid,btn){
   box.querySelector('[data-go]').onclick=async()=>{
     const v=inp.value;
     if(!v||!saneDate(v)){toast(dateBoxMsg(inp,'Pick a date first'),'er');return;}
+    if(v<min){toast('That date has already gone. Pick today or later','er');return;}
     const r=_rowById(rid);if(!r){toast('Row not found','er');return;}
     box.remove();
     /* Answering through jackAnswered marks the case REJECTED, which is the
@@ -2405,7 +2409,8 @@ function renderAdmin(){
      table's row types — a banner keeps them on her page without touching the
      table (Jack, 30 Aug: "nothing for Sarah on Becki's action centre"). */
   let _lavLateBanner='';
-  try{const n=(typeof LV3!=='undefined'&&LV3.lavLateCount)?LV3.lavLateCount():0;
+  /* b713: a late PLUB order is Jack's until he sends her a job (9 Sep) — it told her to chase his too */
+  try{const n=((typeof LV3!=='undefined'&&LV3.lavLateList)?LV3.lavLateList():[]).filter(g=>g.toSarah).length;
     if(n)_lavLateBanner=`<div style="display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:10px;border-radius:9px;background:rgba(192,132,252,.08);border:1px solid rgba(192,132,252,.4);">
       <div style="width:8px;height:8px;border-radius:50%;background:#c084fc;flex:none;"></div>
       <div style="min-width:0;"><div style="font-size:12.5px;font-weight:800;color:#c084fc;">${n} PLUB deliver${n===1?'y is':'ies are'} overdue</div>

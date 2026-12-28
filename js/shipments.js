@@ -27,17 +27,65 @@ function _boxTouched(shipId,val,el){
   try{renderNoBoxBanner();}catch(e){}
 }
 /* b700: does Amazon hold the same units, line for line? Uses SellerFuse's last read; null = not read yet, so nothing is claimed. */
+/* b713 (Jack, 28 Dec): only the NEWEST check was compared, and each check carries about four days of shipments, so a
+   difference vanished from the page as soon as the next check landed. The last 20 full checks are read once, the first
+   time Shipments opens (or before the nightly clear), and each shipment is compared with the last check that had it. */
+let SFPAST=null,_sfPastP=null;
+function shipPastLoad(){
+  if(!_sfPastP)_sfPastP=(async()=>{
+    try{const r=await sb.from('sf_check_runs').select('run_at,shipments').is('summary->>kind',null).order('run_at',{ascending:false}).limit(20);
+      if(r.error)throw r.error;
+      const m={};(r.data||[]).forEach(d=>(d.shipments||[]).forEach(x=>{const k=String(x.id||'').trim().toUpperCase();if(k&&!m[k])m[k]={z:x,at:d.run_at};}));
+      SFPAST=m;try{renderShipments();}catch(e){}
+    }catch(e){_sfPastP=null;}   /* offline: the newest check still works, and the next open tries again */
+  })();
+  return _sfPastP;
+}
+/* the last check that saw this shipment: {z, at, old} */
+function _shipSeen(id){
+  const ok=x=>x&&!/cancel/i.test(x.status||'')&&(x.lines||[]).length;
+  const S=(typeof SFRUN!=='undefined'&&SFRUN)?SFRUN:null;
+  const z=S&&(S.shipments||[]).find(x=>_sfSameShip(x.id,id));
+  if(z)return ok(z)?{z,at:S.at,old:false}:null;
+  const p=SFPAST&&SFPAST[String(id||'').trim().toUpperCase()];
+  return p&&ok(p.z)?{z:p.z,at:p.at,old:true}:null;
+}
+/* the product's own name for a code PrepHub has no line for */
+function _shipNameOf(asin){
+  if(!asin)return '';
+  const r=rows.find(x=>x.asin===asin&&x.prod);if(r)return r.prod;
+  const l=(typeof lavShipments!=='undefined'?lavShipments:[]).find(x=>x.asin===asin&&x.prod);return l?l.prod:'';
+}
+/* units of this row that Amazon does not have on the shipment PrepHub put them on. 0 = all there, or never checked. */
+function notOnAmazon(r){
+  let n=0;
+  try{normaliseSegments(r).forEach(g=>{
+    const k=_shipSeen(g.shipId);if(!k||!r.asin)return;
+    const add=f=>k.z.lines.filter(f).reduce((t,l)=>t+(parseInt(l.units)||0),0);
+    const short=_sfPhOnAsin(g.shipId,r.asin)-add(l=>l.asin===r.asin);       /* the product as a whole */
+    const mine=_sfPhOn(g.shipId,r.sku)-add(l=>l.sku===r.sku);               /* and this SKU of it */
+    if(short>0&&mine>0)n+=Math.min(short,mine,+g.units||0);
+  });}catch(e){return 0;}
+  return n;
+}
 function shipVsAmazon(s){
-  const S=(typeof SFRUN!=='undefined'&&SFRUN)?SFRUN:null;if(!S||!s)return null;
-  const z=(S.shipments||[]).find(x=>_sfSameShip(x.id,s.id)&&!/cancel/i.test(x.status||''));
-  if(!z||!(z.lines||[]).length)return null;
+  if(!s)return null;
+  const K=_shipSeen(s.id);if(!K)return null;
+  const z=K.z;
   const bySku={};z.lines.forEach(l=>{if(l.sku&&l.asin)bySku[l.sku]=l.asin;});   /* return lines carry a SKU but no ASIN */
-  const m={},put=(l,i,u)=>{const k=String(l.asin||bySku[l.sku]||'').trim().toUpperCase()||String(l.sku||'');const e=m[k]=m[k]||{k,n:'',u:[0,0]};
-    e.u[i]+=u;if(!e.n&&(l.prod||l.sku))e.n=l.prod||l.sku;};
+  const m={},put=(l,i,u)=>{const k=String(l.asin||bySku[l.sku]||'').trim().toUpperCase()||String(l.sku||'');const e=m[k]=m[k]||{k,n:'',u:[0,0],by:{}};
+    e.u[i]+=u;if(!e.n&&l.prod)e.n=l.prod;
+    const c=String(l.sku||'');if(c)(e.by[c]=e.by[c]||[0,0])[i]+=u;};
   s.skus.forEach(r=>put(r,0,+r._segUnits||0));
   s.lavSkus.concat(s.retSkus||[]).forEach(l=>put(l,0,+l.units||0));
   z.lines.forEach(l=>put(l,1,parseInt(l.units)||0));
-  return{at:S.at,diff:Object.values(m).filter(e=>e.u[0]!==e.u[1])};
+  const diff=Object.values(m).filter(e=>e.u[0]!==e.u[1]);
+  diff.forEach(e=>{
+    if(!e.n)e.n=_shipNameOf(e.k)||Object.keys(e.by)[0]||e.k;
+    const more=e.u[1]>e.u[0];
+    e.codes=Object.keys(e.by).filter(c=>more?e.by[c][1]>e.by[c][0]:e.by[c][0]>e.by[c][1]);
+  });
+  return{at:K.at,old:K.old,diff};
 }
 function _shipAt(at){const d=new Date(at);return isNaN(d)?'':d.toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});}
 function _shipVsChip(v){
@@ -48,8 +96,15 @@ function _shipVsChip(v){
 }
 function _shipVsBody(v){
   if(!v||!v.diff.length)return '';
-  return `<div class="shDiff"><b>Different on Amazon</b> <span>checked ${_shipAt(v.at)}. If you changed this shipment after that, it clears at the next check.</span>
-    ${v.diff.map(e=>`<div><span class="shDn">${esc(String(e.n||e.k).slice(0,70))}</span><span>PrepHub <b>${fmt(e.u[0])}</b></span><span>Amazon <b>${fmt(e.u[1])}</b></span></div>`).join('')}</div>`;
+  return `<div class="shDiff"><b>Different on Amazon</b> <span>checked ${_shipAt(v.at)}.${v.old?'':' If you changed this shipment after that, it clears at the next check.'}</span>
+    ${v.diff.map(e=>{const d=Math.abs(e.u[0]-e.u[1]),more=e.u[1]>e.u[0];
+      const why=more?(e.u[0]?`${fmt(d)} more on Amazon than PrepHub`:'On Amazon, not on PrepHub')
+        :(e.u[1]?`${fmt(d)} not on Amazon’s shipment`:'Not on Amazon at all');
+      let clue='';
+      if(more){const open=rows.filter(r=>!r.archived&&r.asin===e.k);
+        const shelf=open.reduce((t,r)=>t+((parseInt(r.rcvd)||0)>0?Math.max(0,sendableQty(r)-_sentOut(r)):0),0),owed=open.reduce((t,r)=>t+Math.max(0,_owedUnits(r)||0),0);
+        clue=shelf?`PrepHub still shows ${fmt(shelf)} on your shelf`:owed?`PrepHub is still waiting for ${fmt(owed)}`:'';}
+      return `<div><span class="shDn">${esc(String(e.n).slice(0,90))}<small>${esc((e.codes||[]).join(', '))}</small></span><span class="shDu">PrepHub <b>${fmt(e.u[0])}</b></span><span class="shDu">Amazon <b>${fmt(e.u[1])}</b></span><span class="shDw">${why}${clue?`<small>${clue}</small>`:''}</span></div>`;}).join('')}</div>`;
 }
 /* what is in the box, on the closed row — most opens were only to see this */
 function _shipWhat(s){
@@ -67,6 +122,9 @@ function renderShipments(){
      itself, not just the shipment it sits in */
   const _hit=x=>!!q&&(((x.sku||'')+' '+(x.asin||'')+' '+(x.prod||'')).toLowerCase().includes(q)||_eanHit(x,q));   /* b711: barcode too */
   const typeF=(document.getElementById('shipTypeF')||{}).value||'';
+  const boxF=(document.getElementById('shipBoxF')||{}).value||'';   /* b713 (Jack, 28 Dec): "need a box filter" */
+  const _boxOk=s=>{const n=+(shipBoxes[s.id]||0);return !boxF||(boxF==='none'?!(n>0):boxF==='1'?n===1:boxF==='2'?n>=2&&n<=4:n>=5);};
+  shipPastLoad();
   const{s:dateFrom,e:dateTo}=getShipDateRange();
 
   // Group OA rows by shipment SEGMENT. A single SKU row can be split across
@@ -146,12 +204,13 @@ function renderShipments(){
 
   // Type filter
   if(typeF)shipments=shipments.filter(s=>s.type===typeF);
+  if(boxF)shipments=shipments.filter(_boxOk);
 
   // LAV only filter
   if(_shipLavOnly)shipments=shipments.filter(s=>s.hasLav);
 
   /* every filter except the dates — what a search falls back to */
-  const _anyDate=_allDated.filter(s=>(!typeF||s.type===typeF)&&(!_shipLavOnly||s.hasLav));
+  const _anyDate=_allDated.filter(s=>(!typeF||s.type===typeF)&&_boxOk(s)&&(!_shipLavOnly||s.hasLav));
   // Search
   const _match=s=>(
     s.id.toLowerCase().includes(q)||
@@ -229,7 +288,7 @@ function renderShipments(){
      `_allDated` is the pre-date-filter snapshot, which is exactly that pool
      once the same non-date filters are applied to it. */
   const _pool=_allDated.filter(s2=>
-    (!typeF||s2.type===typeF)&&(!_shipLavOnly||s2.hasLav)&&(!q||_match(s2)));
+    (!typeF||s2.type===typeF)&&_boxOk(s2)&&(!_shipLavOnly||s2.hasLav)&&(!q||_match(s2)));
   const _mBox=s2=>shipBoxes[s2.id]||0;
   const _mAsin=s2=>[...s2.skus.map(r=>r.asin),...s2.lavSkus.map(l=>l.asin),
                     ...(s2.retSkus||[]).map(r=>r.asin)].filter(Boolean);
@@ -288,7 +347,7 @@ function renderShipments(){
     const period=({today:'today',yesterday:'yesterday',week:'this week','7d':'last 7 days',
       mtd:'this month',ytd:'this year',all:'all time',custom:'the dates you picked'})[_shipDateFilter]||'this period';
     el.innerHTML=`<div class="shipBarP">Showing <b>${_wide?'all dates':esc(period)}</b>${_wide?` (nothing for ${esc(period)})`:''}${
-        typeF?` · ${esc(typeF)} only`:''}${_shipLavOnly?' · PLUB only':''}${q?` · matching “${esc(q)}”`:''}</div>
+        typeF?` · ${esc(typeF)} only`:''}${boxF?` · ${({none:'no box count',1:'1 box',2:'2 to 4 boxes',5:'5 or more boxes'})[boxF]}`:''}${_shipLavOnly?' · PLUB only':''}${q?` · matching “${esc(q)}”`:''}</div>
       <div class="shipBar">
       ${_sc('Shipments',fmt(shipments.length),'#60a5fa','shipments')}
       ${_sc('Units',fmt(sumUnits),'#4ade80','units')}
@@ -404,6 +463,7 @@ function renderShipments(){
   w.innerHTML=_hitStrip+_ghostStrip+shipments.map(s=>{
     const dateDisp=s.date?new Date(s.date).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'—';
     const sfUrl=`https://app.sellerfuse.com/shipment-manager?search=${encodeURIComponent(s.id)}`;
+    const amzUrl=amzShipUrl(s.id);
     const skuCount=s.skus.length+(s.lavSkus||[]).length+(s.retSkus||[]).length;
     const safeId=s.id.replace(/[^a-z0-9]/gi,'_');
     const tc=s.type==='DG'?'var(--red)':s.type==='Oversize'?'var(--amber)':'var(--blue)';
@@ -449,6 +509,7 @@ function renderShipments(){
             onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor=(+this.value>0)?'var(--border2)':'var(--red)'"
             onchange="shipBoxSet('${s.id}',this.value,this)">
         </span>
+        ${amzUrl?`<span class="shAmz" onclick="event.stopPropagation()"><a href="${amzUrl}" target="_blank" rel="noopener" title="Open this shipment in Seller Central to see how many boxes it had">Amazon ↗</a><button onclick="copyAmzShip('${s.id}',this)" title="Copy the Seller Central link">Copy link</button></span>`:''}
         <a href="${sfUrl}" target="_blank" onclick="event.stopPropagation()" style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:3px 10px;background:var(--btn-sf-bg);color:var(--btn-sf-text);border:1px solid var(--btn-sf-border);border-radius:4px;font-size:10px;font-weight:700;font-family:var(--mono);text-decoration:none;white-space:nowrap;">SF ↗</a>
       </div>
       <div class="hbody">

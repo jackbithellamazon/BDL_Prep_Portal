@@ -132,7 +132,7 @@ function renderPrepRows(data){
       _qOpen?'border-left:4px solid #94a3b8!important;':
       isSubSaveInTransit?'border-left:4px solid #5599ff!important;':
       hasIssue?'border-left:4px solid #f87171!important;':
-      r.status==='In Warehouse'?'border-left:4px solid #a78bfa!important;':
+      r.status==='In Warehouse'?'border-left:4px solid #fbbf24!important;':
       r.status==='Part Sent'?'border-left:4px solid #fb923c!important;':
       r.status==='Delivered'?'border-left:4px solid #34d399!important;':
       '';
@@ -145,13 +145,13 @@ function renderPrepRows(data){
           : ''}
       </td>
       <td style="text-align:center;"><input type="checkbox" class="bulk-check" data-rk="${r.uuid||r.id}" ${_selectedIds.has(r.uuid||r.id)?'checked':''} onchange="if(this.checked)_selectedIds.add('${r.uuid||r.id}');else _selectedIds.delete('${r.uuid||r.id}');updateBulkUI();"></td>
-      <td style="text-align:center;white-space:nowrap;"><button onclick="doAllArrived('${r.uuid||r.id}')" title="All arrived — one press books the full order in. Undo shows for 8 seconds." style="background:var(--btn-blue-bg);border:1px solid var(--btn-blue-border);color:var(--btn-blue-text);border-radius:3px;width:18px;height:18px;font-size:11px;cursor:pointer;padding:0;line-height:1;">✈</button> <button onclick="doAllShipped('${r.uuid||r.id}')" title="All Shipped — sets Shipped = Received, prompts for Shipment ID" style="background:var(--btn-green-bg);border:1px solid var(--btn-green-border);color:var(--btn-green-text);border-radius:3px;width:18px;height:18px;font-size:11px;cursor:pointer;padding:0;line-height:1;">✓</button></td>
+      <td class="nxTd">${nextCell(r)}</td>
 
       <td class="sasCell">${r.issueType&&r.issueType!=='—'?`<span data-issue="1" class="sasFlag" title="Issue: ${r.issueType}${r.issueQty?' — '+r.issueQty+' unit'+(r.issueQty===1?'':'s'):''}">⚑</span>`:''}<a class="sas-btn" href="${r.sas}" target="_blank">SAS</a></td>
       <td class="td-left">
         <div class="stack-date" style="gap:1px;">
-          <div class="s-date"${r.dateFromSku?' title="No date on the Purchase Sheet — this is the order date in the SKU"':''}>${r.date}${r.dateFromSku?'<span style="font-size:9.5px;font-weight:700;color:var(--text3);margin-left:4px;">SKU</span>':''}<span class="s-sup">${r.sup||''}</span></div>
-          <div class="s-oid" onclick="copyVal('${r.oid.replace(/'/g,"\\'")}',this)">${r.oid||`<span style="color:var(--text3);font-style:italic;font-size:11px;">no order id</span>`}</div>
+          <div class="s-date"${r.dateFromSku?' title="No date on the Purchase Sheet — this is the order date in the SKU"':''}>${dayMon(r.date)}${r.dateFromSku?'<span style="font-size:9.5px;font-weight:700;color:var(--text3);margin-left:4px;">SKU</span>':''}<span class="s-sup">${r.sup||''}</span></div>
+          <div class="s-oid" onclick="copyVal('${_ocJs(String(r.oid||'').replace(/^#/,''))}',this)">${String(r.oid||'').replace(/^#/,'')||`<span style="color:var(--text3);font-style:italic;font-size:11px;">no order id</span>`}</div>
           ${r.acct?`<div class="s-acct">${esc(r.acct)}</div>`:''}
           ${r.resolution&&r.resolution.sheetCancel&&r.resolution.sheetCancel.review&&_cxOpen(r)?`<div class="s-cx" title="${esc('The sheet says: '+r.resolution.sheetCancel.raw+'. '+r.resolution.sheetCancel.review)}">Cancelled on the sheet? Check</div>`:''}
           ${r.expectedDelivery?`<div style="font-size:11px;color:${new Date()>new Date(r.expectedDelivery)?'#ff5555':'#ffaa33'};margin-top:1px;">📅 ${new Date(r.expectedDelivery).toLocaleDateString('en-GB',{day:'2-digit',month:'short'})}</div>`:''}
@@ -159,11 +159,11 @@ function renderPrepRows(data){
       </td>
       <td class="td-left">
         <div class="stack">
-          <div class="s-title" onclick="copyVal('${r.prod.replace(/'/g,"\\'")}',this)"
-            data-tip="${(r.prod||'').replace(/"/g,'&quot;')}" onmouseenter="showRowTip(event,this)" onmouseleave="hideRowTip()"
+          <div class="s-title" onclick="copyVal('${_ocJs(r.prod)}',this)"
+            data-tip="${esc(r.prod)}" onmouseenter="showRowTip(event,this)" onmouseleave="hideRowTip()"
             style="max-width:none;">${cpIco()}<span class="s-titleTxt">${shortTitle(r.prod)}</span></div>
           <div class="s-idline"><div class="s-asin" onclick="copyVal('${r.asin}',this)">${cpIco()}${r.asin}</div>${r.sas?`<a class="sas-btn" href="${r.sas}" target="_blank" title="Open in SellerAmp">SAS</a>`:''}</div>
-          <div class="s-sku" onclick="copyVal('${r.sku}',this)">${cpIco()}${r.sku}</div>
+          <div class="s-sku" onclick="copyVal('${_ocJs(r.sku)}',this)">${cpIco()}${esc(r.sku)}</div>
           ${r.notes||r.vaNote?`<div class="bkNotes">${r.notes?`<div title="${esc(r.notes)}"><b>Packing:</b> ${esc(_noteLast(r.notes))}</div>`:''}${r.vaNote?`<div title="${esc(r.vaNote)}"><b>VA note:</b> ${esc(_noteLast(r.vaNote))}</div>`:''}</div>`:''}
         </div>
       </td>
@@ -178,11 +178,11 @@ function renderPrepRows(data){
         }
         return c.join(' ')||'<span class="pnone">&mdash;</span>';
       })()}</td>
-      <td>${_cxParts(r).cx?`<div class="expLive" title="${fmt(r.exp||0)} ordered${_cxLabel(r,' · ')} — the number below is the order as written; this is what is still expected">${fmt(_effExp(r))}<small>${_cxLabel(r,' · ').replace(/^ · /,'')}</small></div>`:''}<input class="ci ci-num${_cxParts(r).cx?' expRaw':''}" type="number" value="${r.exp}" onchange="uf('${r.uuid||r.id}','exp',+this.value);updateDiffCell(${r.id},${r.rcvd||0},+this.value);debounce('stats',renderStats);" tabindex="-1">${(r.bun==='Yes'&&(parseInt(r.bqty)||0)>1)?`<div class="expPack" title="Bundle of ${r.bqty} — ${r.exp||0} saleable unit${(r.exp||0)!==1?'s':''}, ${(r.exp||0)*(parseInt(r.bqty)||1)} individual items to handle"><b>${(r.exp||0)*(parseInt(r.bqty)||1)}</b> items<br>&times;${r.bqty} per bundle</div>`:''}</td>
+      <td>${_cxParts(r).cx?`<div class="expLive" title="${fmt(r.exp||0)} ordered${_cxLabel(r,' · ')} — the number below is the order as written; this is what is still expected">${fmt(_effExp(r))}<small>${_cxLabel(r,' · ').replace(/^ · /,'')}</small></div>`:''}<input class="ci ci-num${_cxParts(r).cx?' expRaw':''}" type="number" value="${r.exp}" onchange="ufExpTyped('${r.uuid||r.id}',${r.id},this)" tabindex="-1">${(r.bun==='Yes'&&(parseInt(r.bqty)||0)>1)?`<div class="expPack" title="Bundle of ${r.bqty} — ${r.exp||0} saleable unit${(r.exp||0)!==1?'s':''}, ${(r.exp||0)*(parseInt(r.bqty)||1)} individual items to handle"><b>${(r.exp||0)*(parseInt(r.bqty)||1)}</b> items<br>&times;${r.bqty} per bundle</div>`:''}</td>
       <td><select class="ci-sel" onchange="handleStatusChange('${r.uuid||r.id}',this);" tabindex="-1">
         ${/* "Delivered" retired 23 Oct 2026 (5 uses in 60 days, last 28 Aug); an old row that still has it keeps it */
           ['In-Transit',...(r.status==='Delivered'?['Delivered']:[]),'In Warehouse','Part Sent','Sent to Amazon','Issue','Not Arrived','Returned'].map(s=>`<option${r.status===s?' selected':''}>${s}</option>`).join('')}
-      </select>${r.status==='Part Sent'?(()=>{const _left=remainingToShip(r);const _bs='display:block;margin-top:4px;width:100%;box-sizing:border-box;padding:5px 4px;border:none;border-radius:5px;font-size:10.5px;font-weight:800;cursor:pointer;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;background:#2563eb;color:#fff;';return `<button onclick="${_left>0?'sendMore':'sendExtra'}('${r.uuid||r.id}')" title="Send ${_left>0?'the remaining '+_left+' unit'+(_left===1?'':'s'):'another unit (none calculated as outstanding, but you can still send 1+ more)'} to a shipment ID" style="${_bs}">↗ Send more${_left>0?` (${_left})`:''}</button>`;})():''}</td>
+      </select>${r.status==='Part Sent'&&remainingToShip(r)<=0?`<button class="nxB quiet" onclick="sendExtra('${r.uuid||r.id}')" title="Nothing is left to send by the count, but you can still put 1 or more on a shipment">Send extra</button>`:''}</td>
       <td>${(()=>{
         /* Existing rows that already carry the impossible state — shipped more
            than was ever booked in. NOT rewritten silently: history is his, so
@@ -225,7 +225,7 @@ function renderPrepRows(data){
           return _tg?`<div class="ownTag" style="color:${_tg.col};border-color:${_tg.col}55;" title="${esc(_tg.tip||'')}">${esc(_tg.t)}</div>`:'';})()}
         ${(()=>{const _q=_ukQuery(r);const _rs=r.resolution||{};
           if(_isAmzDel(r)&&r.resolution.amzDelivered.kind==='leftover'){const _lf=_leftUnits(r);
-            return `<div class="qryTag amz" title="${fmt(_lf)} booked in but never sent. Found them? Send them on the next shipment (Send more) — it clears itself. Not here? Press the button: the count is corrected and it goes back${_amazonRow(r)?' to Jack to raise with Amazon':' to Sarah'}.">Becki — check the shelves: ${fmt(_lf)} booked in, never sent</div>
+            return `<div class="qryTag amz" title="${fmt(_lf)} booked in but never sent. Found them? Send them on the next shipment — it clears itself. Not here? Press the button: the count is corrected and it goes back${_amazonRow(r)?' to Jack to raise with Amazon':' to Sarah'}.">Becki — check the shelves: ${fmt(_lf)} booked in, never sent</div>
             <div style="display:flex;gap:4px;justify-content:center;margin-top:4px;"><button class="qryAsk qryNot" onclick="amzNotHere('${r.uuid||r.id}')" title="Checked the shelves, back stock and anywhere else — they are not here. The booked-in count is corrected.">Not here</button><button class="qryAsk" onclick="wentOutUnder('${r.uuid||r.id}')" title="They went out on another SKU's shipment — record it; Sarah confirms it in Seller Central">Another SKU&hellip;</button></div>`;}
           if(_ocAsked(r))return `<div class="qryTag jk" title="${esc((r.resolution.ordChk||{}).by||'Becki')} couldn’t find it on the shelves — Jack is checking every order of this product on the accounts for a cancellation. Nothing to do until he answers; if it turns up, book it in as normal and it clears.">With Jack &middot; checking every order</div>
             <div style="display:flex;gap:4px;justify-content:center;margin-top:4px;"><button class="qryAsk" onclick="ocUndo('${_ocJs(_asinKey(r.asin))}')" title="Pressed by mistake — it comes back here with Not here, and off Jack’s list">Undo</button></div>`;
@@ -235,15 +235,15 @@ function renderPrepRows(data){
           if(_isAmzDel(r))return `<div class="qryTag amz" title="Amazon say this was delivered. Found it on the shelves? Book it in and send it on the next shipment — the flag clears itself, nothing to press. Not here? Press the button and it goes to Jack to raise with Amazon.">Becki — Amazon say delivered, check the shelves</div>
             <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:4px;"><button class="qryAsk qryNot" onclick="amzNotHere('${r.uuid||r.id}')" title="Checked the shelves, back stock and anywhere else — it is not here. It goes straight to Jack to raise with Amazon.">Not here</button>${_ocCan(r)?`<button class="qryAsk qryOc" onclick="ocAsk('${r.uuid||r.id}')" title="Not on the shelves — before it is claimed, Jack checks every order of this product on the accounts for a cancellation. Every order of it you are looking for goes with it.">Ask Jack to check all orders</button>`:''}</div>`;
           if(typeof _partShipStale==='function'&&_partShipStale(r)){const _lf=(typeof remainingToShip==='function')?remainingToShip(r):0;
-            return `<div class="qryTag" title="${fmt(parseInt(r.ship)||0)} went out${r.sentDate?' by '+_dmy(r.sentDate):''}; ${fmt(_lf)} never followed. Sarah is working out what happened; if it needs a shelf check it comes to Becki. Still on the shelf? Send them. Went out under another SKU? Press the button.">${fmt(_lf)} booked in, not sent yet &mdash; with Sarah</div>
-            <div style="display:flex;gap:4px;justify-content:center;margin-top:4px;"><button class="qryAsk" onclick="wentOutUnder('${r.uuid||r.id}')" title="They went out on another SKU's shipment — record it; Sarah confirms it in Seller Central">Went out under another SKU&hellip;</button></div>`;}
+            return `<div class="qryTag" title="${fmt(parseInt(r.ship)||0)} went out${r.sentDate?' by '+_dmy(r.sentDate):''}; ${fmt(_lf)} never followed. Sarah is working out what happened; if it needs a shelf check it comes to Becki. Still on the shelf? Send them. Went out under another SKU? Press the button.">${fmt(_lf)} here, not sent yet${/Jack/.test(((typeof _rowStateTag==='function'&&_rowStateTag(r))||{}).t||'')?'':' &mdash; with Sarah'}</div>
+            <div style="display:flex;gap:4px;justify-content:center;margin-top:4px;"><button class="nxU" onclick="wentOutUnder('${r.uuid||r.id}')" title="They went out on another SKU's shipment — record it; Sarah confirms it in Seller Central">Sent under another SKU?</button></div>`;}
           if(_q)return `<div class="qryTag" onclick="openQuery('${r.uuid||r.id}')" title="${esc(_q.ask||'')}${_q.note?' — “'+esc(_q.note)+'”':''} — asked by ${esc(_q.by||'')} ${_qryWhen(_q.at)} · with ${_rs.state==='asked'?'Jack':'the admin team'}. The answer comes back in the VA Note.">&#10148; Admin team</div>`;
           const _aq=_rs.query;
           if(_aq&&_aq.answer==='more-coming'&&r.expectedDelivery&&String(r.expectedDelivery).slice(0,10)>=todayISO())return `<div class="qryTag ok" title="${esc(_aq.answeredBy||'')} answered ${_qryWhen(_aq.answeredAt)}: more is still coming${_aq.reply?' — “'+esc(_aq.reply)+'”':''}. See the VA Note.">&#10003; Due ${new Date(r.expectedDelivery).toLocaleDateString('en-GB',{day:'2-digit',month:'short'})}</div>`;
           if(_qryOwed(r)>0&&!['Delivered','In Warehouse','Returned'].includes(r.status)&&!/missing|not arrived/i.test(String(r.issueType||'')))return `<button class="qryAsk" onclick="openQuery('${r.uuid||r.id}')" title="Not an issue — a question for Sarah: is more of this still on the way?">? ask</button>${(typeof jkCancBtn==='function')?jkCancBtn(r):''}`;
           return '';})()}${_ockSaid(r)?'':asinChkTile(r,'sheet')}
       </td>
-      <td><input class="ci ci-num" type="number" value="${r.ship}" onchange="uf('${r.uuid||r.id}','ship',+this.value);debounce('stats',renderStats);" tabindex="-1"></td>
+      <td><input class="ci ci-num" type="number" value="${r.ship}" onchange="ufShipTyped('${r.uuid||r.id}',this)" tabindex="-1">${(parseInt(r.ship)||0)>0&&(parseInt(r.ship)||0)<(parseInt(r.rcvd)||0)?`<div class="expPack" title="${fmt(remainingToShip(r))} of these are still here to send">of ${fmt(r.rcvd)}</div>`:''}</td>
       <td style="padding:4px;">
         ${(()=>{
           const segs=normaliseSegments(r);
@@ -251,13 +251,13 @@ function renderPrepRows(data){
           // A subtle "undo this batch" control — reads as a deliberate action, not
           // an error. Muted by default, turns red only on hover.
           const undoBtn=(s)=>`<button onclick="undoSegment('${r.uuid||r.id}','${s.shipId}','${s.date||''}',${s.units||0})" title="Undo this batch — return ${s.units} ${unitWord(s.units)} to send" style="flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;background:transparent;border:none;color:var(--text3);border-radius:4px;font-size:11px;font-weight:700;cursor:pointer;line-height:1;" onmouseover="this.style.background='var(--btn-red-bg)';this.style.color='var(--btn-red-text)';" onmouseout="this.style.background='transparent';this.style.color='var(--text3)';">↺</button>`;
-          const unitBadge=(n)=>`<span style="flex-shrink:0;font-family:var(--mono);font-size:9px;font-weight:800;color:var(--accent);background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.25);border-radius:8px;padding:0 6px;line-height:1.5;white-space:nowrap;">${n} ${unitWord(n)}</span>`;
+          const unitBadge=(n)=>`<span style="flex-shrink:0;font-family:var(--mono);font-size:9px;font-weight:800;color:var(--accent);background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.28);border-radius:8px;padding:0 4px;line-height:1.5;white-space:nowrap;" title="${n} ${unitWord(n)} on this shipment">&times;${n}</span>`;
           if(segs.length>1){
             // Split across shipments: stack each FBA ID as its own chip. The unit
             // badge matters here — it shows how the units divide across shipments.
             return `<div style="display:flex;flex-direction:column;gap:4px;">${
-              segs.map(s=>`<div style="display:flex;align-items:center;gap:6px;background:var(--bg3);border:1px solid var(--border2);border-radius:6px;padding:2px 4px 2px 8px;">
-                <span style="font-family:var(--mono);font-size:10px;font-weight:800;color:var(--text);word-break:break-all;line-height:1.3;flex:1;min-width:0;">${s.shipId}</span>
+              segs.map(s=>`<div style="display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 3px;background:var(--bg3);border:1px solid var(--border2);border-radius:6px;padding:2px 3px;">
+                <span style="font-family:var(--mono);font-size:10px;font-weight:800;color:var(--text);white-space:nowrap;line-height:1.3;flex:1 0 100%;text-align:center;">${s.shipId}</span>
                 ${unitBadge(s.units)}
                 ${undoBtn(s)}
               </div>`).join('')
@@ -267,8 +267,8 @@ function renderPrepRows(data){
             // One batch: a clean chip with an editable ID and a subtle undo. No unit
             // count here — it's identical to the Shipped Qty column, so it's just noise.
             const s=segs[0];
-            return `<div style="display:flex;align-items:center;gap:6px;background:var(--bg3);border:1px solid var(--border2);border-radius:6px;padding:2px 4px 2px 8px;">
-              <span style="font-family:var(--mono);font-size:10px;font-weight:700;color:${r.shipId?'var(--text)':'var(--text3)'};word-break:break-all;white-space:normal;line-height:1.4;cursor:text;flex:1;min-width:0;"
+            return `<div style="display:flex;align-items:center;gap:2px;background:var(--bg3);border:1px solid var(--border2);border-radius:6px;padding:3px 2px 3px 5px;">
+              <span style="font-family:var(--mono);font-size:10px;font-weight:700;color:${r.shipId?'var(--text)':'var(--text3)'};white-space:nowrap;line-height:1.4;cursor:text;flex:1;min-width:0;"
                 onclick="editShipIdInline('${r.uuid||r.id}',this)" title="Click to edit shipment ID">${r.shipId||'—'}</span>
               ${undoBtn(s)}
             </div>`;
@@ -1086,13 +1086,13 @@ function renderAmzBanner(){
   const el=document.getElementById('amzDelBanner');if(!el)return;
   const _Rall=_amzDelRows(),_R=_Rall.filter(r=>!_ocAsked(r)),nJ=_Rall.length-_R.length,n=_R.length,nL=_R.filter(r=>r.resolution.amzDelivered.kind==='leftover').length,nA=n-nL;
   if(!n){if(_amzFilterActive){_amzFilterActive=false;}el.innerHTML='';return;}
-  el.innerHTML=`<div class="nbBanner" style="border-color:rgba(34,211,238,.5);">
+  el.innerHTML=`<div class="nbBanner" style="border-color:rgba(245,158,11,.5);">
     <div class="nbTop">
-      <span class="nbDot" style="color:#22d3ee;">&#9679;</span>
+      <span class="nbDot" style="color:var(--accent);">&#9679;</span>
       <b>${[nA?`${nA} order${nA===1?'':'s'} Amazon say ${nA===1?'was':'were'} delivered but ${nA===1?'is':'are'}n\u2019t fully booked in`:'',
-           nL?`${nL} row${nL===1?'':'s'} booked in but never sent`:''].filter(Boolean).join(' · ')}</b>${nJ?`<span class="nbSub" style="color:#22d3ee;">${fmt(nJ)} more with Jack &mdash; he is checking every order</span>`:''}
-      <span class="nbSub">check the shelves &mdash; if it is here, book it in or send it. If it is not, press the red <b style="color:#f87171;">Not here</b> button in the Issues column of the row</span>
-      <button class="nbGo" style="background:rgba(34,211,238,.18);border-color:rgba(34,211,238,.5);color:#22d3ee;" onclick="toggleAmzFilter()">${_amzFilterActive?'Show everything':'Show just those'}</button>
+           nL?`${nL} row${nL===1?'':'s'} booked in but never sent`:''].filter(Boolean).join(' · ')}</b>${nJ?`<span class="nbSub" style="color:var(--accent);">${fmt(nJ)} more with Jack &mdash; he is checking every order</span>`:''}
+      <span class="nbSub">Check the shelves. Not there? Press the red <b style="color:#f87171;">Not here</b> on its row</span>
+      <button class="nbGo" style="background:rgba(245,158,11,.16);border-color:rgba(245,158,11,.5);color:var(--accent);" onclick="toggleAmzFilter()">${_amzFilterActive?'Show everything':'Show just those'}</button>
     </div></div>`;
 }
 /* Jack, 9 Sep: "we don't need a Found it button. If Becki finds the stock she
@@ -1321,6 +1321,7 @@ function _amzClaimUnits(r){return _amzClaimParts(r).claim;}
 async function amzMissingDone(rid,money){
   const r=_rowById(rid);if(!r||!r.resolution)return;
   const now=new Date().toISOString();
+  const _snB=_snapTake(r,_SNAP_COUNT.concat(_SNAP_LABEL)),_snP=_snapPrevRes(r);   /* b713: so Undo puts the units back too */
   const _cp=_amzClaimParts(r),owe=_cp.claim,_cpx=_cp.cx;   /* b661/b662: the claim, plus what Amazon cancelled */
   const ch=r.resolution.chase||{path:'never-arrived',step:'',due:'',log:[]};
   ch.log=(ch.log||[]).concat([{at:now,by:_who(),what:`Sorted with Amazon — refund or reimbursement raised${owe?` · ${owe} unit${owe===1?'':'s'} written off`:''}`}]);
@@ -1337,6 +1338,7 @@ async function amzMissingDone(rid,money){
      coming, so they stop being owed — otherwise the row resurfaces forever. */
   if(owe+_cpx>0)r.cancelledQty=(parseInt(r.cancelledQty)||0)+owe+_cpx;
   try{_statusFollowsStock(r);if(/^Late/.test(String(r.transitAction||'')))r.transitAction='';}catch(e){}
+  r.resolution.closeSnap={v:1,at:now,by:_who(),before:_snB,after:_snapTake(r,_SNAP_COUNT),prev:_snP};
   r._dirty=true;
   try{await _mustSave(r);}catch(e){toast('Didn\u2019t save — nothing was recorded','er');return;}
   logAudit('Amazon missing sorted',`${r.sku||r.asin||''} — ${money==='in'?'money received':money==='refused'?'written off, no refund':'refund raised, waiting on the money'} — ${_who()}`);
@@ -1575,6 +1577,26 @@ function ufRcvdTyped(id,rid,exp,el,sure){
   uf(id,'rcvd',v);if((parseInt(r.rcvd)||0)!==v){r._rcvdAdd=hadAdd;r._rcvdTo=hadTo;}   /* refused: forget it */
   updateDiffCell(rid,v,exp);debounce('stats',renderStats);
 }
+/* b713: Expected took a blank as 0 (the row dropped off In Transit), and −7 and 2.7 as they were */
+function ufExpTyped(id,rid,el){
+  const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));if(!r)return;
+  const raw=String(el.value||'').trim(),was=parseInt(r.exp)||0;
+  if(!/^\d{1,6}$/.test(raw)||!(+raw>0)){el.value=was;toast(`Expected is still ${was}. Type a whole number, 1 or more.`,'er');return;}
+  uf(id,'exp',+raw);updateDiffCell(rid,parseInt(r.rcvd)||0,+raw);debounce('stats',renderStats);
+}
+/* b713: emptying or changing Shipped Qty took units off a real shipment with no question. Units on a shipment come off
+   with ↺, which asks first and puts everything else right with it. */
+function ufShipTyped(id,el){
+  const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));if(!r)return;
+  const raw=String(el.value||'').trim(),was=parseInt(r.ship)||0,out=_sentOut(r),put=()=>{el.value=was;};
+  if(raw!==''&&!/^\d{1,6}$/.test(raw)){put();toast(`Shipped is still ${was}. Type a whole number.`,'er');return;}
+  const v=+raw||0;if(v===was)return;
+  if(out>0&&v===0){put();undoSentToAmazon(id);return;}
+  if(normaliseSegments(r).length>1){put();toast('This row is on more than one shipment. Use ↺ next to the one that is wrong.','er');return;}
+  const go=()=>{const x=rows.find(y=>y.uuid===String(id)||String(y.id)===String(id));if(!x)return;uf(id,'ship',v);renderPrep();debounce('stats',renderStats);};
+  if(out>0){put();showConfirm(`Change ${out} to ${v} on ${r.shipId||'this shipment'}?`,`${r.sku||r.asin||''} will say ${v} went out. The Shipments page changes with it.`,go,{icon:'✎',ok:`Yes, ${v} went`,cancel:'No, go back'});return;}
+  go();
+}
 function uf(id,field,val){
   const r=rows.find(x=>x.uuid===String(id)||String(x.id)===String(id));
   if(!r)return;
@@ -1595,10 +1617,14 @@ function uf(id,field,val){
   }
   /* the 48-hour part-arrival clock reads this: when did the count last move */
   if(field==='rcvd'&&(parseInt(val)||0)!==(parseInt(r.rcvd)||0))r.rcvdAt=new Date().toISOString();
+  if(field==='rcvd')_segUpClear(r);   /* b713: a person has counted it now */
   if(field==='rcvd'&&typeof _pcSoon==='function')_pcSoon(r);   /* b683: the part still coming may be in now */
   /* booking anything in moves an In-Transit row to In Warehouse — the same as the count-in popup */
   if(field==='rcvd'&&(parseInt(val)||0)>0&&['In-Transit','Not Arrived','Delivered'].includes(r.status||'')){
     r.status='In Warehouse';try{const _sel=document.querySelector('#row-'+r.id+' select.stSel, #row-'+r.id+' td select');if(_sel)_sel.value='In Warehouse';}catch(e){}}
+  /* b713: a count corrected to 0 stayed In Warehouse, so a late order dropped off the late list and nobody chased it */
+  if(field==='rcvd'&&(parseInt(val)||0)===0&&(parseInt(r.rcvd)||0)>0&&r.status==='In Warehouse'&&_sentOut(r)===0&&_dueUnits(r)>0){
+    r.status='In-Transit';try{const _sel=document.querySelector('#row-'+r.id+' td select');if(_sel)_sel.value='In-Transit';}catch(e){}}
   if(field==='rcvd'&&r.resolution&&r.resolution.amzDelivered&&!r.resolution.amzDelivered.done&&r.resolution.amzDelivered.kind!=='leftover'){
     const _owe=Math.max(0,(parseInt(r.exp)||0)-(parseInt(val)||0)-(parseInt(r.cancelledQty)||0));
     if(_owe===0){r.resolution.amzDelivered.done={by:_who(),at:new Date().toISOString(),how:'found'};
@@ -1629,7 +1655,20 @@ function uf(id,field,val){
   }
   r._dirty=true;
   r._srch=null;
-  debounce('save_'+id,()=>{saveRow(r);},300);
+  debounce('save_'+id,()=>{_ufSave(r);},300);
+}
+/* b713: a cell that did not save kept showing the new number, so it looked saved and vanished on the next refresh. It goes
+   back to what is really saved and says so. A note is left as typed: it is the only copy. */
+async function _ufSave(r){
+  const typed={notes:r.notes,vaNote:r.vaNote},ok=await saveRow(r);
+  if(ok!==false)return true;
+  try{await _saveIdle(r);}catch(e){}
+  const cur=r.uuid?rows.find(x=>x.uuid===r.uuid)||r:r;
+  if(!_rowBackToSaved(cur))return false;
+  const kept=['notes','vaNote'].filter(k=>String(typed[k]||'')!==String(cur[k]||''));kept.forEach(k=>{cur[k]=typed[k];});
+  renderPrep();try{renderStats();}catch(e){}
+  toast(`Not saved: ${cur.sku||cur.asin||'this row'} is back to ${parseInt(cur.rcvd)||0} received, ${parseInt(cur.ship)||0} shipped. ${kept.length?'Your note is still there but not saved. ':''}Try again when the badge says Synced.`,'er');
+  return false;
 }
 
 /* Search filters on every keystroke, instantly. The row data is all in memory,
@@ -1778,6 +1817,9 @@ function applyPrepSearch(){
     nm.innerHTML=`<td colspan="18">${prepEmptyState()}</td>`;
     nm.style.display='';
   }else if(nm){nm.style.display='none';}
+  if(_prevFocusTr)_prevFocusTr.classList.remove('row-focus');if(_prevFocusTd)_prevFocusTd.classList.remove('cell-focused');
+  _prevFocusTr=null;_prevFocusTd=null;focusRow=-1;focusCol=-1;   /* b713: row 3 of the last search is not row 3 of this one */
+  if(_selectedIds.size)updateBulkUI();
 }
 function updatePrepSearchUI(){}
 /* the account list is whatever is actually on the sheet — never a hard-coded
@@ -1831,6 +1873,7 @@ function prepShowEverything(){
   if(_issuesFilterActive)toggleIssuesFilter();
   if(_lateFilterActive)toggleLateFilter();
   if(_ssFilterActive)toggleSubSaveFilter();
+  _amzFilterActive=false;   /* b713 */
   const st=document.getElementById('prepStF');if(st)st.value='';
   const ac=document.getElementById('prepAcctF');if(ac)ac.value='';
   const q=document.getElementById('prepSrch');if(q)q.value='';
@@ -2320,6 +2363,19 @@ function _acFlagDone(r){
   const cl=(typeof claims!=='undefined'?claims:[]).filter(c=>c&&(c.prepRowId===rid||c.prepRowId===r.id));
   return cl.length>0&&cl.every(c=>c.cst==='Resolved'||c.cst==='Closed');
 }
+/* b713 (Jack, 28 Dec: "what are these and what do they do — can we improve them, think about what is easy to do").
+   A plane and a tick, 18px, no words, both always there. Now one button that says the next step and how many:
+   nothing in yet = "All 4 in" · some in = "+3 in", and "Send 1" for what is here · all in = "Send 4". Same two actions
+   underneath (doAllArrived, doAllShipped), so every question and Undo they already ask still happens. */
+function nextCell(r){
+  if(r.archived)return '';
+  const id=_ocJs(r.uuid||r.id),due=_dueUnits(r),got=parseInt(r.rcvd)||0,out=segmentsSentTotal(r);
+  const owe=Math.max(0,due-got),left=got>0?remainingToShip(r):0,b=[];
+  if(owe>0&&r.status!=='Sent to Amazon')b.push(`<button class="nxB in" onclick="doAllArrived('${id}')" title="${got?`The other ${fmt(owe)} have turned up: books them in`:`Everything turned up: books all ${fmt(due)} in`}. Only some of them? Type the number under Qty Received. You can undo it.">${got?`+${fmt(owe)} in`:`All ${fmt(owe)} in`}</button>`);
+  if(left>0)b.push(`<button class="nxB go" onclick="${out>0?'sendMore':'doAllShipped'}('${id}')" title="Put the ${fmt(left)} that are here on a shipment. It asks for the shipment ID.">Send ${fmt(left)}</button>`);
+  if(owe===0&&got>0&&!out&&r.status==='In Warehouse')b.push(`<button class="nxU" onclick="doAllArrived('${id}')" title="Booked in by mistake? Puts it back to 0 received. It asks first.">undo in</button>`);
+  return b.join('')||`<span class="nxD" title="Nothing left to do on this row">${out>0?'Sent':'&mdash;'}</span>`;
+}
 function acHold(r){
   if(!r||r.archived)return 'already archived';
   const A=_acAccounted(r),rcv0=parseInt(r.rcvd)||0;
@@ -2345,6 +2401,10 @@ function acHold(r){
   if(!exp||!shp)return 'quantities not filled in';
   if(exp!==rcv||rcv!==shp)return `numbers do not match — ${exp} expected, ${rcv} received, ${A.shp} shipped`
     +(A.away?`, ${A.away} under another SKU`:'')+(A.held?`, ${A.held} held back`:'');
+  /* b713 (Jack, 28 Dec: "has that gone?"): 3 Philips heads marked sent were on no Amazon shipment, and the row was
+     about to clear itself that night. Nothing leaves the sheet while Amazon's copy of the shipment is short of it. */
+  const _na=typeof notOnAmazon==='function'?notOnAmazon(r):0;
+  if(_na)return `${_na} not on Amazon’s shipment. Check the shelf`;
   /* a row closed off with everything gone elsewhere has no send of its own — it
      finished when it was settled */
   const m=sentMoment(r)||((allAway&&r.resolution&&r.resolution.settled&&r.resolution.settled.at)?new Date(r.resolution.settled.at):null);
@@ -2420,6 +2480,7 @@ async function acSweep(manual){
     if(tr)busy.add(tr.id.replace('row-',''));
     (typeof getSelectedRows==='function'?getSelectedRows():[]).forEach(id=>busy.add(String(id)));
   }catch(e){}
+  try{await shipPastLoad();}catch(e){}
   const go=acReady().filter(r=>!busy.has(String(r.id))&&!busy.has(String(r.uuid)));
   if(!go.length){if(manual)toast('Nothing is ready to clear yet');return;}
   const ids=[];
@@ -2481,6 +2542,7 @@ function acPaintChip(){
   const b=document.getElementById('showReadyBtn');if(!b)return;
   const n=acReady().length;
   b.textContent=_readyFilterActive?`Ready to clear ${n} ✓`:`Ready to clear ${n}`;
+  b.style.display=(n||_readyFilterActive)?'':'none';   /* b713: a button that says 0 is only in the way */
   b.style.background=_readyFilterActive?'rgba(74,222,128,.32)':'rgba(74,222,128,.13)';
   b.style.borderColor=_readyFilterActive?'#4ade80':'rgba(74,222,128,.4)';
   b.title=AC.on
@@ -2701,6 +2763,7 @@ async function doBulkArchive(){
     setSyncStatus('syncing');
     // Mark archived + correct status locally first for instant UI update
     const ids=[];
+    const _was=new Map(sentRows.map(r=>[r,r.status]));
     sentRows.forEach(r=>{
       r.archived=true;
       r.status='Sent to Amazon'; // ensure status is correct before saving
@@ -2718,7 +2781,8 @@ async function doBulkArchive(){
       }
       if(res.error){
         setSyncStatus('error');
-        toast('Archive save failed: '+res.error.message,'er');
+        sentRows.forEach(r=>{r.archived=false;r.status=_was.get(r);});renderPrep();try{renderShipments();renderDashboard();}catch(e){}   /* b713 */
+        toast('Not archived, the rows are back: '+res.error.message,'er');
         if(archiveBtn){archiveBtn.disabled=false;archiveBtn.textContent='🗑 Archive Sent';}
         return;
       }
@@ -2755,7 +2819,8 @@ function removeAndExcludeRow(){
     async()=>{
       const syncId=r.sheetSyncId||((r.sku||'')+'|'+((r.oid||'').trim()||'nooid'));
       if(!_syncExcluded.some(x=>_exId(x)===syncId)){_syncExcluded.push({syncId,sku:r.sku||'',asin:r.asin||'',prod:r.prod||'',oid:(r.oid||'').trim()});await saveSyncExcluded();}
-      try{if(r.uuid)await sb.from('prep_rows').delete().eq('id',r.uuid);}catch(e){console.warn('delete failed',e);}
+      let _dOk=true;try{_dOk=(await deleteRow(r))!==false;}catch(e){_dOk=false;}
+      if(!_dOk){toast('Not removed. Check the connection and try again.','er');return;}
       rows=rows.filter(x=>x!==r);
       editId=null;
       cm('addModal');
@@ -2775,7 +2840,7 @@ function deleteEditRow(){
   showConfirm('Delete this row?',
     `Permanently delete "${r.sku}" from the prep sheet. This cannot be undone.`,
     async()=>{
-      await deleteRow(r);
+      if((await deleteRow(r))===false){toast('Not deleted. Check the connection and try again.','er');return;}   /* b713: it said "Row deleted" either way */
       rows=rows.filter(x=>!((r.uuid&&x.uuid===r.uuid)||String(x.id)===String(editId)||x.uuid===String(editId)));
       editId=null;
       cm('addModal');

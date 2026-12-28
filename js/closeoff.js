@@ -1416,6 +1416,10 @@ function _sfShowsOnShip(r,sid){
 }
 async function approveResolution(rid){
   const r=_rowById(rid);if(!r||!r.resolution)return;
+  /* b713: what Jack's own Undo goes back to — her proposal, with the units as it left them. Taken before anything here moves */
+  let _ap=null;
+  if(r.resolution.state==='proposed'){const pv=JSON.parse(JSON.stringify(r.resolution));delete pv.chase;delete pv.apprSnap;pv._chaseRides=1;
+    _ap={before:_snapTake(r,_SNAP_COUNT.concat(_SNAP_LABEL)),after:null,prev:pv};r.resolution.apprSnap=_ap;}
   r.resolution.state='approved';
   r.resolution.approvedBy=_who();
   r.resolution.approvedAt=new Date().toISOString();
@@ -1430,6 +1434,7 @@ async function approveResolution(rid){
      _after.push(()=>logAudit('Sent to the warehouse to check',`${r.sku||r.asin||''} — ${_st.note}`));}
    else if(_st.changed&&_st.note){_after.push(()=>logAudit('Row settled on approval',`${r.sku||r.asin||''} — ${_st.note}`));}}
   if(_sn)_sn.after=_snapTake(r,_SNAP_COUNT);
+  if(_ap)_ap.after=_snapTake(r,_SNAP_COUNT);
   r._dirty=true;
   try{await _mustSave(r);}catch(e){toast('Didn\'t save — nothing was recorded. Check the connection and try again.','er');try{renderAdmin();renderJack();}catch(e2){}return;}
   _after.forEach(f=>{try{f();}catch(e){}});
@@ -1620,7 +1625,7 @@ function _snapBack(k,v){
 }
 function _snapPrevRes(r){
   if(!r||!r.resolution)return null;
-  const p=JSON.parse(JSON.stringify(r.resolution));delete p.closeSnap;
+  const p=JSON.parse(JSON.stringify(r.resolution));delete p.closeSnap;delete p.apprSnap;
   if(typeof _caseOf==='function'&&_caseOf(r)){delete p.chase;p._chaseRides=1;}
   return p;
 }
@@ -1638,14 +1643,17 @@ function _snapSay(k,from,to){
     return gone.length?`taken off ${gone.join(', ')}`:'';}
   return '';
 }
-async function reopenResolution(rid,skipConfirm){
+/* b713: toJack = Undo on Jack's Done list. An approval goes back to what he approved — her proposal, on his list — not
+   past it to Sarah. An approval from before b713 has no apprSnap and goes back the old way. */
+async function reopenResolution(rid,skipConfirm,toJack){
   const r=_rowById(rid);if(!r)return;
   if(!skipConfirm&&!confirm('Put this back on the follow-up queue?'))return;
   /* Undo used to null the resolution outright, which took the whole chase log
      with it — weeks of "who was contacted, when, what they said" gone behind a
      button that only promised to move the row. The closure is undone; the
      history it was built on is kept and the case simply becomes hers again. */
-  const res=r.resolution||null,sn=res&&res.closeSnap&&res.closeSnap.before&&res.closeSnap.after?res.closeSnap:null;
+  const res=r.resolution||null,_as=toJack&&res&&res.state==='approved'&&res.apprSnap&&res.apprSnap.before&&res.apprSnap.after?res.apprSnap:null;
+  const sn=_as||(res&&res.closeSnap&&res.closeSnap.before&&res.closeSnap.after?res.closeSnap:null);
   const now=new Date().toISOString(),put=[],kept=[];let check='';
   if(sn){
     const moved=_SNAP_COUNT.filter(k=>!_snapSame(k,r[k],sn.after[k]));
@@ -1663,7 +1671,7 @@ async function reopenResolution(rid,skipConfirm){
     if(wa>0&&cx>0){const to=Math.max(0,cx-wa);put.push(`Cancelled ${fmt(cx)} → ${fmt(to)} (the ${fmt(cx-to)} it said went out as ${res.wentAs||'another SKU'})`);r.cancelledQty=to;}
     const bi=_closeBookedIn(r);if(bi)check=`check Qty Received: the close-off booked in ${fmt(bi.n)}`;
   }
-  const line={at:now,by:_who(),what:'Closure undone — back on the queue'+(put.length?' · units put back: '+put.join(', '):'')
+  const line={at:now,by:_who(),what:(_as?'Approval undone — back with Jack to decide':'Closure undone — back on the queue')+(put.length?' · units put back: '+put.join(', '):'')
     +(kept.length?' · changed since the close, left as they are: '+kept.join(', '):'')+(check?' · '+check:'')};
   const wasBecki=!!(res&&res.amzDelivered&&!res.amzDelivered.done);
   if(sn&&('prev' in sn)){
@@ -1686,8 +1694,8 @@ async function reopenResolution(rid,skipConfirm){
   try{const t=Date.parse((res&&(res.approvedAt||res.at))||''),k=String(r.uuid||r.id);
     const js=t?VA_ACTIONS.filter(a=>!a.done&&String(a.rid)===k&&Math.abs(Date.parse(a.at)-t)<120000):[];
     if(js.length){js.forEach(a=>{a.done=true;a.doneBy=_who();a.doneAt=now;a.edited=now;a.detail=(a.detail?a.detail+' · ':'')+'close undone — not needed';});await saveVaActions();}}catch(e){}
-  toast(check?`Reopened — ${check}`:put.length?'Back on the queue — the units it changed are put back':'Back on the queue');
-  logAudit('Closure reopened',`${r.sku||r.asin||''} — ${put.length?'units put back: '+put.join(', '):'no units to put back'}`
+  toast(_as?'Undone — back on your list to decide':check?`Reopened — ${check}`:put.length?'Back on the queue — the units it changed are put back':'Back on the queue');
+  logAudit(_as?'Approval undone':'Closure reopened',`${r.sku||r.asin||''} — ${put.length?'units put back: '+put.join(', '):'no units to put back'}`
     +(kept.length?` · changed since the close, left as they are: ${kept.join(', ')}`:'')+(check?` · ${check}`:''));
   renderAdmin();try{renderDashboard();}catch(e){}try{renderJack();}catch(e){}
 }
@@ -1855,7 +1863,7 @@ function openQtyFix(rid,preset){
 function closeQtyFix(){const el=document.getElementById('qtyFixModal');if(el)el.style.display='none';_qfRid=null;}
 function qfSync(){
   const r=_rowById(_qfRid);if(!r)return;
-  const nv=parseInt((document.getElementById('qfNew')||{}).value);
+  const _qv=String((document.getElementById('qfNew')||{}).value||'').trim(),nv=/^\d{1,5}$/.test(_qv)?parseInt(_qv):NaN;   /* b713: 2.7 went in as 2, and 99999999 was taken */
   const got=parseInt(r.rcvd)||0;
   const h=document.getElementById('qfHint'),go=document.getElementById('qfGo'),msg=document.getElementById('qfMsg');
   const why=((document.getElementById('qfWhy')||{}).value||'').trim();
@@ -1879,7 +1887,7 @@ function qfSync(){
 }
 async function saveQtyFix(){
   const r=_rowById(_qfRid);if(!r)return;
-  const nv=parseInt((document.getElementById('qfNew')||{}).value);
+  const _qv=String((document.getElementById('qfNew')||{}).value||'').trim(),nv=/^\d{1,5}$/.test(_qv)?parseInt(_qv):NaN;
   if(isNaN(nv)||nv<0||nv===(r.exp||0))return;
   const why=((document.getElementById('qfWhy')||{}).value||'').trim();
   const from=r.exp||0;
