@@ -1789,23 +1789,41 @@ function sfSoldOf(p){
    Every pace is units ÷ the days the product could be bought: "4 sold in a week it was empty for
    5 days of" is 2 a day, not 0.6 (Reindeer, 21–25 Oct). Empty days come from the stock-out
    record (stockOuts), kept from the Mon/Thu counts and SellerFuse's last-sold date. */
+/* b714 (Jack, 28 Dec: "we can only go off sales for the days we are actually in stock"): a day is empty when Amazon counted 0 AND nothing
+   sold that day. A day with a sale is never empty (stock in Amazon transfer still sells while the count says 0). Between a full count and a
+   0: empty after the last sale. Between a 0 and a full count: the first half, unless it sold. Days with no daily sales kept (before 6 Nov):
+   the stock-out record and OLD_OUT decide. Judged on 176 product-days: 169 right, the rule before it 138. */
+/* gaps of Aug-Oct 2026 the record never had: units sent = units sold, then no sales until the next box (Sellerfuse, checked 28 Dec) */
+const OLD_OUT={B0H9ZXPSKF:[['2026-09-11','2026-09-16']],B0H9VDRWHP:[['2026-09-18','2026-09-19'],['2026-10-01','2026-10-04']],B0HC1QYSGS:[['2026-09-04','2026-09-07']],B0HKLHHZ47:[['2026-10-27','2026-10-28']],B0HKLF5ZWZ:[['2026-10-27','2026-10-28']],B0H2QTH11G:[['2026-10-30','2026-11-05']],B0H2VNNYTC:[['2026-09-05','2026-10-02']],B0G8R16QMB:[['2026-10-05','2026-10-12']],B0HKJXFFTT:[['2026-10-31','2026-11-03']],B0FR2PVDNP:[['2026-10-28','2026-10-31']],B0HDPK8N3J:[['2026-09-01','2026-09-22']]};
+/* days the record calls empty that sold, or had stock (same check) */
+const OLD_IN={B0GV1QVNYL:[['2026-10-02','2026-10-11']],B0H9VDRWHP:[['2026-10-16','2026-10-16'],['2026-10-26','2026-10-26'],['2026-11-01','2026-11-01']]};
+/* first sale of the lines new in autumn 2026: before it they were not on sale */
+const FIRST_SOLD={B0HKLHHZ47:'2026-10-14',B0HLGZT89R:'2026-10-14',B0HKLF5ZWZ:'2026-10-11',B0HKJXFFTT:'2026-10-13',B0HLB9BRMR:'2026-10-10'};
 function emptyDaysIn(p,days,endISO){
   const a=String(p&&p.asin||'').toUpperCase();if(!a)return 0;
-  const end=endISO||dayISO(),start=addCalDays(end,-(days-1)),seen={};let n=0;
-  /* b631: a day SellerFuse saw a sale on is never empty — an open record the product sold through starts after that
-     sale (Autosol Kit, 30 Oct: "empty since 26 Oct", but it sold 4 more by the 29th) */
-  const ls=(D.settings.sfLastSold||{})[p.asin]||null;
-  (D.settings.stockOuts||[]).forEach(r=>{if(String(r.asin||'').toUpperCase()!==a||r.kind!=='out'||!r.from)return;
-    let f=r.from>start?r.from:start;
-    /* b713: three or more counts of 0 before that sale = a real gap, whatever sold on the day it landed */
-    const gap=!r.to&&ls&&ls>=r.from&&!upliftOf(p)&&((D.settings.amzHist||{})[p.asin]||[]).filter(e=>e[0]>=r.from&&e[0]<ls&&!(e[1]>0)).length>=3;
-    if(!gap&&!r.to&&ls&&ls>=r.from){const f2=addCalDays(ls,1);if(f2>f)f=f2;}const t=(r.to&&r.to<end)?r.to:end;
-    for(let i=0;f<=t&&i<400;i++,f=addCalDays(f,1))if(!seen[f]&&!(gap&&(f===ls||((D.settings.sfDays||{})[f]||{})[a]>0))){seen[f]=1;n++;}});
-  /* b713: the record can miss a gap (Autosol Kit: counted 0 for three weeks, the record said 3 days, so it read 0.3 a day, not 2). Three
-     Amazon counts of 0 in a row are an empty spell too. Only once it is back on sale (a line still empty has its own open record), not for gift lines: those sell on from reserved stock while the count says 0. */
-  if(_liftOn&&atAmz(p)>0&&!upliftOf(p)){const G=D.settings.sfDays||{};let run=[];const end_=()=>{if(run.length>=3)for(let f=run[0]>start?run[0]:start,t=run[run.length-1]<end?run[run.length-1]:end,i=0;f<=t&&i<400;i++,f=addCalDays(f,1))
-      if(!seen[f]&&!(G[f]&&G[f][a]>0)){seen[f]=1;n++;}run=[];};
-    ((D.settings.amzHist||{})[p.asin]||[]).forEach(e=>{if(e[1]>0)end_();else run.push(e[0]);});end_();}
+  const S=D.settings,end=endISO||dayISO(),start=addCalDays(end,-(days-1)),g1=S.sfDays||{},g0=S.sfDaysOld||{};
+  const H=((S.amzHist||{})[p.asin]||[]).slice().sort((x,y)=>String(x[0]).localeCompare(String(y[0])));
+  const has=e=>(+e[1]||0)>0,L=(S.stockOuts||[]).filter(r=>r.kind==='out'&&r.from&&String(r.asin||'').toUpperCase()===a);
+  const sale=d=>{const g=_liftOn?(g1[d]||g0[d]):null;return g?(+g[a]||0):null;};
+  const inL=(X,d)=>_liftOn&&(X[a]||[]).some(r=>r[0]<=d&&r[1]>=d),logged=d=>inL(OLD_OUT,d)||(!inL(OLD_IN,d)&&L.some(r=>r.from<=d&&(!r.to||r.to>=d)));
+  const sold=(f,t)=>{for(let x=f,i=0;x<=t&&i<60;i++,x=addCalDays(x,1))if(sale(x)>0)return true;return false;};
+  const gap=(x,y)=>Math.round((new Date(y+'T12:00:00Z')-new Date(x+'T12:00:00Z'))/864e5);
+  const ls=(S.sfLastSold||{})[p.asin]||null;
+  /* a quiet day between two sales at most 4 days apart, with no full count between, was on sale: throwing those days away made a slow
+     line look fast (Autosol Single asked 107, not 85) */
+  const bridged=d=>{let x=null,y=null;for(let i=1;i<4;i++){const f=addCalDays(d,-i),g=addCalDays(d,i);if(!x&&sale(f)>0)x=f;if(!y&&sale(g)>0)y=g;}
+    return !!x&&!!y&&gap(x,y)<=4&&!H.some(e=>e[0]>x&&e[0]<y&&has(e));};
+  const empty=d=>{
+    const v=sale(d);if(v>0)return false;
+    let P=null,N=null;for(const e of H){if(e[0]<=d)P=e;if(e[0]>=d){N=e;break;}}
+    /* no daily figure: the record, but a line still open there and seen selling later was not empty before that sale */
+    if(v==null||!P)return logged(d)&&!(ls&&d<=ls&&L.some(r=>!r.to&&r.from<=d&&ls>=r.from)&&!H.some(e=>e[0]===d&&!has(e)));
+    if(bridged(d))return false;
+    if(P[0]===d)return !has(P);
+    if(!has(P))return !N||!has(N)||(!sold(addCalDays(P[0],1),d)&&gap(P[0],d)<=Math.ceil((gap(P[0],N[0])-1)/2));
+    return !!N&&!has(N)&&!sold(d,N[0]);
+  };
+  let n=0;for(let d=start,i=0;d<=end&&i<400;i++,d=addCalDays(d,1))if(empty(d))n++;
   return Math.min(n,days);
 }
 /* b666 (Jack, 7 Nov: "sold in last 30 days — was it active / in stock?"): days in stock at Amazon out of the last 30,
@@ -1849,7 +1867,7 @@ function sinceSeason(p,se0,end,W,sell,live){
 let _liftOn=true;   /* the checks switch it off to test the plain sums on made-up sales */
 /* sales a day over the last three whole months it sold in, days in stock only (12 days or more between them) */
 function stockedPace(p){let ym=hubMonth().ym,n=0,ins=0,k=0;if(!ym)return null;
-  for(let i=0;i<4&&k<3;i++){const q=ym.split('-').map(Number),dm=new Date(Date.UTC(q[0],q[1],0)).getUTCDate(),u=hubUnits(p,ym),d=dm-emptyDaysIn(p,dm,ym+'-'+String(dm).padStart(2,'0'));
+  for(let i=0;i<4&&k<3;i++){const q=ym.split('-').map(Number),dm=new Date(Date.UTC(q[0],q[1],0)).getUTCDate(),u=hubUnits(p,ym),f=FIRST_SOLD[p.asin],d=dm-emptyDaysIn(p,dm,ym+'-'+String(dm).padStart(2,'0'))-(f&&f.slice(0,7)===ym?+f.slice(8)-1:0);
     if(u>=4&&d>=5){n+=u;ins+=d;k++;}ym=q[1]===1?(q[0]-1)+'-12':q[0]+'-'+String(q[1]-1).padStart(2,'0');}
   return ins>=12?{d:n/ins,k}:null;}
 /* Jack, 28 Dec: "where there are over 365 days of sales lean on last year" — the same 60 days a year ago that a send now will sell
@@ -1914,16 +1932,16 @@ function sfPace(p,asOf){
      on the 30-day clock */
   const now=atAmz(p),ranOut=now===0||(u7===0&&u30>0);
   if(!xcut&&!pxm&&mBefore!=null&&mBefore>0&&(pace[30]==null||(ranOut&&mBefore/30>pace[30]))){pace[30]=mBefore/30;why='prev30';}
-  if(!xcut&&!pxm&&pace[30]==null&&u30>0)pace[30]=u30/30;   /* nothing better: the plain month, a floor */
+  if(!xcut&&!pxm&&pace[30]==null&&u30>0)pace[30]=u30/Math.max(12,sell[30]||0);   /* nothing better: the month, over its days in stock (12 at least, so one good day is not a pace) */
   const ws=[7,14,30].filter(w=>pace[w]!=null);
   /* b692: not a clean week since Christmas yet — the line's quiet (September) pace, never more than the Christmas one */
   if(!ws.length&&(xcut||pxm)){const q=quietOf(p,asOf)||{src:'share',pct:_xu.noSep},xmas=_raw[14]!=null?_raw[14]:(_raw[7]!=null?_raw[7]:_raw[30]);
     const d=q.src==='zero'?0:q.src==='sep'?(xmas!=null?Math.min(xmas,q.d):q.d):(xmas||0)*q.pct/100;
     return{perDay:d,size:d,base:d,fastW:7,p7:null,p14:null,p30:null,u7,u14,u30,mBefore,empty,sell,spike:false,slow:false,why:'quiet',quiet:q,
       sizeWhy:'',at:s.at,ins:sell[30]};}
-  /* b713: back after a gap. Under 7 days on sale in 30: the old stocked pace counts as one week, each day on sale as itself
+  /* b713, b714 (was 7: at 7 to 11 days the sales were shared over all 30): back after a gap. Under 12 days on sale in 30: the old stocked pace counts as one week, each day on sale as itself
      (6 Always Size 2 landing took its send from 112 to 52) */
-  const _bk=(_liftOn&&!_xu&&!asOf&&(sell[30]||0)<7&&(now>0||u30>0))?stockedPace(p):null,_mix=_bk?Math.min(_bk.d,(_bk.d*7+u30)/(7+(sell[30]||0))):0;
+  const _bk=(_liftOn&&!_xu&&!asOf&&(sell[30]||0)<12&&(now>0||u30>0))?stockedPace(p):null,_mix=_bk?Math.min(_bk.d,(_bk.d*7+u30)/(7+(sell[30]||0))):0;
   if(!ws.length){if(!(_mix>0))return null;pace[30]=_mix;ws.push(30);}
   let fastW=ws[0];ws.forEach(w=>{if(pace[w]>pace[fastW])fastW=w;});
   const fast=pace[fastW];
@@ -2609,18 +2627,20 @@ function quietOf(p,iso){
   /* a line first sent in after the 1st did not sell the whole month (Decaf Hamper: first send 23 Sep, 1 sold) — no figure */
   let first=null;(typeof lavShipments!=='undefined'?lavShipments:[]).forEach(x=>{if(x&&x.asin===p.asin&&x.date){const d=String(x.date).slice(0,10);if(!first||d<first)first=d;}});
   const n0=n;if(first&&first>ym+'-01')n=null;
-  if(n!=null&&n>0){const q=ym.split('-').map(Number),dm=new Date(Date.UTC(q[0],q[1],0)).getUTCDate();
+  /* b714: over the days it could be bought, never the whole month (Hot Chocolate Hamper: 68 in September, sold out for 9 days of it) */
+  const inS=(y,m)=>{const t=new Date(Date.UTC(y,m,0)).getUTCDate();return Math.max(10,t-emptyDaysIn(p,t,y+'-'+String(m).padStart(2,'0')+'-'+t));};
+  if(n!=null&&n>0){const q=ym.split('-').map(Number),dm=inS(q[0],q[1]);
     /* b696 (Jack, 13 Dec: "use August and September to predict January", "lean on the side of caution"):
        the month before counts too — whichever of the two sold faster, for a line selling all of both */
     const pq=q[1]===1?[q[0]-1,12]:[q[0],q[1]-1],pym=pq[0]+'-'+String(pq[1]).padStart(2,'0');let pn=null;
     if(!first||first<=pym+'-01'){try{pn=hubUnits(p,pym);}catch(e){}}
-    const pdm=new Date(Date.UTC(pq[0],pq[1],0)).getUTCDate();
+    const pdm=inS(pq[0],pq[1]);
     if(pn!=null&&pn/pdm>n/dm)return{src:'sep',d:pn/pdm,n:pn,ym:pym};
     return{src:'sep',d:n/dm,n,ym};}
   /* new this autumn (n0: it was already selling before that month began): the month after the quiet month, by the days it could be bought (from the first send + the trip) */
   {const q=ym.split('-').map(Number),y=q[1]===12?q[0]+1:q[0],m=q[1]===12?1:q[1]+1,oy=y+'-'+String(m).padStart(2,'0'),dm=new Date(Date.UTC(y,m,0)).getUTCDate(),last=oy+'-'+String(dm);
     let on=null;try{on=hubUnits(p,oy);}catch(e){}
-    if(on>0&&first&&last<dayISO()){const from=n0>0?oy+'-01':workDaysAfter(first,primeSet()),a=from>oy+'-01'?Math.min(dm,(+from.slice(8))-1):0;
+    if(on>0&&first&&last<dayISO()){const from=FIRST_SOLD[p.asin]||(n0>0?oy+'-01':workDaysAfter(first,primeSet())),a=from>oy+'-01'?Math.min(dm,(+from.slice(8))-1):0;
       const ins=from>last?0:dm-a-emptyDaysIn(p,dm-a,last);
       if(ins>=10)return{src:'sep',d:on/ins,n:on,ym:oy};}}
   return{src:'share',pct:u.noSep,ym};
@@ -16882,7 +16902,7 @@ const API={go,render:paint,boot,__needOf:p=>needOf(p),__suggestFor:p=>suggestFor
   undeclareShort,openRepl,saveRepl,damagedLines,dmgEnd,usedIn,usedInBadge,usedInPop,usedInShut,usedInAdd,usedInAddAll,coverSet,coverDaysOf,rsAlso,estCogOf,diaryRun,diaryHtml,diaryMd,diaryCause,diaryOpen:v=>{_dryOpen=!!v;},__dry:()=>_dry,__D:()=>D,__lift:v=>{_liftOn=!!v;},__planComponents:()=>planComponents(),hubSlim,__hubGet:()=>hubGet(),rsPicked,refreshShared,reloadData,buySpare,learnLead,routeDaysFor,lostNow,lostSoon,realLayers,buyGroups,lastPaid,onWorkDay,etaState,byWorkDay,__tickOf:tickOf,rtChange,checkStockSafety,__save:()=>save(),__remRpc:()=>_remRpc,__setRemRpc:v=>{_remRpc=v;},settleIssue,sheetSays,relinkOrphans,openSheetDiff,mergeIntoSheetLine,dropDiffLine,cancelDiffLine,ackDiffLine,sheetDiffItems,__persist:()=>persist(),__pushNow:()=>pushNow(),__PURCH:()=>PURCH,__prefsMerge:_prefsMerge,__savePrefs:()=>savePrefs(),__saveState:()=>saveState(),__prefsBase:()=>_prefsBase,__setPrefsBase:v=>{_prefsBase=v;},__ack:()=>ACK,__hubTest:raw=>{const keep=HUB;try{const sum=()=>JSON.stringify({o:HUB.order,n:HUB.order.map(ym=>HUB.months[ym].rows),u:HUB.order.map(ym=>Object.keys(HUB.months[ym].by).sort().map(a=>a+':'+HUB.months[ym].by[a].units)),all:hubAll()});hubIngest(JSON.parse(JSON.stringify(raw)),false);const a=sum();hubIngest(JSON.parse(JSON.stringify(hubSlim(raw))),true);const b=sum();return{same:a===b,full:JSON.stringify(raw).length,slim:JSON.stringify(hubSlim(raw)).length};}finally{HUB=keep;}},allProducts:()=>D.products,acOnly,supplierIssues,logSupplierIssue,setSupplierIssueField,rcvThatsIt,shortLines,showReview,ghostAllocs,staleDupes,dropDupes,dropOneDupe,dupKeepAll,dupTwin,nameClose,typoOf,openFixLinks,fxFind,fxPick,fxClear,fxSaveAll,buyToggle,revToggle,shipOvConfirm,repairAllocLinks,healthCheck,fixHealth,setSupplierMode,knownSuppliers,dlvArrived,dlvArrivedOrder,dlvPast,openAtAmz,amzParse,amzSave,amzMode,amzGridSum,sold60,openOrderPlan,atAmz,
   hubLoad,hubRefresh,openHubReview,hbFind,hbPick,hbSkip,hbUnskip,hbSaveAll,hubMonth,ymName,hubClashes,
   sortCol,amzWhen,amzNow,localDT,ukDT,ukStamp,whenTxt,amzUnlock,amzLocked,amzSfLast,copyAsin,copyAsinChip,shelfWalk,shareParts,upliftOf,nextCog,lavShipList,lavShipInfo,amzIn,atAmzAll,sentSince,amzDry,openUseIn,saveUseIn,rsSet,rsQty,rsClear,rsDrop,rsFind,setLead,reorderIn,replenQty,openKilled,revivePurchLine,openMerge,mergeIntoTwin,mergeKeepBoth,restockPlanMulti,rsLogAll,rsToggle,rsToggleTbl,supFind,supToggleAll,alFind,alPick,alKey,openDeliveries,dlvSum,dlvPickOrder,dlvReceive,receiveRow,openReceive,rcvPreview,rcvConfirm,rcvShowDmg,rcvDmgBump,rcvSet,rcvFromCases,rcvCqTyped,dlvCs,dlvCsIn,ordCsIn,__cpBuyCases:(n,cq)=>_cpBuyCases(n,cq),__cpSuppliers:c=>_cpSuppliers(c),__casesTxt:(n,cq)=>casesTxt(n,cq),rcvBump,ofFind,ofToggleBiz,ofCopy,clearNote,openNotes,toggleHist,ack,ackClear,compOptions,setCol,setPref,
-  __setAlloc:(p,a)=>setAlloc(p,a),fixOverRem,acPick,pickDraw,__pickRows:pickRows,__tickIn:tickIn,lastBuy,woList,acSnoozeMenu,acSnoozeTo,acDone,acPause,acUnpause,acDate,acDateSet,psSave,__plRow:p=>plAmazonRow(p),sfApplyFromRun,sfFillDays,sfApplySalesRun,__refreshShared:refreshShared,__sfSalesInto:_sfSalesInto,sfShipPreset,setPlanSeason,planSeasonOf,setCompSupplier,sendUrgency,lossOfRows,lossLine,profitSrcOf,fbaCalDays,priceOf,acCopySend,acCopyBuy,acJump,sfPace,safetyFor,emptyDaysIn,stockAt,stockLedger,vHealth,coverDaysOf,isWorkDay,workDaysAfter,fbaLearn,primeDays,primeSet,copyAsin,prodLine,sfPace,profitOf,acUkMissing,__plData:()=>plData(),__prodByAsin:a=>_prodByAsin(a),__booted:()=>_booted,shipCheck,shipConsume,shipRestore,extraPlan:(a,u)=>extraPlan(a,u).map(x=>({name:x.name,qty:x.qty,cost:x.cost})),bookExtraForBuild,shipExtra,supplierAsks,leadApplyAll,leadSuggest,noteOverSent,overSentFor,settleOverSent,openOverSent,noteOverride,lavShipSplit,lossSet,lsRecord,lsPickList,lsPick,lsRecPrev,lsRecSave,lsFound,lsCsv,cntSet,cntPrev,cntSave,cntSaveAll,cntUndo,cntNote,cmOpen,cmClose,cmIn,cmStep,cmZero,cmWhy,cmNote,cmKey,cmMove,cmSave,stockValueNow,__REC:()=>REC,plSet,setPlanDemand,plUnskip,toggleProdTime,setProdTime,plSkip,setRouteGroup,shortMore,openPlanRow,rsDate,rsGoalMode,wlTick,wlUntick,wlWho,ppGo,buySkipSet,ovModel,acSnooze,acUnsnooze,build:()=>BUILD,copyBuyList,lavLateCount,lavLateList,rsCopyList,
+  __setAlloc:(p,a)=>setAlloc(p,a),fixOverRem,acPick,pickDraw,__pickRows:pickRows,__tickIn:tickIn,lastBuy,woList,acSnoozeMenu,acSnoozeTo,acDone,acPause,acUnpause,acDate,acDateSet,psSave,__plRow:p=>plAmazonRow(p),__emptyDays:(p,n,e)=>emptyDaysIn(p,n,e),sfApplyFromRun,sfFillDays,sfApplySalesRun,__refreshShared:refreshShared,__sfSalesInto:_sfSalesInto,sfShipPreset,setPlanSeason,planSeasonOf,setCompSupplier,sendUrgency,lossOfRows,lossLine,profitSrcOf,fbaCalDays,priceOf,acCopySend,acCopyBuy,acJump,sfPace,safetyFor,emptyDaysIn,stockAt,stockLedger,vHealth,coverDaysOf,isWorkDay,workDaysAfter,fbaLearn,primeDays,primeSet,copyAsin,prodLine,sfPace,profitOf,acUkMissing,__plData:()=>plData(),__prodByAsin:a=>_prodByAsin(a),__booted:()=>_booted,shipCheck,shipConsume,shipRestore,extraPlan:(a,u)=>extraPlan(a,u).map(x=>({name:x.name,qty:x.qty,cost:x.cost})),bookExtraForBuild,shipExtra,supplierAsks,leadApplyAll,leadSuggest,noteOverSent,overSentFor,settleOverSent,openOverSent,noteOverride,lavShipSplit,lossSet,lsRecord,lsPickList,lsPick,lsRecPrev,lsRecSave,lsFound,lsCsv,cntSet,cntPrev,cntSave,cntSaveAll,cntUndo,cntNote,cmOpen,cmClose,cmIn,cmStep,cmZero,cmWhy,cmNote,cmKey,cmMove,cmSave,stockValueNow,__REC:()=>REC,plSet,setPlanDemand,plUnskip,toggleProdTime,setProdTime,plSkip,setRouteGroup,shortMore,openPlanRow,rsDate,rsGoalMode,wlTick,wlUntick,wlWho,ppGo,buySkipSet,ovModel,acSnooze,acUnsnooze,build:()=>BUILD,copyBuyList,lavLateCount,lavLateList,rsCopyList,
   setUplift,upliftCfg,upliftOf,upliftNote,demandBetween,daysCovered,quietOf,upTodayIn,upSeasonEnd,upQuietYM,
   ovReasons:()=>OV_REASONS.map(r=>[r[0],r[1]]),
   cm:id=>cm(id),om:id=>om(id),__onOrder:o=>onOrder(o),
