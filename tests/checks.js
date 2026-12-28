@@ -6704,7 +6704,7 @@ window.PrepChecks=(function(){
   };
   S['b713: Ordered stays ticked when another part joins the order']=async()=>{
     goPage('lavarion');LV3.go('overview');await wait(120);const D=()=>LV3.__D().settings,keep=structuredClone(D().wlAck||{}),td=ukDayISO(),put=o=>{D().wlAck=o;LV3.render();};
-    const btns=()=>[...document.querySelectorAll('#lav3View button')].map(b=>(b.getAttribute('onclick')||'').match(/LV3\.acDone\('(done_[^']+)','([^']+)'\)/)).filter(Boolean);
+    const btns=()=>[...document.querySelectorAll('#lav3View button')].map(b=>(b.getAttribute('onclick')||'').match(/LV3\.ac(?:Done|Mark)\('(done_[^']+)','([^']+)'\)/)).filter(Boolean);
     try{put({});await wait(120);const m=btns().find(x=>x[2].split('.').length>1);ok(m,'an order with two parts or more is on the list');
       const ids=m[2].split('.'),k=m[1],ask=()=>btns().filter(x=>x[1]===k).map(y=>y[2].split('.')).sort((a,b)=>b.length-a.length)[0]||[];
       LV3.acDone(k,ids[0]);await wait(120);ok(D().wlAck[k].ids[ids[0]],'the tick is kept for the part');ok(!ask().includes(ids[0])&&ask().length===ids.length-1,'only the other parts still ask, at once');
@@ -7013,6 +7013,27 @@ window.PrepChecks=(function(){
       if(n!==1||G.sfDaysOld[iso(40)][A]!==3)throw new Error('one day, 3 units, expected; got '+n+' '+JSON.stringify(G.sfDaysOld));
       if(JSON.stringify(G.sfDays)!==keep)throw new Error('it changed the days PLUB keeps itself');
     }finally{if(o)G.sfDaysOld=o;else delete G.sfDaysOld;}
+  };
+  S['b716: Mark ordered — untick one, order fewer of another, the rest still asks']=async()=>{
+    goPage('lavarion');LV3.go('overview');await wait(200);const D=()=>LV3.__D().settings,keep=structuredClone(D().wlAck||{});
+    const find=()=>[...document.querySelectorAll('#lav3View button')].map(b=>(b.getAttribute('onclick')||'').match(/LV3\.acMark\('(done_[^']+)','([^']+)'\)/)).filter(Boolean);
+    try{D().wlAck={};LV3.render();await wait(200);const m=find().find(x=>x[2].split('.').length>2);if(!m)return;const k=m[1],ids=m[2].split('.');
+      LV3.acMark(k,m[2]);let R=[...document.querySelectorAll('.mkRow')];eq(R.length,ids.length,'every part is on the tick list');ok(R.every(r=>r.querySelector('[type=checkbox]').checked),'all ticked to start');
+      const L=LV3.__plData().byComp[ids[0]],i0=R[0].querySelector('.inp'),half=Math.max(1,Math.floor(+i0.value/2)),want=half*(+i0.dataset.c),full=L.buyQty;
+      i0.value=half;R[1].querySelector('[type=checkbox]').checked=false;document.getElementById('cfOk').click();await wait(200);
+      const T=D().wlAck[k].ids;ok(!T[ids[1]],'the unticked part is not marked');ok(T[ids[2]]&&!T[ids[2]].part,'the third is ordered in full');
+      if(want<full*.95){eq(T[ids[0]].part,want,'the smaller amount is kept');const left=(find().find(x=>x[1]===k)||[,,''])[2].split('.');ok(left.includes(ids[1])&&!left.includes(ids[2]),'the unticked part still asks, the ordered one does not');
+        if(T[ids[0]].q){const n=(LV3.__plData().byComp[ids[0]]||{}).buyQty||0;ok(n<full,'what is still asked for goes down: '+full+' to '+n);LV3.acUnpart(k,ids[0]);await wait(150);eq((LV3.__plData().byComp[ids[0]]||{}).buyQty,full,'undo brings it all back');}}
+    }finally{const x=document.getElementById('lav3Ov2');if(x&&LV3.cm)LV3.cm('lav3Ov2');D().wlAck=keep;LV3.render();}
+  };
+  S['b716: one product at a time shows only its parts, by supplier']=async()=>{
+    goPage('lavarion');LV3.go('overview');await wait(200);const s=document.querySelector('.acProdBar select');if(!s||s.options.length<2)return;
+    const P=LV3.__D().products,id=s.options[1].value,p=P.find(x=>String(x.id)===id),has=i=>p.recipe.some(r=>String(r.c)===i),all=document.querySelectorAll('#ac-order .acLaneBody>.acx').length;
+    const tile=()=>[...document.querySelectorAll('.acKpis .kpi')].map(x=>x.textContent).join('|');const t0=tile();
+    try{LV3.acProd(id);await wait(200);const b=[...document.querySelectorAll('#ac-order button,#ac-orderj button')].map(x=>(x.getAttribute('onclick')||'').match(/acMark\('[^']+','([^']+)'/)).filter(Boolean);
+      ok(b.length&&b.every(x=>x[1].split('.').every(has)),'only parts of '+p.name);ok(/of \d+ parts ordered/.test(document.querySelector('.acProdBar').textContent),'says how many are ordered');eq(tile(),t0,'the tiles still count everything');
+    }finally{LV3.acProd('');await wait(150);}
+    eq(document.querySelectorAll('#ac-order .acLaneBody>.acx').length,all,'Show all brings every supplier back');
   };
   S['b715: the order list sits beside Build & send, deliveries underneath']=async()=>{
     goPage('lavarion');LV3.go('overview');await wait(300);
