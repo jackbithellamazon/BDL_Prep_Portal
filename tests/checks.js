@@ -7014,6 +7014,25 @@ window.PrepChecks=(function(){
       if(JSON.stringify(G.sfDays)!==keep)throw new Error('it changed the days PLUB keeps itself');
     }finally{if(o)G.sfDaysOld=o;else delete G.sfDaysOld;}
   };
+  S['b715: the order list sits beside Build & send, deliveries underneath']=async()=>{
+    goPage('lavarion');LV3.go('overview');await wait(300);
+    const G=[...document.querySelectorAll('#page-lavarion .acGrid')].map(g=>[...g.children].map(x=>x.id).join(' '));
+    eq(G.join(' / '),'ac-send ac-order / ac-recv ac-orderj','send and order on top, receive and Jack to order below');
+    eq([...document.querySelectorAll('#page-lavarion .acJumpB')].map(b=>b.textContent.replace(/[\d,]+$/,'')).join('|'),'Send|Becki to order|Receive|Jack to order','the buttons follow the same order');
+  };
+  S['b715: a send or an order is one short row that opens, and stays open after a redraw']=async()=>{
+    goPage('lavarion');LV3.go('overview');await wait(300);
+    for(const [lane,head] of [['send','.sHead'],['order','.acxTop']]){
+      const pick=()=>document.querySelector('#ac-'+lane+' .acLaneBody>.acCan');let c=pick();if(!c)continue;const k=c.dataset.k;
+      if(!c.classList.contains('acFold'))LV3.acFold(k);
+      ok(c.classList.contains('acFold'),lane+': starts folded');const h0=c.offsetHeight;
+      c.querySelector(head).click();ok(!c.classList.contains('acFold')&&c.offsetHeight>h0,lane+': a press opens it');
+      LV3.render();await wait(200);c=[...document.querySelectorAll('#ac-'+lane+' .acCan')].find(x=>x.dataset.k===k);
+      ok(c&&!c.classList.contains('acFold'),lane+': still open after a redraw');LV3.acFold(k);ok(c.classList.contains('acFold'),lane+': a press closes it');
+      LV3.acFoldAll(lane);ok(![...document.querySelectorAll('#ac-'+lane+' .acLaneBody>.acCan')].some(x=>x.classList.contains('acFold')),lane+': Open all');
+      LV3.acFoldAll(lane);ok([...document.querySelectorAll('#ac-'+lane+' .acLaneBody>.acCan')].every(x=>x.classList.contains('acFold')),lane+': Close all');
+    }
+  };
   S['b714: a day counts as out of stock only when Amazon had 0 and nothing sold']=()=>{
     const G=LV3.__D().settings,p=LV3.__D().products.find(x=>!x.archived&&x.asin),A=String(p.asin).toUpperCase(),d=n=>'2026-11-'+String(n).padStart(2,'0');
     const k={a:G.amzHist,s:G.sfDays,o:G.sfDaysOld,r:G.stockOuts};

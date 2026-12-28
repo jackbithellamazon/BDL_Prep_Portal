@@ -1,3 +1,9 @@
+b715 (28 Dec 2026) — v58.6
+On top of b714. No SQL.
+- PLUB Action centre: Becki's order list sits beside Build & send. Receive deliveries moves underneath, beside Jack's orders. The tiles and buttons on top follow the same order.
+- PLUB Action centre: every send and every order is one short row. Press it for the working, press again to close, or Open all. Seven sends show at once on a laptop, it was one.
+- An order with no price says so instead of £0.00.
+
 b714 (28 Dec 2026) — v58.5
 On top of b713. Four files changed: index.html, js/plub.js, tests/checks.js and this note. No SQL.
 - PLUB Planner: sales a day count only the days a product could really be bought. A day is out of stock when Amazon had 0 and nothing sold that day. A day with a sale is always in stock.
