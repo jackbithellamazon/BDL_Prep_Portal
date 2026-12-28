@@ -124,18 +124,30 @@ html.light-mode .sfLink{color:#5b21b6;border-color:#7c3aed;background:rgba(124,5
 #page-lavarion .acxS .sCell i,#page-lavarion .acxS .sLimH i{font-size:11px;letter-spacing:.04em;}
 #page-lavarion .acxS .sTags .acxChip{font-size:11px;letter-spacing:.03em;}
 /* the planner's diary, on Jack's Admin */
-.pDry{padding:10px 4px 4px;font-size:13px;line-height:1.5;color:var(--text);}
-.pDryH{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;color:var(--text2);}
-.pDry .jkKpis{display:flex;gap:9px;margin-bottom:14px;}.pDry .jkKpi{flex:1;border-top-color:var(--border);}
-.pDry .jkKpi b{font-size:22px;}.pDry .jkKpi span{font-size:11px;letter-spacing:0;text-transform:none;font-weight:600;color:var(--text2);}
-.pDry h4{margin:16px 0 6px;font-size:14px;font-weight:700;color:var(--text);}.pDryG{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:24px;}
-.pDry{max-width:1180px;}.pDry table{width:100%;min-width:0;table-layout:auto;border-collapse:collapse;font-variant-numeric:tabular-nums;}
+.pDry{padding:8px 0 4px;font-size:13px;line-height:1.45;color:var(--text);}
+.pDryH{display:flex;align-items:center;justify-content:flex-end;gap:14px;margin-top:10px;font-size:12px;color:var(--text2);}
+.pDry .jkKpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px;}
+.pDry .jkKpi{display:flex;align-items:baseline;gap:10px;min-width:0;padding:11px 16px;text-align:left;border-top-color:var(--border);}
+.pDry .jkKpi b{font-size:21px;white-space:nowrap;}.pDry .jkKpi span{font-size:12px;letter-spacing:0;text-transform:none;font-weight:500;color:var(--text2);margin:0;}
+.pDryG{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.25fr);gap:12px;margin-bottom:12px;}
+.pBox{display:flex;flex-direction:column;min-width:0;background:var(--bg1);border:1px solid var(--border);border-radius:12px;overflow:hidden;}
+.pBox>header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border);}
+.pBox>header b{font-size:13.5px;font-weight:700;}.pBox>header span{font-size:11.5px;color:var(--text2);}
+.pBoxB{flex:1;min-height:0;padding:2px 16px 6px;}.pBoxB>p{margin:0;padding:12px 0;color:var(--text2);}
+.pWhy .pBoxB{display:flex;flex-direction:column;}
+.pBar{flex:1;display:grid;grid-template-columns:1fr auto;align-content:center;gap:5px 12px;min-height:50px;padding:6px 0;}.pBar+.pBar{border-top:1px solid var(--border);}
+.pBar b{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;}.pBar i{align-self:center;height:6px;border-radius:3px;background:var(--bg3);overflow:hidden;}
+.pBar u{display:block;height:100%;border-radius:3px;background:var(--accent);}.pBar em{font-style:normal;font-size:11.5px;color:var(--text2);text-align:right;min-width:52px;}.pBar.nil{color:var(--text2);}
+.pToday{position:relative;}.pToday .pBoxB{position:absolute;inset:41px 0 0;overflow-y:auto;}
+.pDry table{width:100%;min-width:0;table-layout:auto;border-collapse:collapse;font-variant-numeric:tabular-nums;}
 .pDry table :is(th,td){text-align:left!important;white-space:normal;background:none!important;border-left:0!important;border-right:0!important;}
-.pDry th{font-size:11px;font-weight:600;text-transform:none!important;letter-spacing:0!important;color:var(--text2);padding:4px 10px 4px 0;}
-.pDry td{padding:5px 10px 5px 0;border-top:1px solid var(--border);}.pDry tr.bad td:nth-child(3){color:var(--accent);font-weight:700;}
-.pDry p{margin:0;padding:7px 0;border-top:1px solid var(--border);}
-.pDry select{margin-left:6px;padding:3px 6px;font-size:11px;background:var(--bg2);color:var(--text2);border:1px solid var(--border);border-radius:6px;}
-@media(max-width:900px){.pDryG{grid-template-columns:1fr;gap:0;}.pDry .jkKpis{flex-wrap:wrap;}}
+.pDry th{font-size:11px;font-weight:600;text-transform:none!important;letter-spacing:0!important;color:var(--text2);padding:7px 14px 5px 0;}
+.pDry td{padding:5px 14px 5px 0;border-top:1px solid var(--border);}.pDry table :is(th,td):last-child{padding-right:0;}
+.pDry table :is(th,td).n{text-align:right!important;white-space:nowrap;}.pDry tr.bad td:nth-child(n+3){color:var(--accent);font-weight:700;}
+.pMiss td:first-child{white-space:nowrap;color:var(--text2);}.pMiss td i{font-style:normal;color:var(--text2);}.pMiss .pLost{color:#f87171;}
+.pDry select{width:210px;max-width:100%;padding:4px 6px;font-size:12px;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:6px;}
+@media(max-width:1150px){.pDryG{grid-template-columns:1fr 1fr;}.pToday{grid-column:1/-1;}.pToday .pBoxB{position:static;max-height:320px;}.pDry .jkKpis{grid-template-columns:1fr 1fr;}}
+@media(max-width:760px){.pDryG,.pDry .jkKpis{grid-template-columns:1fr;}.pMiss .pBoxB{overflow-x:auto;}}
 /* Seller Central link on a shipment row */
 .shAmz{display:inline-flex;border:1px solid var(--btn-orange-border);border-radius:5px;overflow:hidden;font-size:11px;font-weight:700;white-space:nowrap;}
 .shAmz>*{padding:4px 9px;background:var(--btn-orange-bg);color:var(--btn-orange-text);border:0;font:inherit;text-decoration:none;cursor:pointer;}
@@ -229,3 +241,11 @@ html.light-mode #page-lavarion .panel.sfSec .t{color:#b45309!important;}
 /* b713: the last blue in PLUB */
 html:not(.light-mode) #page-lavarion .ordCases{color:#e7e5e4!important;}
 html:not(.light-mode) #page-lavarion .cntTag.info{color:#e7e5e4!important;background:rgba(214,211,209,.12)!important;border-color:rgba(214,211,209,.34)!important;}
+.pMiss td:nth-child(2){white-space:nowrap;}.pToday th{position:sticky;top:0;background:var(--bg1)!important;}
+/* Jack, 28 Dec: black and orange everywhere, never blue: his Admin page header, tiles and old refunds */
+.jkHero{background:var(--bg1)!important;border-color:var(--border)!important;}
+.jkKpi.hot{border-top-color:var(--accent);}.jkKpi.hot b{color:var(--accent);}
+#page-jack .orSec{border-left-color:var(--accent)!important;}#page-jack .orSec h4{color:var(--text)!important;}
+#page-jack .orSec .sfChip{color:var(--accent)!important;background:rgba(245,158,11,.12)!important;border-color:rgba(245,158,11,.4)!important;}
+#page-jack .jkTenBar{border-left-color:var(--accent)!important;}
+.pDry th{color:var(--text2)!important;}
