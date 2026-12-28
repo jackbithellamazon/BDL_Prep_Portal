@@ -831,6 +831,20 @@ async function _saveRowNow(r){
           return false;}
       }catch(e){}
     }
+    /* b713: the shipment record goes as one whole column too. Two laptops part-sending the same row: the later save wiped the
+       earlier batch. Same rule as the case record: look first; if it moved, take theirs and stop. */
+    if(_diff&&('ship_segments' in _diff)&&r._base){
+      try{const cur=await sb.from('prep_rows').select('*').eq('id',r.uuid).maybeSingle();
+        const c=v=>{try{return _canon(typeof v==='string'?JSON.parse(v||'[]'):(v||[]));}catch(e){return String(v);}};
+        if(cur&&!cur.error&&cur.data&&'ship_segments' in cur.data&&c(cur.data.ship_segments)!==c(r._base.ship_segments)){
+          _lastSaveErr={message:'conflict: this row was sent on another laptop'};
+          const fresh=dbToRow(cur.data);Object.keys(fresh).forEach(k=>{if(k!=='id'&&k!=='uuid'&&k[0]!=='_')r[k]=fresh[k];});
+          _setBase(r);r._dirty=false;setSyncStatus('synced');
+          toast(`${r.sku}: another laptop has just changed what was sent. Nothing was saved from here. Check the row and press again.`,'er');
+          try{rtRepaint();}catch(e){}
+          return false;}
+      }catch(e){}
+    }
     // Ask for the updated rows back so we can tell if it actually matched
     // anything. Supabase .update() does NOT error when it matches zero rows —
     // it silently succeeds — so a stale/missing uuid would "save" but write
@@ -927,8 +941,8 @@ async function deleteRow(r){
   if(!r.uuid)return;
   setSyncStatus('syncing');
   const res=await sb.from('prep_rows').delete().eq('id',r.uuid);
-  if(res.error){setSyncStatus('error');return;}
-  setSyncStatus('synced');
+  if(res.error){setSyncStatus('error');return false;}
+  setSyncStatus('synced');return true;
 }
 // Soft-archive: hide from the active prep sheet but KEEP the row in the database
 // so its shipment history survives. This replaces the old behaviour where
@@ -1002,6 +1016,7 @@ async function saveShipBoxes(shipId,boxes){
 /* a count typed on the Shipments page: if it does not save, the old one comes back */
 async function shipBoxSet(shipId,val,el){
   const was=shipBoxes[shipId],n=Math.max(0,parseInt(val)||0);
+  if(n>999||(String(val).trim()!==''&&!/^\d+$/.test(String(val).trim()))){toast(n>999?'That was a barcode, not a box count. Nothing was changed.':'Type the boxes as a whole number','er');if(el)el.value=was==null?'':was;return;}   /* b713: a barcode made a £6 trillion prep cost */
   shipBoxes[shipId]=n;_boxTouched(shipId,n,el);
   if(await saveShipBoxes(shipId,n)===false&&shipBoxes[shipId]===n){
     if(was==null)delete shipBoxes[shipId];else shipBoxes[shipId]=was;

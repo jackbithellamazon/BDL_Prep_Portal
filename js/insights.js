@@ -538,14 +538,18 @@ function openInsCompare(){
 }
 
 function saveSettingsPrepFees(){
-  ['tier1p','tier2p','tier3p','tier4p','boxCost','dgExtraPerBox','osCostPerUnit','plubCostPerUnit','expectedMonthlyUnits'].forEach(k=>{
-    const el=document.getElementById('pf-'+k);
-    if(el)prepFees[k]=parseFloat(el.value)||0;
-  });
-  savePrepFees();
-  const saved=document.getElementById('prepFeeSaved');
-  if(saved){saved.style.display='inline';setTimeout(()=>saved.style.display='none',2000);}
-  toast('✓ Prep fee rates saved');
+  /* b713: a blank or minus rate saved as it was, for everyone, and moved every prep cost */
+  const _pf=['tier1p','tier2p','tier3p','tier4p','boxCost','dgExtraPerBox','osCostPerUnit','plubCostPerUnit','expectedMonthlyUnits'],_max=k=>k==='expectedMonthlyUnits'?1e6:100;
+  const _badPf=_pf.map(k=>document.getElementById('pf-'+k)).filter(el=>el&&(String(el.value).trim()===''||!(parseFloat(el.value)>=0)||parseFloat(el.value)>_max(el.id.slice(3))));
+  document.querySelectorAll('[id^="pf-"]').forEach(el=>{el.style.borderColor='';});
+  if(_badPf.length){_badPf.forEach(el=>{el.style.borderColor='var(--red)';});_badPf[0].focus();toast('Not saved. The red box needs a number, 0 or more.','er');return;}
+  _pf.forEach(k=>{const el=document.getElementById('pf-'+k);if(el)prepFees[k]=parseFloat(el.value);});
+  /* b713: it said saved whether or not the database took it */
+  Promise.resolve(savePrepFees()).then(ok=>{
+    if(ok===false){toast('Not saved — the database did not answer. Your numbers are still in the boxes, press Save again.','er');return;}
+    const saved=document.getElementById('prepFeeSaved');
+    if(saved){saved.style.display='inline';setTimeout(()=>saved.style.display='none',2000);}
+    toast('✓ Prep fee rates saved');});
 }
 function resetPrepFees(){
   showConfirm('Reset prep fees?','This resets all rates to the Source 2 Store defaults.',()=>{

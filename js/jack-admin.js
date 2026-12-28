@@ -73,9 +73,17 @@ async function escalateMoney(rid){
   keep.step='waiting';keep.due='';
   keep.log=(keep.log||[]).concat([{at:new Date().toISOString(),by:_who(),
     what:'Refund was promised but never arrived — sent back to escalate'}]);
-  r.resolution={notDup:(r.resolution&&r.resolution.notDup)||undefined,state:'rejected',kind:'check',what:'jack-check',chase:keep,
+  /* b713: closing it took the units off what is owed. Sent back, they are owed again, or Sarah gets a row with nothing to chase */
+  const q=r.resolution,sn=q.closeSnap&&q.closeSnap.before&&q.closeSnap.after?q.closeSnap:null;
+  if(sn){const moved=_SNAP_COUNT.filter(k=>!_snapSame(k,r[k],sn.after[k]));
+    _SNAP_COUNT.forEach(k=>{if(!moved.includes(k)&&!_snapSame(k,r[k],sn.before[k]))r[k]=_snapBack(k,sn.before[k]);});
+    if(!moved.length)_SNAP_LABEL.forEach(k=>{if(!_snapSame(k,r[k],sn.before[k]))r[k]=_snapBack(k,sn.before[k]);});}
+  else if(q.refundRaised&&(parseInt(q.refundUnits)||0)>0)r.cancelledQty=Math.max(0,(parseInt(r.cancelledQty)||0)-(parseInt(q.refundUnits)||0));
+  r.archived=false;
+  r.resolution=Object.assign({},q,{state:'rejected',kind:'check',what:'jack-check',chase:keep,
     rejectedBy:_who(),rejectNote:'The refund never landed — chase them again and escalate it.',
-    at:new Date().toISOString()};
+    at:new Date().toISOString()});
+  ['approvedBy','approvedAt','closeSnap','apprSnap','refundRaised','refundUnits','moneyIn','moneyOff'].forEach(k=>{delete r.resolution[k];});
   r._dirty=true;
   try{await _mustSave(r);}catch(e){toast('Didn\'t save — nothing was recorded','er');return;}
   logAudit('Refund escalated',r.sku||r.asin||'');
@@ -144,7 +152,7 @@ let _jkShort=(()=>{try{return localStorage.getItem('jk_short')==='1';}catch(e){r
 const _jkSlOpen=new Set();
 /* b707 (Jack, 22 Dec: "the 10 biggest by value each day first, not all 61 at once"). The day's ten are picked once, so the
    number goes DOWN as he answers. Escalations always show. A search, a filter or "Show all" shows everything. */
-const JK_TEN=10;let _jkTenOn=true;
+const JK_TEN=10;let _jkTenOn=true,_jkSortPicked=false;
 const _jkTenIds=it=>it.kind==='ordchk'&&it.P?[...(it.P.stuck||[]),...(it.P.rows||[]).map(x=>x.r)].filter(Boolean).map(r=>String(r.uuid||r.id)):[String(it.id)];
 function _jkTenGet(){try{const t=JSON.parse(lsGet('jk_ten')||'null');return t&&t.d===todayISO()?t:null;}catch(e){return null;}}
 function _jkTenPick(list,keep){
@@ -155,8 +163,9 @@ function _jkTenPick(list,keep){
     t={d:todayISO(),n:top.length,ids:top.reduce((x,it)=>x.concat(_jkTenIds(it)),[])};
     if(typeof _handReady!=='function'||_handReady())lsSet('jk_ten',JSON.stringify(t));}   /* kept once everything has loaded */
   const S=new Set(t.ids),mine=it=>_jkTenIds(it).some(i=>S.has(i))||(keep&&String(it.id)===String(keep)&&it.kind==='ordchk');
-  const ten=all.filter(mine).sort((a,b)=>(b.value||0)-(a.value||0)),rest=all.length-ten.length;
-  return{show:list.filter(it=>it.kind==='fix'||it.esc).concat(ten),left:ten.length,n:t.n||JK_TEN,rest,val:ten.reduce((a,i)=>a+(i.value||0),0),all:all.length};
+  const ten=all.filter(mine);if(!_jkSortPicked)ten.sort((a,b)=>(b.value||0)-(a.value||0));   /* b713: biggest first until he picks a sort — then his */
+  const rest=all.length-ten.length;
+  return{show:list.filter(it=>it.kind==='fix'||it.esc).concat(ten),left:ten.length,n:t.n||JK_TEN,rest,val:ten.reduce((a,i)=>a+(i.value||0),0),all:list.filter(it=>it.kind!=='fix').length};
 }
 function jkTenAll(on){_jkTenOn=!on;renderJack();}
 function jkTenMore(){try{localStorage.removeItem('jk_ten');}catch(e){}_jkTenOn=true;renderJack();}
@@ -177,7 +186,10 @@ function _jkSlActs(acts){
   const h=String(acts||'');
   if(/jackDupAnswer\(|not sent\. What does/.test(h))return '';
   const W=[[/onclick="ocStartFromJack\(/,'Delivered'],[/onclick="jackAnswered\('[^']*','Arrived/,'Delivered'],[/onclick="jkMoneyAsk\(/,'Cancelled'],
-    [/onclick="amzClaimMine\(/,'Never arrived'],[/onclick="jackAnswered\('[^']*','NOT arrived/,'Never arrived'],[/onclick="jackAmzDate\(/,'Still coming\u2026']];
+    [/onclick="amzClaimMine\(/,'Never arrived'],[/onclick="jackAnswered\('[^']*','NOT arrived/,'Never arrived'],
+    /* b713: a "raise it with Amazon" card showed only its date button */
+    [/onclick="amzMoneyBox\(/,'Sorted\u2026'],[/onclick="jkBeckiAgain\(/,'Give Becki longer'],[/onclick="ocCopyClaim\(/,'Copy message'],
+    [/onclick="jackAmzDate\([\s\S]*>Replacement/,'Replacement coming\u2026'],[/onclick="jackAmzDate\(/,'Still coming\u2026']];
   return (h.match(/<button[\s\S]*?<\/button>/g)||[]).map(b=>{const w=W.find(([rx])=>rx.test(b));
     return w?b.replace(/>[^<>]*<\/button>$/,'>'+w[1]+'</button>'):'';}).join('');
 }
@@ -191,7 +203,7 @@ function _jkSlRow(it){
     <div class="jkSlP"><b title="${esc(it.prod||'')}">${esc(it.prod||it.sku||'')}</b>
       <span>${[`${fmt(got)} of ${fmt(exp)} in`,it.odate?`ordered ${esc(it.odate)}${it.age?` (${it.age.days}d)`:''}`:'',cl,sf].filter(Boolean).join(' · ')}</span></div>
     <button class="jkSlO" title="Copy the order number" onclick="copyVal('${_jkSlE(it.oid||'')}',this)">${esc(it.oid||'no order no.')}</button>
-    <div class="jkSlV"><b>${it.value?fmtGBP2(it.value):'—'}</b><span>${fmt(it.owedU||0)} unit${it.owedU===1?'':'s'}</span></div>
+    <div class="jkSlV"><b>${it.value?fmtGBP2(it.value):'—'}</b>${it.owedU?`<span>${fmt(it.owedU)} unit${it.owedU===1?'':'s'}</span>`:''}</div>
     <div class="jkSlA">${acts||'<span class="jkSlQ">needs the full card</span>'}<button class="csAct plain" onclick="jkSlTog('${id}')">More</button></div>
   </div></td></tr>`;
 }
@@ -243,9 +255,10 @@ function renderJack(){
       by:tj.by||'Late order',at:_since,wait:days(_since),type:['LATE ORDER','#c084fc','A PLUB order past its window with nothing booked in — yours first. A date clears it; a job goes to Sarah with your note.'],
       why:esc(`${fmt(g.owed)} still owed · ordered ${g.ordered?_dmy(g.ordered):'—'} · ${g.eta?'was due '+_dmy(g.eta):'no window'} · ${g.days}d`),
       note:'',value:g.cost||0,left:null,
-      acts:`<input type="date" id="${_id}" class="jkAnsDate" min="2024-01-01" max="2030-12-31" title="The date the supplier gave" onkeydown="if(event.key==='Enter'){event.preventDefault();lavLateNewDate('${esc1(g.key)}',this.value);}">
+      acts:`<input type="date" id="${_id}" class="jkAnsDate" min="${ukDayISO()}" max="2030-12-31" title="The date the supplier gave" onkeydown="if(event.key==='Enter'){event.preventDefault();lavLateNewDate('${esc1(g.key)}',this.value);}">
         <button class="csAct good" onclick="lavLateNewDate('${esc1(g.key)}',document.getElementById('${_id}').value)" title="The order's window moves to this date, it stops being late and clears everywhere">New date &mdash; done</button>
-        <button class="csAct plain" onclick="lavLateSarahBox('${esc1(g.key)}',this)" title="Something for Sarah to do on this one — chase, check an invoice, ring them. It lands on her Admin with your note.">Send Sarah a job&hellip;</button>`});});
+        <button class="csAct plain" onclick="lavLateSarahBox('${esc1(g.key)}',this)" title="Something for Sarah to do on this one — chase, check an invoice, ring them. It lands on her Admin with your note.">Send Sarah a job&hellip;</button>
+        <button class="csAct plain" onclick="navToPage('lavarion');setTimeout(()=>{try{LV3.openDeliveries()}catch(e){}},300)" title="Opens PLUB Deliveries, where it can be booked in or closed as not coming">It’s here, or not coming&hellip;</button>`});});
   checks.forEach(r=>{const q=r.resolution||{};const Q=_ukQuery(r);const _id=r.uuid||r.id;
     if(q.what==='asin-orders')return;   /* b656: one card per product, below */
     if(q.what==='amz-missing'||q.what==='amz-claim'){
@@ -262,7 +275,7 @@ function renderJack(){
           :`${fmt(_oU)} unit${_oU===1?'':'s'} Amazon say ${_oU===1?'was':'were'} delivered — not in the warehouse${_oMv>0?` · ${fmt(_oMv)} more booked against another order — Sarah is moving ${_oMv===1?'it':'them'} across`:''}${_oCx>0?` · ${fmt(_oCx)} cancelled by Amazon — ${_oCx===1?'it closes':'they close'} with the claim`:''}`),note:'',
         clog:(q.chase&&q.chase.log)||[],expDate:r.expectedDelivery||'',
         whyHtml:_autoWhy(r)+(typeof _ocClaimFacts==='function'?_ocClaimFacts(r):''),   /* b667: how it's missing */
-        value:(parseSKU(r.sku).cogs||0)*_oU,left:refundLeft(r.date,r),
+        value:(parseSKU(r.sku).cogs||0)*_oU,owedU:_oU,left:refundLeft(r.date,r),
           acts:`<button class="csAct good" onclick="amzMoneyBox('${_id}',this)" title="Sorted with Amazon — it asks what happened to the money so a refund that never lands does not quietly disappear">Sorted with Amazon&hellip;</button>
           ${_autoOf(r)?`<button class="csAct plain" onclick="jkBeckiAgain('${_id}')" title="Back on her shelf list for another 7 days">Give Becki 7 more days</button>`:''}
           <button class="csAct plain" onclick="ocCopyClaim('${_id}',this)" title="Copies a short message for Amazon's claim: the order, how many, and that every other order of it arrived in full">Copy message for Amazon</button>
@@ -274,7 +287,7 @@ function renderJack(){
        "is more on the way?" — not with Arrived YES/NO */
     items.push({kind:'check',id:_id,prod:r.prod||r.sku||'',sup:r.sup,oid:r.oid,acct:r.acct,sku:r.sku,
       asin:r.asin||'',by:q.by||'someone',at:q.at,wait:days(q.at),
-      type:Q?['QUERY','#38bdf8','The warehouse asked whether more is on the way — Sarah passed it to you']:['CHECK','#60a5fa','An Amazon order she cannot see — did it arrive?'],
+      type:Q?['QUERY','#38bdf8','The warehouse asked whether more is on the way — Sarah passed it to you']:['CHECK','#60a5fa',_amazonRow(r)?'An Amazon order she cannot see — did it arrive?':'Not an Amazon order — she needs your answer: did it arrive?'],
       why:Q?esc(`${Q.by||'Warehouse'} asked: ${Q.got?Q.got+' of '+Q.exp+' booked in — is more on the way?':'nothing booked in — has it been dispatched?'}${Q.note?' — “'+Q.note+'”':''}${q.ask?' · Sarah: '+q.ask:''}`)
          /* her words first, in quotes, then which box she ticked — said once (22 Oct 2026) */
          :(q.note?`&ldquo;${esc(q.note)}&rdquo;<div class="jkTick">${esc(q.by||'Sarah')} ticked: ${esc(q.ask||'')}</div>`:esc(q.ask||'Check this order')),
@@ -410,7 +423,7 @@ function renderJack(){
           <button class="csAct plain" onclick="escalateMoney('${r.uuid||r.id}')" title="Back on Sarah's sheet with the history, to chase and escalate">Back to Sarah</button>`
         :`<button class="csAct good" onclick="refundRaised('${r.uuid||r.id}')" title="Raised in the Amazon account — it moves to Waiting on the money">Refund raised &#10003;</button>
           <button class="csAct warn" onclick="escalateMoney('${r.uuid||r.id}')" title="Back on Sarah's sheet with the history, to chase and escalate">Back to Sarah</button>`});});
-  const order={ordchk:0,check:0,dec:1,refund:2,claim:3,lav:4,fix:5};
+  const order={ordchk:0,check:0,dec:1,refund:2,claim:3,lav:4,lavlate:4,fix:5};
   /* b678: a card started from a row sorts where that row was */
   const _W=x=>x.sWait!=null?x.sWait:(x.wait||0),_T=x=>x.sAt||x.at||'',_top=x=>x.kind==='ordchk'&&!x.inPlace;
   items.sort((a,b)=>{
@@ -434,7 +447,7 @@ function renderJack(){
     it.whyHtml=`<b style="color:#f87171">Escalation:</b> ${esc(e)}`+(it.whyHtml?`<div>${it.whyHtml}</div>`:'');});
   _jkEscFirst(items);
   /* Same toolbar language as Sarah's page — search, chips with counts. */
-  const _jkCounts={all:items.length,esc:items.filter(it=>it.esc).length};
+  const _jkCounts={all:items.filter(it=>it.kind!=='fix').length,esc:items.filter(it=>it.esc).length};
   items.forEach(it=>{_jkCounts[it.kind]=(_jkCounts[it.kind]||0)+1;});
   let shown=items;
   const _q=(_jkQ||'').toLowerCase();
@@ -449,7 +462,7 @@ function renderJack(){
   const needsAll=items.filter(it=>it.kind!=='fix');
   const fromSarah=needsAll.filter(it=>!/^(jack|prephub)/i.test(String(it.by||''))).length;
   const refundsN=(owed||[]).length,refundsVal=(owed||[]).reduce((a,o)=>a+(o.value||0),0);
-  const decN=closures.length+(claimsQ||[]).filter(c=>(c.issT||'')==='Gated').length;
+  const decN=_jkCounts.dec||0;   /* b713: what the Decisions chip counts and a press shows — gated ones are under Claims */
   const oldest=needsAll.length?Math.max(...needsAll.map(i=>i.wait||0)):0;
   /* A KPI you can press IS the filter — click "to check" and the table shows
      only checks; click it again for everything. */
@@ -583,10 +596,13 @@ function renderJack(){
     const an=rows.filter(r=>r.resolution&&r.resolution.state==='rejected'&&/^jack/i.test(String(r.resolution.rejectedBy||''))&&String(r.resolution.at||'').slice(0,10)===T);
     const _an0=an.filter(r=>!((r.resolution.ordChk||{}).done)),_oc=(typeof _ocSends==='function')?_ocSends():[];   /* b661 */
     if(!ap.length&&!_an0.length&&!_oc.length)return '';
+    /* b713: units, not orders. A row parked on a date has not lost or moved anything yet */
+    const _ocU=(g,k,on)=>g.rows.reduce((t,x)=>{const d=x.resolution.ordChk.done;return on(d)?t+(parseInt(d[k])||0):t;},0);
+    const _ocW=(n,t)=>n?`${fmt(n)} unit${n===1?'':'s'} ${t}`:'',_ocO=(n,t)=>n?`${fmt(n)} order${n===1?'':'s'} ${t}`:'';
     const line=(r,what,btn)=>`<div class="jkDoneRow"><span class="jkDoneP">${esc(r.prod||r.sku||'')}</span><span class="jkDoneW">${what}</span>${btn||''}</div>`;
     return `<details class="jkDone" open><summary><span class="jkInfoT">Done</span><span class="jkInfoN">${fmt(ap.length+_an0.length+_oc.length)}</span><span class="ovDim2">what you dealt with — approvals and order checks stay undoable for 48 working hours</span></summary>
-      ${ap.map(r=>line(r,`approved — ${esc(_resText(r.resolution.what))} · ${esc(_logWhen(r.resolution.approvedAt))}`,`<button class="csAct plain" onclick="reopenResolution('${r.uuid||r.id}',true)" title="Bring it back — everything it knew is still on it">Undo</button>`)).join('')}
-      ${_oc.map(g=>line({prod:g.prod},`order check sent — ${fmt(g.n)} order${g.n===1?'':'s'}: ${[g.tl.cancelled?fmt(g.tl.cancelled)+' cancelled':'',g.tl.sarah?fmt(g.tl.sarah)+' booked against another order':'',g.tl.missing?fmt(g.tl.missing)+' to raise with Amazon':'',g.tl.becki?fmt(g.tl.becki)+' really missing → Sarah, then Becki’s shelves':'',g.tl.park?fmt(g.tl.park)+' waiting for Amazon’s date':'',g.tl.none?fmt(g.tl.none)+' nothing owed — Sarah closes':''].filter(Boolean).join(' · ')} · ${esc(_logWhen(g.at))}`,
+      ${ap.map(r=>line(r,`approved — ${esc(_resText(r.resolution.what))} · ${esc(_logWhen(r.resolution.approvedAt))}`,`<button class="csAct plain" onclick="reopenResolution('${r.uuid||r.id}',true,true)" title="Back on your list to decide again — everything it knew is still on it">Undo</button>`)).join('')}
+      ${_oc.map(g=>line({prod:g.prod},`order check sent — ${fmt(g.n)} order${g.n===1?'':'s'}: ${[_ocW(_ocU(g,'cx',d=>d.route!=='park'),'cancelled'),_ocW(_ocU(g,'moved',d=>d.route!=='park'),'booked against another order'),_ocW(_ocU(g,'miss',d=>d.route==='missing'&&!d.toBecki),'to raise with Amazon'),_ocW(_ocU(g,'miss',d=>d.route==='missing'&&d.toBecki),'really missing → Sarah, then Becki’s shelves'),_ocO(g.tl.park,'waiting for Amazon’s date'),_ocO(g.tl.none,'with nothing owed — Sarah closes')].filter(Boolean).join(' · ')} · ${esc(_logWhen(g.at))}`,
         g.ok?`<button class="csAct plain" onclick="ocUndoSend('${_ocJs(g.A)}','${_ocJs(g.at)}')" title="Bring the card back with your answers on it — off Sarah's list and your raise list, her move job withdrawn">Undo</button>`
           :`<span class="ovDim2" title="Sarah or you have already acted on part of what it sent — answer those rows instead">already acted on</span>`)).join('')}
       ${_an0.map(r=>line(r,`answered — ${esc((r.resolution.rejectNote||'').slice(0,90))} · ${esc(_logWhen(r.resolution.at))}`,'')).join('')}
@@ -611,7 +627,7 @@ function renderJack(){
     <div class="jkHero" style="padding:12px 16px 14px;margin-bottom:10px;flex-direction:column;align-items:stretch;gap:10px;">
       <div style="display:flex;align-items:baseline;gap:12px;">
         <h2 style="margin:0;">Jack's Admin</h2>
-        <p style="margin:0;">${needsAll.length?`${needsAll.length} thing${needsAll.length===1?'':'s'} need your answer — ${_ten?`today’s ${fmt(_ten.n)} biggest first`:_jkSort==='oldest'?'oldest first':_jkSort==='newest'?'newest first':'in the order you picked'}, work top to bottom.`:'Nothing needs your answer. Nobody is blocked on you.'}</p>
+        <p style="margin:0;">${needsAll.length?`${needsAll.length} thing${needsAll.length===1?'':'s'} need your answer — ${_ten&&!_jkSortPicked?`today’s ${fmt(_ten.n)} biggest first`:_jkSort==='oldest'?'oldest first':_jkSort==='newest'?'newest first':'in the order you picked'}, work top to bottom.`:'Nothing needs your answer. Nobody is blocked on you.'}</p>
         ${_jkCounts.esc?`<span style="font-size:12px;font-weight:800;color:#f87171;white-space:nowrap;cursor:pointer;" onclick="_jkKind='esc';renderJack();" title="We think something is wrong — the check disagrees. They are pinned to the top.">&#9888; ${fmt(_jkCounts.esc)} escalation${_jkCounts.esc===1?'':'s'} at the top</span>`:''}
         ${window._jkSince&&(window._jkSince.res||window._jkSince.newIn)?`<span style="font-size:11px;font-weight:700;color:#93c5fd;white-space:nowrap;">Since you last looked: <b style="color:#4ade80;">${fmt(window._jkSince.res)}</b> resolved · <b>${fmt(window._jkSince.newIn)}</b> new</span>`:''}
         <span style="margin-left:auto;font-size:11px;font-weight:700;color:var(--text2);white-space:nowrap;" title="The last 7 days at a glance">This week: <b style="color:#4ade80;">${fmt(_res7.length)}</b> resolved · <b style="color:#4ade80;">${fmtGBP2(_rec7)}</b> recovered · <b style="color:#93c5fd;">${fmt(_new7)}</b> new</span>
@@ -654,6 +670,7 @@ function renderJack(){
           _mrow('Its own clock','sits longer by nature','var(--text3)','Gated can stay unresolved far longer than normal admin — watched here, never counted as stuck')])}
       </div></details>
     </div>
+    ${(()=>{try{return typeof LV3!=='undefined'&&LV3.diaryHtml?LV3.diaryHtml():'';}catch(e){return '';}})()}
     ${(()=>{try{return typeof sfAdminHtml==='function'?sfAdminHtml():'';}catch(e){return '';}})()}
     ${(()=>{try{return typeof closeMistakesHtml==='function'?closeMistakesHtml():'';}catch(e){return '';}})()}
     ${(()=>{try{return oldRefundsHtml();}catch(e){return '';}})()}
@@ -673,7 +690,7 @@ function renderJack(){
           +(accts.length>1?`<select onchange="_jkAcct=this.value;renderJack();" title="Only this account" style="${_selCss}">
             <option value="all">All accounts</option>
             ${accts.map(s=>`<option value="${esc(s)}" ${_jkAcct===s?'selected':''}>${esc(s)} (${items.filter(x=>String(x.acct||'')===s).length})</option>`).join('')}</select>`:'');})()}
-      <select onchange="_jkSort=this.value;renderJack();" title="How the table is ordered"
+      <select onchange="_jkSort=this.value;_jkSortPicked=true;renderJack();" title="How the table is ordered"
         style="padding:8px 11px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:11.5px;font-weight:700;cursor:pointer;">
         ${[['priority','Sort: type — checks first, oldest within'],
            ['oldest','Sort: waiting longest first'],
@@ -681,11 +698,11 @@ function renderJack(){
            ['money','Sort: biggest money first'],
            ['claim','Sort: closest to the claim deadline'],
            ['supplier','Sort: supplier A–Z']]
-          .map(([k,l])=>`<option value="${k}" ${_jkSort===k?'selected':''}>${l}</option>`).join('')}
+          .map(([k,l])=>`<option value="${k}" ${(_ten&&!_jkSortPicked?'money':_jkSort)===k?'selected':''}>${l}</option>`).join('')}
       </select>
       <button class="admChip${_jkShort?' on':''}" onclick="jkShortTog()" title="One line each, grouped by the Amazon account to sign in to">&#9776; Short list</button>
       <div class="admChips">
-        ${[['all','All'],['esc','Escalations'],['ordchk','Order checks'],['check','Checks'],['dec','Decisions'],['refund','Refunds to raise'],['claim','Claims'],['lav','Shortages'],['fix','Qty fixes']]
+        ${[['all','All'],['esc','Escalations'],['ordchk','Order checks'],['check','Checks'],['dec','Decisions'],['refund','Refunds to raise'],['claim','Claims'],['lav','Shortages'],['lavlate','Late PLUB orders'],['fix','Qty fixes']]
           .filter(([k])=>k==='all'||_jkCounts[k])
           .map(([k,l])=>`<button class="admChip${_jkKind===k?' on':''}" onclick="_jkKind='${k}';renderJack();">${l} <b>${_jkCounts[k]||0}</b></button>`).join('')}
       </div>
@@ -1016,7 +1033,7 @@ function jackAnsSend(){
   if(m==='cancelled'){const got=parseInt(r.rcvd)||0,owed=_owedUnits(r)||0;
     if(!owed)return jackAnswered(rid,ans,{meant:'cancelled',restGone:{why:'cancelled',ordered:got,owed,at:new Date().toISOString()}});
     return jkMoneyBox(r.prod||r.sku||'',`${fmt(owed)} unit${owed===1?'':'s'} · order ${r.oid||'—'}`,   /* b707 */
-      money=>{if(!_rowStill(rid,owed))return;return jackAnswered(rid,ans,{meant:'cancelled',restGone:{why:'cancelled',ordered:got,owed,money,at:new Date().toISOString()}});},()=>jkMoneyNotYet(rid));}
+      money=>{if(!_rowStill(rid,owed))return;return jackAnswered(rid,ans,{meant:'cancelled',restGone:{why:'cancelled',ordered:got,owed,money,at:new Date().toISOString()}});},()=>jkMoneyNotYet(rid,ans));}
   return jackAnswered(rid,ans,{fromNote:true,meant:'note'});
 }
 /* Wrong account: recorded on the check (acctFix), a line in its case, the Purchase Sheet job for Sarah — and the
@@ -1297,7 +1314,7 @@ function _jkCheckActs(r,_id){
      order show — and the answer goes back to Sarah: wrong SKU, then Becki's shelf. */
   const _left=(owe<=0&&got>0&&typeof _leftUnits==='function')?_leftUnits(r):0;
   if(_left>0){const sent=parseInt(r.ship)||0;
-    B.push(`<div class="jkWhere"><b class="jkQ">All ${fmt(got)} booked in &mdash; ${fmt(sent)} sent to Amazon, ${fmt(_left)} not sent. What does the Amazon order show?</b><span class="jkQsub">Your answer goes back to Sarah &mdash; she checks for a wrong SKU, then Becki checks the shelves.</span></div>`);
+    B.push(`<div class="jkWhere"><b class="jkQ">All ${fmt(got)} booked in &mdash; ${fmt(sent)} sent to Amazon, ${fmt(_left)} not sent. What does the ${amz?'Amazon ':''}order show?</b><span class="jkQsub">Your answer goes back to Sarah &mdash; she checks for a wrong SKU, then Becki checks the shelves.</span></div>`);
     B.push(`<button class="csAct good" onclick="jackAnswered('${_id}','Arrived — YES, the account shows it delivered.')" title="The account shows all ${fmt(exp)} delivered. Back to Sarah: wrong SKU? If not, Becki checks the shelves.">All ${fmt(exp)} were delivered</button>`);
     B.push(`<button class="csAct plain" style="border-color:rgba(251,191,36,.5);color:#fcd34d;" onclick="openQtyFix('${_id}',{to:${sent},why:'Jack checked the account — only ${sent} ordered'})" title="The account shows only ${fmt(sent)} ordered — the sheet says ${fmt(exp)} and ${fmt(got)} were booked in. Corrects both; it closes and Sarah fixes the Purchase Sheet.">Only ${fmt(sent)} ${sent===1?'was':'were'} ordered &mdash; the sheet is wrong</button>`);
     B.push(`<button class="csAct plain" style="border-color:rgba(96,165,250,.5);color:#93c5fd;" onclick="openQtyFix('${_id}')" title="Nothing is missing — the Purchase Sheet quantity itself is wrong. Correct it here.">The sheet quantity is wrong&hellip;</button>`);
@@ -1312,7 +1329,7 @@ function _jkCheckActs(r,_id){
     B.push(`<div class="jkWhere"><b class="jkQ">Is order ${esc(r.oid)} ${fmt(_dup.got)} unit${_dup.got===1?'':'s'} or ${fmt(_dup.total)}?</b><span class="jkQsub">It is on the Purchase Sheet twice: ${_dup.sibs.map(x=>esc(x.sku)).join(', ')} arrived ${fmt(_dup.got)} of ${fmt(_dup.got)}; this line is ${fmt(_dup.mine)} more and nothing of it arrived. ${fmt(_dup.got)} on the account means this line is a copy.</span></div>`);
     B.push(`<button class="csAct good" onclick="jackDupAnswer('${_id}')" title="The Amazon order is ${fmt(_dup.got)} and they all arrived under ${esc(_dup.sku)}. Back to Sarah with one press: close it as Duplicate record — no shelf check, no claim.">${fmt(_dup.got)} &mdash; this line is a duplicate</button>`);
   }
-  if(!_dup)B.push(`<div class="jkWhere"><b class="jkQ">${got>0?`${fmt(got)} of ${fmt(exp)} booked in &mdash; what happened to the other ${fmt(owe)}?`:`Nothing booked in &mdash; what happened to all ${fmt(exp)}?`}</b><span class="jkQsub">Look the order up on that Amazon account, then press what it shows.</span></div>`);
+  if(!_dup)B.push(`<div class="jkWhere"><b class="jkQ">${got>0?`${fmt(got)} of ${fmt(exp)} booked in &mdash; what happened to the other ${fmt(owe)}?`:`Nothing booked in &mdash; what happened to all ${fmt(exp)}?`}</b><span class="jkQsub">${amz?'Look the order up on that Amazon account':`Look the order up with ${esc(r.sup||'the supplier')}`}, then press what it shows.</span></div>`);
   if(amz&&!_dup&&r.asin)B.push(`<button class="csAct good" onclick="ocStartFromJack('${_id}')" title="The account shows the full order delivered, so the missing ${fmt(owe)} are somewhere. Before anyone searches, every order of this product from the last 60 days comes up here for you to tick — b667.">All ${fmt(exp)} were delivered &mdash; check every order</button>`);
   else B.push(`<button class="csAct good" onclick="jackAnswered('${_id}','Arrived — YES, the account shows it delivered.'${_dup?',{notDup:true}':''})" title="The account shows the full order delivered, so the missing ${fmt(owe)} are somewhere. Sarah checks the wrong SKU next, then Becki the shelves.">${_dup?`It was ${fmt(_dup.total)} &mdash; all ${fmt(_dup.total)} were delivered`:`All ${fmt(exp)} were delivered`}</button>`);
   if(got>0){
@@ -1388,6 +1405,7 @@ function jackWriteOff(rid){
     async()=>{
       const r=_rowStill(rid,owe);if(!r)return;
       const now=new Date().toISOString();
+      const _snB=_snapTake(r,_SNAP_COUNT.concat(_SNAP_LABEL)),_snP=_snapPrevRes(r);   /* b713: so Undo puts the units back too */
       const ch=(r.resolution&&r.resolution.chase)||{path:'never-arrived',step:'',due:'',log:[]};
       ch.log=(ch.log||[]).concat([{at:now,by:_who(),what:`Written off — ${fmt(owe)} unit${owe===1?'':'s'} · ${fmtGBP2(val)} taken as a loss`}]);
       ch.step='';
@@ -1396,6 +1414,7 @@ function jackWriteOff(rid){
         moneyOff:{by:_who(),at:now,why:'Written off — taking the loss'},chase:ch});
       r.cancelledQty=(parseInt(r.cancelledQty)||0)+owe;
       try{_statusFollowsStock(r);if(/^Late/.test(String(r.transitAction||'')))r.transitAction='';}catch(e){}
+      r.resolution.closeSnap={v:1,at:now,by:_who(),before:_snB,after:_snapTake(r,_SNAP_COUNT),prev:_snP};
       const d=new Date(),dd=_ddUK(d);
       r.vaNote=((r.vaNote||'').trim()?(r.vaNote.trim()+'\n'):'')+`${_who()} ${dd}: written off — ${fmt(owe)} unit${owe===1?'':'s'} taken as a loss, nothing more coming`;
       r.vaNoteBy=_who();r.vaNoteAt=now;
@@ -1502,10 +1521,10 @@ function jkMoneyAsk(rid){
   jkMoneyBox(r.prod||r.sku||'',`${fmt(owe)} unit${owe===1?'':'s'}${val?' · '+fmtGBP2(val):''} · order ${r.oid||'—'}${r.acct?' · '+r.acct:''}`,
     m=>{if(!_rowStill(rid,owe))return;return jackRestGoneSend(rid,'cancelled',m);},()=>jkMoneyNotYet(rid));
 }
-async function jkMoneyNotYet(rid){
+async function jkMoneyNotYet(rid,note){
   const r=_rowById(rid);if(!r||!r.resolution)return;
   const now=new Date().toISOString(),c=Object.assign({path:'never-arrived',step:'',due:''},r.resolution.chase||{});
-  c.log=(c.log||[]).concat([{at:now,by:_who(),what:'Cancelled or refunded, but the money hasn’t been seen yet — stays with Jack'}]);
+  c.log=(c.log||[]).concat([{at:now,by:_who(),what:'Cancelled or refunded, but the money hasn’t been seen yet — stays with Jack'+(note?' — '+note:'')}]);
   r.resolution=Object.assign({},r.resolution,{moneyWait:{at:now,by:_who()},chase:c});r._dirty=true;
   try{await _mustSave(r);}catch(e){toast('Didn’t save — nothing was recorded','er');return;}
   try{logAudit('Cancelled — money not seen yet',`${r.sku||r.asin||''} · order ${r.oid||''}`);}catch(e){}

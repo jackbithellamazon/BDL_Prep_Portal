@@ -1,17 +1,19 @@
 /* BDL PrepHub — js/ui.js — modals, toast, theme, sorting.
    Cut from the single app.js on 2026-09-10 (b560). Classic script: shared global scope, load order matters. */
 // ── MODALS ────────────────────────────────────────────────────────────────────
-function om(id){document.getElementById(id).classList.add('open');}
+function om(id){const o=document.getElementById(id);o.classList.add('open');delete o.dataset.typed;}
 function cm(id){
   document.getElementById(id).classList.remove('open');}
-document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o)cm(o.id);}));
-/* Escape closes any open lv2 modal — consistent with the app's other modals */
-document.addEventListener('keydown',function(e){
-  if(e.key!=='Escape')return;
-  ['lav3Ov1','lav3Ov2'].forEach(function(id){
-    var o=document.getElementById(id); if(o&&o.classList.contains('open'))cm(id);
-  });
-});
+/* b713: dragging to select text and letting go outside shut the box and lost the typing. The press has to START outside too,
+   and a box somebody has typed in only shuts from its own buttons (or Escape). */
+let _ovDown=null;
+document.addEventListener('mousedown',e=>{_ovDown=e.target;},true);
+document.addEventListener('input',e=>{if(!e.isTrusted)return;const t=e.target,o=t&&t.closest&&t.closest('.overlay');
+  if(o&&t.type!=='search'&&!/^search/i.test(t.placeholder||''))o.dataset.typed='1';},true);
+document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target!==o||_ovDown!==o)return;
+  if(o.dataset.typed){toast('You have typed in this box. Save it, or press Cancel to close it.','er');return;}
+  cm(o.id);}));
+/* b713: Escape for the PLUB popups lives in plub.js (it asks first if something was typed) */
 
 // ── TOAST ─────────────────────────────────────────────────────────────────────
 function toast(msg,type='ok'){

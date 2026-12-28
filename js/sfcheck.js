@@ -49,6 +49,10 @@ async function sfLoad(){
     try{await sfFixShipDates();}catch(e){console.warn('[sf] ship dates',e);}
     try{if(window.LV3&&LV3.__booted&&LV3.__booted())LV3.sfApplyFromRun(SFRUN);}catch(e){console.warn('[sf] plub',e);}
   }
+  /* b713: once only. PLUB keeps 75 days of daily sales but started on 22 Dec; the older checks still hold the rest */
+  try{if(window.LV3&&LV3.__booted&&LV3.__booted()&&!LV3.__D().settings.sfDaysOld){
+    const r=await sb.from('sf_check_runs').select('run_at,daily:summary->daily,meta:summary->dailyMeta').not('summary->dailyMeta','is',null).order('run_at',{ascending:false}).limit(60);
+    if(r&&!r.error&&r.data)LV3.sfFillDays(r.data);}}catch(e){console.warn('[sf] fill days',e);}
   if(SFSALES){try{if(window.LV3&&LV3.__booted&&LV3.__booted())LV3.sfApplySalesRun(SFSALES);}catch(e){console.warn('[sf] plub sales',e);}}
   try{if(_pageActive('page-admin'))renderAdmin();}catch(e){}
   return SFRUN;
@@ -420,6 +424,10 @@ function _sfDupOf(recs,extra){
 /* b693 (Jack, 26 Nov: "it needs to go on someone's page so it can be fixed"; "we go off the shipment plan, so what
    SF says is correct"). PLUB against Amazon's shipment plan, per shipment and product. */
 function _sfLavOn(shipId,asin){return (typeof lavShipments!=='undefined'?lavShipments:[]).filter(x=>_sfSameShip(x.shipId,shipId)&&x.asin===asin);}
+/* the last day at least half of a product's parts were counted: a send before that is already in the count */
+function _sfLastCount(asin){try{const D=LV3.__D(),p=D.products.find(x=>x.asin===asin);if(!p)return '';const cnt={};
+  Object.values(D.settings.corrections||{}).forEach(c=>{if(c&&c.count&&!c.undone&&c.on&&(!cnt[c.oid]||c.on>cnt[c.oid]))cnt[c.oid]=c.on;});
+  const ids=(p.recipe||[]).map(r=>String(r.c)),got=ids.map(i=>cnt[i]).filter(Boolean).sort();return got.length&&got.length*2>=ids.length?got[got.length-1]:'';}catch(e){return '';}}
 function sfPlubIssues(){
   if(!SFRUN)return [];
   const plub=_sfPlubAsins(),out=[];
@@ -427,7 +435,11 @@ function sfPlubIssues(){
   /* 20 Dec: a plan still being made (WORKING) is not a send yet; a CANCELLED or DELETED one sent nothing,
      so anything PLUB has on it is "more than the plan" (it used to be skipped and never flagged) */
   const dead=s=>/cancel|delet/i.test(s.status||'');
-  const live=SFRUN.shipments.filter(s=>!/^working$/i.test(String(s.status||'').trim()));
+  /* b713: a check only carries the last few days of shipments, so a send nobody typed in dropped off the screen (150 Ube, 13 Dec). Its
+     receipts list goes back weeks: those count too, for whole sends missing since that product's parts were last counted */
+  const all=SFRUN.shipments.slice(),_ids=new Set(all.map(s=>s.id));
+  (((SFRUN.summary||{}).receipts)||[]).forEach(s=>{if(s&&/^FBA/i.test(s.id||'')&&!_ids.has(s.id)&&(s.lines||[]).length)all.push(Object.assign({},s,{old:1}));});
+  const live=all.filter(s=>!/^working$/i.test(String(s.status||'').trim()));
   const L=typeof lavShipments!=='undefined'?lavShipments:[];
   const over=[],miss=[];
   live.forEach(s=>{
@@ -437,6 +449,7 @@ function sfPlubIssues(){
     new Set([...Object.keys(sfBy),...Object.keys(phBy)]).forEach(a=>{
       if(!plub.has(a))return;
       const sf=sfBy[a]||0,ph=phBy[a]||0,base={shipId:s.id,date:s.created||'',asin:a,name:name(a),sf,ph,cancelled:dead(s)};
+      if(s.old&&(sf-ph<5||String(s.created||'').slice(0,10)<=_sfLastCount(a)))return;
       if(sf>ph)miss.push(Object.assign(base,{miss:sf-ph}));
       else if(ph>sf){const copy=_sfDupOf(ls.filter(x=>x.asin===a),ph-sf);
         if(copy)out.push(Object.assign(base,{id:'pldup|'+s.id+'|'+a,kind:'dup',copy}));
@@ -455,7 +468,7 @@ function sfPlubIssues(){
   });
   /* 20 Dec: a mistyped ID — the send IS in PLUB, under an ID Amazon has never heard of that is one or two
      characters off. Without this, "Record the send" took the parts off a second time. */
-  const allSf=new Set(SFRUN.shipments.map(s=>s.id)),near=(x,y)=>{x=String(x||'').toUpperCase();y=String(y||'').toUpperCase();
+  const allSf=new Set(all.map(s=>s.id)),near=(x,y)=>{x=String(x||'').toUpperCase();y=String(y||'').toUpperCase();
     if(x.length!==y.length)return false;let d=0;for(let i=0;i<x.length;i++)if(x[i]!==y[i])d++;return d>0&&d<=2;};
   miss.forEach(m=>{if(paired.has(m))return;
     const by={};L.forEach(x=>{if(x.asin===m.asin&&x.shipId&&!allSf.has(x.shipId)&&near(x.shipId,m.shipId))by[x.shipId]=(by[x.shipId]||0)+(parseInt(x.units)||0);});
@@ -464,7 +477,7 @@ function sfPlubIssues(){
       asin:m.asin,name:m.name,units:m.miss,sf:m.sf,ph:m.ph,fromSf:0,fromPh:by[ids[0]]});});
   miss.forEach(m=>{if(!paired.has(m))out.push(Object.assign(m,{id:'plmiss|'+m.shipId+'|'+m.asin,kind:'missing'}));});
   /* PLUB shipments SellerFuse has not read yet — where an "over" may really have gone */
-  const known=new Set(live.map(s=>s.id)),gone=new Set(SFRUN.shipments.map(s=>s.id));
+  const known=new Set(live.map(s=>s.id)),gone=new Set(all.map(s=>s.id));
   over.forEach(o=>{if(paired.has(o))return;
     const d0=String(o.date||'').slice(0,10);
     const cand=[...new Set(L.filter(x=>x.asin!==undefined&&!gone.has(x.shipId)&&!known.has(x.shipId)&&x.shipId&&!_sfSameShip(x.shipId,o.shipId)
@@ -492,7 +505,7 @@ async function _sfLavMove(asin,fromId,toId,n){
     if(u<=left){const was=ls.shipId;if(ls.uuid)await _sfMust(sb.from('lavarion_shipments').update({ship_id:toId}).eq('id',ls.uuid));ls.shipId=toId;
       done.push({k:'id',ls,was});left-=u;}
     else{await _sfLavUnits(ls,u-left);done.push({k:'units',ls,was:u});
-      const rec={shipId:toId,asin:ls.asin,sku:ls.sku||'',prod:ls.prod||'',units:left,cost:ls.cost||0,date:(typeof shipDateFor==='function'?shipDateFor(toId):'')||ls.date||''};
+      const rec={shipId:toId,asin:ls.asin,sku:ls.sku||'',prod:ls.prod||'',units:left,cost:ls.cost||0,date:(d=>d&&d!==todayISO()?d:ls.date||d)(typeof shipDateFor==='function'?shipDateFor(toId):'')};
       await _sfLavAdd(rec);done.push({k:'new',ls:rec});left=0;}
   }
   return async()=>{for(const d of done.slice().reverse()){
@@ -696,6 +709,8 @@ function sfSarahHtml(){
 }
 /* ── 5 · shipment IDs: what people paste is "SHIPMENT ID: FBA15M720K7G" ───── */
 function _cleanShipId(raw){
+  /* b713: an ID with extra letters on the end was quietly cut to fit. A carton label (ID + U000001) is still fine */
+  if(/FBA1[5-9][A-Z0-9]{8,}/i.test(String(raw||''))&&!/FBA1[5-9][A-Z0-9]{7}U\d{6}(?![A-Z0-9])/i.test(String(raw||'')))return{id:String(raw||'').trim().toUpperCase(),ok:false,changed:false};
   const s=String(raw||'').toUpperCase().replace(/\s+/g,'');
   const m=s.match(/FBA1[5-9][A-Z0-9]{7}/);
   if(m)return{id:m[0],ok:true,changed:m[0]!==String(raw||'').trim()};
@@ -705,6 +720,15 @@ function _cleanShipId(raw){
 /* ── 10 · "went out under X": X must have sent more than its own orders ───── */
 /* Jack, 29 Oct (G305): an extra unit Amazon got under X on 29 Sep can't be part of an order placed after
    29 Sep — only shipments on or after this order's date count (the late-card check already worked this way). */
+/* b713: a check only re-reads recent shipments (1 on 27 Dec), so older ones come from its 60-day product lines — the same
+   list the late card reads. One entry per shipment: the run's own copy wins, a cancelled one is dropped. */
+function _sfSkuShips(sku){
+  if(!SFRUN||!sku)return [];const by={},n=x=>parseInt(x)||0,k=id=>_cleanShipId(id).id,B=(SFRUN.summary||{}).asinBal;
+  if(B&&B.by)Object.values(B.by).forEach(L=>(L||[]).forEach(l=>{if(!l||l.sku!==sku||!l.id)return;const e=by[k(l.id)]=by[k(l.id)]||{id:l.id,date:String(l.date||'').slice(0,10),units:0};e.units+=n(l.units);}));
+  (SFRUN.shipments||[]).forEach(s=>{if(/cancel/i.test(s.status||'')){delete by[k(s.id)];return;}
+    const u=(s.lines||[]).filter(l=>l.sku===sku).reduce((t,l)=>t+n(l.units),0);if(u)by[k(s.id)]={id:s.id,date:String(s.created||'').slice(0,10),units:u};});
+  return Object.values(by);
+}
 function sfSkuSpare(sku,exceptRow){
   if(!sku)return null;
   const since=exceptRow&&typeof _sfOrderISO==='function'?_sfOrderISO(exceptRow):'';
@@ -713,12 +737,10 @@ function sfSkuSpare(sku,exceptRow){
   mine.forEach(r=>{ordered+=Math.max(0,(parseInt(r.exp)||0)-(parseInt(r.cancelledQty)||0));sent+=_sentOut(r);});
   let spare=Math.max(0,sent-ordered);
   /* Amazon got more under X than PrepHub recorded — the strongest sign */
-  if(SFRUN)SFRUN.shipments.forEach(s=>{if(/cancel/i.test(s.status||''))return;
-    if(since&&s.created&&String(s.created).slice(0,10)<since)return;
-    const u=(s.lines||[]).filter(l=>l.sku===sku).reduce((t,l)=>t+(parseInt(l.units)||0),0);
-    if(u){const ph=_sfPhOn(s.id,sku);if(u>ph)spare+=u-ph;}});
+  const ships=_sfSkuShips(sku);
+  ships.forEach(s=>{if(since&&s.date&&s.date<since)return;const ph=_sfPhOn(s.id,sku);if(s.units>ph)spare+=s.units-ph;});
   /* a SKU the app has never seen can't be judged — say nothing rather than block */
-  if(!mine.length&&!(SFRUN&&SFRUN.shipments.some(s=>(s.lines||[]).some(l=>l.sku===sku))))return null;
+  if(!mine.length&&!ships.length)return null;
   return spare;
 }
 window.sfSkuSpare=sfSkuSpare;
@@ -730,6 +752,7 @@ function sfWrongSkuDoubt(r){
   const A=String(r.asin).toUpperCase(),skus=new Set();
   rows.forEach(x=>{if(x!==r&&x.sku&&x.sku!==r.sku&&String(x.asin||'').toUpperCase()===A)skus.add(x.sku);});
   (SFRUN.shipments||[]).forEach(s=>(s.lines||[]).forEach(l=>{if(l&&l.sku&&l.sku!==r.sku&&String(l.asin||'').toUpperCase()===A)skus.add(l.sku);}));
+  {const B=(SFRUN.summary||{}).asinBal;((B&&B.by&&(B.by[A]||B.by[r.asin]))||[]).forEach(l=>{if(l&&l.sku&&l.sku!==r.sku)skus.add(l.sku);});}
   let judged=0,spare=0;
   skus.forEach(k=>{const v=sfSkuSpare(k,r);if(v!==null){judged++;spare+=v;}});
   return judged?{judged,spare}:null;

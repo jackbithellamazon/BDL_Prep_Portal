@@ -378,7 +378,7 @@ function renderDashboard(){
       const td=ukDayISO();
       const ds=d=>{const p=String(d||'').split('-');return p.length===3?p[2]+'/'+p[1]:'';};
       return _ban('#ef4444','Empty at Amazon — '+o.length+' PLUB product'+(o.length===1?'':'s'),
-        o.slice().sort((a,b)=>String(b.from).localeCompare(String(a.from))).slice(0,5).map(r=>r.name+(r.from?(r.from>=td?' ran out today':' since '+ds(r.from)):'')).join(' · ')+(o.length>5?' +'+(o.length-5):'')+(day>=0.5?' · ≈ £'+Math.round(day).toLocaleString('en-GB')+' a day being lost across PLUB':''),
+        o.slice().sort((a,b)=>String(b.from).localeCompare(String(a.from))).slice(0,5).map(r=>r.name+(r.from?(r.from>=td?' ran out today':' since '+ds(r.from)):'')).join(' · ')+(o.length>5?' +'+(o.length-5):'')+(day>=0.5?' · ≈ £'+Math.round(day).toLocaleString('en-GB')+' a day being lost now across PLUB':''),
         'Open',"navToPage('lavarion');setTimeout(()=>{try{LV3.go('health')}catch(e){}},300)");})(),
     (()=>{const s=_plubLate();if(!s)return '';const tot=s.list.reduce((t,x)=>t+(x.s||0),0);
       return _ban('#ef4444','PLUB orders past their date — '+s.list.length,
@@ -391,7 +391,7 @@ function renderDashboard(){
     _jt.n?_ban('#60a5fa','Waiting on you — '+_jt.n,
       [_jt.closures.length?_jt.closures.length+' closure'+(_jt.closures.length===1?'':'s')+' to approve':'',
        _jt.fixes.length?_jt.fixes.length+' quantity correction'+(_jt.fixes.length===1?'':'s')+' to see':''].filter(Boolean).join(' · '),
-      'Review','goAdminSection(\'secApprovals\')'):'',
+      'Review','navToPage(\'jack\')'):'',
     (_st.n||_st.late)?_ban('#fbbf24','Sarah — '+(_st.late?'page not checked':_st.n+' not actioned'),
       [_st.late?'overdue check-in':'',
        _st.open.length?_st.open.length+' follow-up job'+(_st.open.length===1?'':'s'):'',

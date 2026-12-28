@@ -726,6 +726,7 @@ async function saveTimings(){
   const v={};Object.keys(TM_DEF).forEach(k=>{const el=document.getElementById('tm-'+k);if(el)v[k]=parseInt(el.value);});
   const bad=Object.keys(v).filter(k=>!Number.isFinite(v[k])||v[k]<=0);
   if(bad.length){toast('Every timing needs a whole number above 0','er');return;}
+  if(Object.keys(v).some(k=>v[k]>365)){toast('That is over 365 — check the number','er');return;}   /* b713: 99999 was taken */
   if(v.recListedAmber>=v.recListedRed||v.recUnlistedAmber>=v.recUnlistedRed){toast('Amber must come before red on the Recovery clocks','er');return;}
   _tmApply(v);
   const ok=await _putSetting('timings',TM);

@@ -190,6 +190,8 @@ async function _saveIssueModal(){
     if(i>20)break;
   }
   if(!lines.length){toast('Add at least one issue type and quantity','er');return;}
+  {const most=Math.max(parseInt(r.exp)||0,parseInt(r.rcvd)||0),sum=lines.reduce((a,l)=>a+l.qty,0),big=lines.find(l=>l.qty>most);   /* b713: 999 damaged went through on 12 ordered, and the claim value used it */
+    if(most>0&&(big||sum>most)){toast(`This order is ${most} unit${most===1?'':'s'}, so the issue can't be ${big?big.qty:sum}. Change the number.`,'er');return;}}
   /* Gated means "it is here and we cannot sell it". You cannot be gated on
      stock that has never been booked in — that is a delivery problem, not a
      business decision, and it was landing on Jack's list either way. */
@@ -335,8 +337,14 @@ function editShipIdInline(id,el){
   input.style.cssText='font-family:var(--mono);font-size:10px;font-weight:700;width:90px;background:var(--bg3);border:1px solid var(--accent);border-radius:3px;color:var(--text);padding:2px 4px;';
   el.replaceWith(input);
   input.focus();input.select();
+  let _shut=false;
   function done(){
-    const val=input.value.trim().toUpperCase();
+    if(_shut)return;_shut=true;   /* Enter redraws the row, which blurs the box and ran this twice */
+    const _cs=_cleanShipId(input.value),val=_cs.id;
+    if(val===current){renderPrep();return;}
+    /* b713: anything typed became a shipment, and emptying it dropped the units off the Shipments page while the row still said Sent */
+    if(!val&&_sentOut(r)>0){renderPrep();undoSentToAmazon(id);return;}
+    if(val&&!_cs.ok){toast('That isn\u2019t an FBA shipment ID — it looks like FBA15 and 7 letters/numbers','er');renderPrep();return;}
     const oldId=r.shipId||'';
     r.shipId=val;
     // If this row has exactly one shipment segment, rename it to match so the
@@ -417,11 +425,12 @@ function undoSegment(id,shipId,dateISO,units){
       }else{
         r.status='Sent to Amazon';r.sent='Yes';
       }
+      const _back=_segUpBack(r,[segs[idx]]);if(_back&&remaining.length)r.status=(remainingToShip(r)>0||_owedUnits(r)>0)?'Part Sent':'Sent to Amazon',r.sent=r.status==='Part Sent'?'No':'Yes';
       r._dirty=true;
       if(!(await _saveOk(r))){toast('Didn’t save — the send has not been undone. Try again.','er');renderPrep();return;}
       logAudit('Shipment batch undone',`${r.sku}: −${seg.units}u from ${shipId}`);
       renderPrep();renderShipments&&renderShipments();renderDashboard&&renderDashboard();
-      toast(`✓ Batch undone — ${seg.units}u back to send`);
+      toast(_back?`✓ Batch undone. ${r.rcvd||0} received, ${remainingToShip(r)} to send. ${_back} had only been counted in by that send.`:`✓ Batch undone — ${seg.units}u back to send`);
     });
 }
 
@@ -444,7 +453,8 @@ function undoSentToAmazon(id){
         r.allShipIds=[...new Set(remaining.map(s=>s.shipId))];
         r.shipId=remaining.length?remaining[remaining.length-1].shipId:'';
         r.ship=remaining.reduce((a,s)=>a+(s.units||0),0);
-        r.status='Part Sent';r.sent='No';
+        _segUpBack(r,[e]);
+        r.status=(remainingToShip(r)>0||_owedUnits(r)>0)?'Part Sent':'Sent to Amazon';r.sent=r.status==='Part Sent'?'No':'Yes';   /* b713: an extra taken back leaves nothing to send */
         r._dirty=true;
         if(!(await _saveOk(r))){toast('Didn’t save — the send has not been undone. Try again.','er');renderPrep();return;}
         logAudit('Undo last shipment',`${r.sku} ✕ ${last.shipId} (${last.units}u)`);
@@ -465,12 +475,13 @@ function undoSentToAmazon(id){
       r.ship=0;
       r.shipId='';
       r.allShipIds=[];
-      r.shipSegments=[];
+      const _gone=normaliseSegments({shipSegments:segs});
+      r.shipSegments=[];_segUpBack(r,_gone);
       r._dirty=true;
       if(!(await _saveOk(r))){toast('Didn’t save — the send has not been undone. Try again.','er');renderPrep();return;}
       logAudit('Undo Send to Amazon',r.sku);
       renderPrep();
-      toast('✓ Reverted to In Warehouse');
+      toast(r.status==='In-Transit'?'✓ Send undone. Nothing had been booked in, so it is back to In-Transit':'✓ Reverted to In Warehouse');
     }
   );
 }
