@@ -1,3 +1,10 @@
+b714 (28 Dec 2026) — v58.5
+On top of b713. Four files changed: index.html, js/plub.js, tests/checks.js and this note. No SQL.
+- PLUB Planner: sales a day count only the days a product could really be bought. A day is out of stock when Amazon had 0 and nothing sold that day. A day with a sale is always in stock.
+- The September and October pace used for gift lines after Christmas now leaves out the days they were sold out (Hot Chocolate Gift Hamper 2.3 to 2.8 a day, Tea & Biscuits 3.6 to 4.2 for September).
+- Lines new in October are counted from their first sale, not from a guess at when the box landed.
+- 7 to 11 days in stock in the last 30: the sales are no longer shared over all 30 days.
+
 b713 (28 Dec 2026) — v58.4
 Push this whole folder on top of what's live. It includes everything in b707 to b712. No SQL.
 Live before 31 December: without it the Planner carries Christmas sales into January.

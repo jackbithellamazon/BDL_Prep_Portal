@@ -2981,6 +2981,7 @@ window.PrepChecks=(function(){
       ok(D.log.length>logN&&/Christmas uplift/.test(D.log[0].txt),'each change goes in the History');
       /* it saves the way every PLUB setting does: savePrefs, three-way merged into lavarion_prefs (database faked) */
       if(LV3.__setPrefsBase&&LV3.__savePrefs&&LV3.__prefsBase){
+        try{await LV3.__savePrefs();}catch(e){}await wait(600);   /* b714: let a save still running from the check before finish first */
         const keepB=LV3.__prefsBase(),base=JSON.stringify(D.settings),own=Object.prototype.hasOwnProperty.call(sb,'from'),orig=sb.from;let wrote=null;
         sb.from=t=>{const q={select:()=>q,eq:()=>q,in:()=>q,maybeSingle:()=>Promise.resolve({data:{value:base},error:null}),
           upsert:v=>{wrote=JSON.parse(v.value);return Promise.resolve({error:null});}};return q;};
@@ -7013,7 +7014,24 @@ window.PrepChecks=(function(){
       if(JSON.stringify(G.sfDays)!==keep)throw new Error('it changed the days PLUB keeps itself');
     }finally{if(o)G.sfDaysOld=o;else delete G.sfDaysOld;}
   };
+  S['b714: a day counts as out of stock only when Amazon had 0 and nothing sold']=()=>{
+    const G=LV3.__D().settings,p=LV3.__D().products.find(x=>!x.archived&&x.asin),A=String(p.asin).toUpperCase(),d=n=>'2026-11-'+String(n).padStart(2,'0');
+    const k={a:G.amzHist,s:G.sfDays,o:G.sfDaysOld,r:G.stockOuts};
+    try{const S={};for(let i=10;i<=19;i++)S[d(i)]={};S[d(12)][A]=2;S[d(17)][A]=1;S[d(18)][A]=1;S[d(19)][A]=1;
+      G.sfDaysOld={};G.sfDays=S;G.stockOuts=[{asin:p.asin,kind:'out',from:d(17),to:d(17)}];
+      /* 5 on the shelf on the 10th, 0 on the 13th, 15th and 16th, 9 on the 17th: sold on the 12th, so empty 13 to 16 */
+      G.amzHist={[p.asin]:[[d(10),5],[d(13),0],[d(15),0],[d(16),0],[d(17),9]]};
+      eq(LV3.__emptyDays(p,10,d(19)),4,'four empty days of ten');eq(LV3.__emptyDays(p,1,d(17)),0,'a day with a sale is never empty, whatever the record says');
+      S[d(15)][A]=3;eq(LV3.__emptyDays(p,10,d(19)),0,'the count was 0 but it sold on the 12th, 15th and 17th: the quiet days between were on sale');
+    }finally{G.amzHist=k.a;G.sfDays=k.s;if(k.o)G.sfDaysOld=k.o;else delete G.sfDaysOld;G.stockOuts=k.r;}
+  };
+  S['b714: the hamper that sold out in September is not shared over the whole month']=()=>{
+    const p=LV3.__D().products.find(x=>x.asin==='B0H9ZXPSKF');if(!p)return;
+    const n=LV3.__emptyDays(p,30,'2026-09-30');ok(n>=6&&n<=11,'6 to 11 days empty in September, got '+n);
+  };
   /* made-up sales on a real product: its real past months must not lift them */
   Object.keys(S).filter(k=>/^(v55\.5: SAS|v55\.6: two clocks|PLUB rebuild: SellerFuse pace)/.test(k)).forEach(k=>{const f=S[k];S[k]=async()=>{LV3.__lift(false);try{return await f();}finally{LV3.__lift(true);}};});
+  /* b714: made-up sales or stock-outs on a real product: its real shelf counts must not answer for it */
+  Object.keys(S).filter(k=>/^(b631: a product still selling|b630: shared parts|b713: after Christmas a hamper never)/.test(k)).forEach(k=>{const f=S[k];S[k]=async()=>{const G=LV3.__D().settings,h=G.amzHist;G.amzHist={};try{return await f();}finally{G.amzHist=h;}};});
   return {run,audit,S,mkRow,cleanup};
 })();
