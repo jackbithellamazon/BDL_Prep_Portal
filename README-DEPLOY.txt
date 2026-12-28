@@ -1,3 +1,39 @@
+b713 (28 Dec 2026) — v58.4
+Push this whole folder on top of what's live. It includes everything in b707 to b712. No SQL.
+Live before 31 December: without it the Planner carries Christmas sales into January.
+- Prep Sheet: one button per row says the next step (All 4 in, +3 in, Send 5) in place of the plane and the tick. Clicking a number box selects the old number, so typing replaces it. Dates read 11 Aug. No sideways scrolling on a laptop, one toolbar line, no purple or teal.
+- Prep Sheet: a sent row no longer clears itself while Amazon's shipment is short of it.
+- Shipments: a filter by number of boxes. Each shipment is compared with the last Amazon check that saw it (it was only the newest check), with product names and what PrepHub still thinks is on the shelf.
+- PLUB, from the 10 agents' audit: sending exactly what it asks clears the line; a few units landing after a gap no longer halves the plan; Ordered remembers how many until the sheet line lands; a send nobody typed in stays on screen; orders rank by what a week's wait costs; each send names every order it waits for; the last order shows under each part; pick list; Products and the Action centre give the same send date; supplier times are never cut below the saved figure; no blue in PLUB.
+- PLUB Planner: a line that was already slowing while it had plenty of stock is not lifted for low stock (Polyfilla 78 to 43).
+- PLUB: the Action centre no longer stops when a product has no sales figure or the nightly check has been missing for a week.
+- PLUB: an Ordered tick lasts until the order is due, takes each box off as it lands, and adds up when more is ordered.
+- PLUB: no small extra sends when the box on its way already covers three quarters. Polyfilla stays near 0.7 a day once its box lands.
+- PLUB: order cards are numbered, show the money they are ranked by, have a Copy button, and show a date per part when the times differ.
+- PLUB: products waiting for parts are named under the send list. Order rows are shorter, and a shop run says how little the shop gave lately.
+- PLUB: a box landing after a gap no longer doubles the pace, and a slow box at Amazon no longer changes October's pace.
+- PLUB: the diary shows what a low Christmas target cost, in its own row.
+- PLUB: Record the send keeps the day it really went, not today.
+- PLUB: no blue left on any tab. Action centre top is shorter, so the first job sits higher. Planner says parts when it counts parts.
+- PLUB: the order list says Minimum and the amount. Planner wording in plain English.
+- PLUB Planner: gift lines go back to their normal pace after Christmas. Send dates skip weekends and bank holidays. A part marked short no longer counts as coming.
+- PLUB order list: every part on its own row with cases and last price. Buy first, buy now, can wait and do not buy yet. Ordered is remembered for each part.
+- PLUB Action centre: "being lost now" is only what is empty today. Deliveries a send is waiting for come first. Your place on the page is kept.
+- January pace: gift lines start from their pre-Q4 pace, then real sales since Christmas move it up or down each day. Before, sales could only push it up. 24 to 26 December are ignored.
+- Short shared parts: every product gets 10% of its plan first, then the best earner by profit a day.
+- Supplier delivery times are learned from our own deliveries. Orders cover 60 days in stock plus the build and the trip to Amazon.
+- Under 60 days: a product still in its buffer is topped back up to 60 days once a quarter of that has gone. Products running out get the parts first.
+- Pace: a line that sagged on low stock, sold more this time last year, or has only a few days back in stock is planned half way to its fuller record. Empty spells the record missed are counted from Amazon's own counts.
+- Planner diary (new, js/diary.js), on Jack's Admin only: planned against sold, what ran out, what it cost and why, and a .md download. Slow check-in at Amazon counts as our buffer being too short. It saves one small row of its own (app_settings, plub_diary). It starts the day this goes live.
+- Shipments: Amazon opens the shipment in Seller Central, Copy link copies the address (for the box count).
+- + Order fills in the Planner's number. Target and Restocks use the Planner's pace.
+- Jack's Admin: Undo puts the units back after a write-off or a refund. A refund that never landed goes back to Sarah still owed. A PLUB answer reaches Sarah's page. Past dates are refused.
+- Search finds order numbers, and words in any order.
+- About 55 smaller faults on the Prep Sheet, Ship pop-up, stock counts and PLUB.
+- Jack's Admin: Undo on an approval puts it back on Jack's list. The counts at the top match the buttons. The sort works in Today's 10.
+- Laptop: PLUB Purchases, both Admin pages, Products and Components fit at 1280 wide. Light mode is readable on PLUB, Recovery and both Admin pages.
+Files: index.html, css/*, js/* (see tests/checks for what each one covers), tests/checks.
+
 b712 (27 Dec 2026) — v58.3
 Push this whole folder on top of what's live. It includes everything in b707 to b711. No SQL.
 - Part send: a blank, a 0 or too many keeps the pop-up open and says what to change. The shipment ID and boxes are not lost.
