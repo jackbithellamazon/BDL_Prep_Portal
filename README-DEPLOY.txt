@@ -13,6 +13,7 @@ Live before 31 December: without it the Planner carries Christmas sales into Jan
 - PLUB: products waiting for parts are named under the send list. Order rows are shorter, and a shop run says how little the shop gave lately.
 - PLUB: a box landing after a gap no longer doubles the pace, and a slow box at Amazon no longer changes October's pace.
 - PLUB: the diary shows what a low Christmas target cost, in its own row.
+- Jack's Admin: the planner diary fills the page (three panels side by side, one line a miss), and the header is black and orange, no blue.
 - PLUB: Record the send keeps the day it really went, not today.
 - PLUB: no blue left on any tab. Action centre top is shorter, so the first job sits higher. Planner says parts when it counts parts.
 - PLUB: the order list says Minimum and the amount. Planner wording in plain English.
