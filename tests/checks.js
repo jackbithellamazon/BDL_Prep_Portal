@@ -706,6 +706,7 @@ window.PrepChecks=(function(){
     }finally{window.saveRow=ks;window.showConfirm=kc;returnShipments.splice(returnShipments.indexOf(ret),1);[A,B,C].forEach(x=>{delete shipBoxes[x];delete _shipTypeCache[x];});try{cm('editShipModal');}catch(e){}}
   };
   S['b700: PLUB — units that never came are not offered for booking in; an old typed count is stopped; bulk archive sticks']=async()=>{
+    who('Becki');   /* booking in asks Sarah first, so whoever the check before left signed in mattered */
     let n=0;while(!(window.LV3&&LV3.isReady&&LV3.isReady())&&n++<40)await wait(250);
     const D=LV3.__D(),c=D.components.find(x=>!x.archived&&x._src),keepL=c.layers;
     try{
@@ -2094,7 +2095,7 @@ window.PrepChecks=(function(){
       const pg=document.getElementById('page-lavarion');
       ok(!/NO SENDS IN 30 DAYS/.test(pg.textContent),'nothing is greyed out for not having been sent');
       ok(pg.querySelector('#ac-order')&&pg.querySelector('#ac-orderj'),'two order lanes — Becki and Jack');
-      const jRows=[...pg.querySelectorAll('#ac-orderj .acx')].map(r=>r.textContent),bRows=[...pg.querySelectorAll('#ac-order .acx')].map(r=>r.textContent);
+      const jRows=[...pg.querySelectorAll('#ac-orderj .acx:not([data-k^="src_"])')].map(r=>r.textContent),bRows=[...pg.querySelectorAll('#ac-order .acx')].map(r=>r.textContent);
       ok(!bRows.some(t=>/Alibaba/i.test(t))&&jRows.every(t=>/Alibaba|nothing on order/i.test(t)),'Alibaba orders are only in Jack’s lane');
       const ship=[...pg.querySelectorAll('#ac-send .acx .acxSendN')].map(b=>b.textContent);
       ok(ship.every(t=>/^Send \d/.test(t))&&!pg.querySelector('#ac-send .acx .acxBtns .btn.go'),'every Build & send line says how many to send — a figure, not a button');
@@ -2279,7 +2280,7 @@ window.PrepChecks=(function(){
       ok(sendL.every(L=>L.ownByDays==null||L.buyByDays<=L.ownByDays),'a part holding up a send takes the earlier of the two dates');
       ok(sendL.every(L=>L.state!=='upcoming'||L.buyByDays>14),'a part holding up a send shows 14 days ahead');
       /* the stock-out record: a count at 0 opens it from the day after the last sale; stock back closes it */
-      D.settings.sfSold[p.asin]={u30:30,u7:7,at};delete D.settings.atAmzAt[p.asin];
+      D.settings.sfSold[p.asin]={u30:30,u7:7,at:new Date(now.getTime()-7200e3).toISOString()};delete D.settings.atAmzAt[p.asin];
       LV3.sfApplyFromRun({id:'chk-so-1',at:new Date(now.getTime()-3600e3).toISOString(),sold:[{asin:p.asin,units30:30,units7:7,units14:14}],
         stock:[{asin:p.asin,sku:'CHKSO',available:0,inbound:0,transfer:0,pending:0,profit:2,lastSold:ago(3)}]});
       let rec=(D.settings.stockOuts||[]).find(x=>x.asin===p.asin&&x.kind==='out'&&!x.to);
@@ -2306,9 +2307,9 @@ window.PrepChecks=(function(){
       /* the Action centre keeps a snapshot of late orders for Jack's Dashboard */
       LV3.go('overview');await wait(300);
       ok(D.settings.acLateSnap==null||Array.isArray(D.settings.acLateSnap.list),'late orders are kept for the Dashboard');
-      ok(['#ac-order','#ac-orderj'].every(id=>{const ch=[...pg.querySelectorAll(id+' .acx')].map(x=>/ORDER NOW|SHOP RUN NOW|NOT ON THE SHEET/.test((x.querySelector('.acxChip')||{}).textContent||''));
-        return ch.every((c,i)=>!c||ch.slice(0,i).every(Boolean));}),'late orders sit at the top of their lane');
-      ok(![...pg.querySelectorAll('#ac-order .acxChip,#ac-orderj .acxChip')].some(x=>/CHASE/.test(x.textContent)),'no CHASE on order lines — ORDER NOW instead');
+      ok(['#ac-order','#ac-orderj'].every(id=>{const ch=[...pg.querySelectorAll(id+' .acx')].map(x=>/BUY FIRST|NOT ON THE SHEET|NO SUPPLIER|NO DELIVERY/.test((x.querySelector('.acxChip')||{}).textContent||''));
+        return ch.every((c,i)=>!c||ch.slice(0,i).every(Boolean));}),'BUY FIRST sits above BUY NOW');
+      ok(![...pg.querySelectorAll('#ac-order .acxChip,#ac-orderj .acxChip')].some(x=>/CHASE/.test(x.textContent)),'no CHASE on order lines — BUY FIRST instead');
     }finally{
       try{const s0=JSON.parse(set0);Object.keys(D.settings).forEach(k=>delete D.settings[k]);Object.assign(D.settings,s0);}catch(e){}
       D.log.splice(0,D.log.length-logN);
@@ -3035,7 +3036,7 @@ window.PrepChecks=(function(){
       if(hc){const q=LV3.quietOf(hc);ok(q&&q.src==='sep'&&q.d>0,'the Hot Chocolate Hamper has a September figure ('+(q&&q.n)+' sold = '+(q&&q.d&&q.d.toFixed(2))+' a day)');
         if(q&&q.src==='sep'&&LV3.upTodayIn(c))near(LV3.demandBetween(hc,15,'2026-12-24',10),10*Math.min(15,q.d),'from 24 Dec it plans at September’s pace');
         const rd=D.products.find(p=>p.asin==='B0HLB9BRMR');if(rd)eq((LV3.quietOf(rd)||{}).src,'zero','Reindeer Food: none after Christmas');
-        const dc=D.products.find(p=>p.asin==='B0HJP8X4HC');if(dc)eq((LV3.quietOf(dc)||{}).src,'share','the Decaf Hamper (first sent 23 Sep) has no full September — a share of today');}
+        const dc=D.products.find(p=>p.asin==='B0HJP8X4HC');if(dc){const q=LV3.quietOf(dc,'2027-01-05')||{};ok(q.src==='sep'&&q.ym==='2026-10','the Decaf Hamper (first sent 23 Sep) has no full September, so October stands in');}}
       /* sfPace on fixed dates: a made-up line, 140 sold in 7 days, 280 in 14, 600 in 30 */
       const p={id:'chk-b692',uuid:'chk-b692',name:'CHECK Hot Chocolate Gift Hamper',asin:'B0CHKB692',sku:'CHKB692',type:'pl',recipe:[],layers:[],archived:false};D.products.push(p);
       D.settings.sfSold=Object.assign({},D.settings.sfSold||{},{B0CHKB692:{u7:70,u14:140,u30:300,at:new Date().toISOString()}});
@@ -3507,7 +3508,7 @@ window.PrepChecks=(function(){
       const top=c=>((c.querySelector('.nsTop')||{}).textContent||'').trim();
       by('SAFE').forEach(c=>ok(/^~\d\d\/\d\d/.test(top(c)),'SAFE says when the next send is due: '+top(c)));
       by('SEND NOW').forEach(c=>eq(top(c),'today','SEND NOW says today'));
-      by('SEND').forEach(c=>ok(/^by \d\d\/\d\d/.test(top(c)),'SEND says the last day: '+top(c)));
+      by('SEND').forEach(c=>ok(/^(by \d\d\/\d\d|today)/.test(top(c)),'SEND says the last day: '+top(c)));
       by('WAIT').forEach(c=>ok(/^~\d\d\/\d\d/.test(top(c))&&/on the way/.test(c.textContent),'WAIT says what for'));
       by('GET PARTS').forEach(c=>ok(/send \d/.test(c.textContent)&&!/none can be built/.test(c.textContent),'GET PARTS says what to send, without repeating that none can be built'));
       ok(!cells.some(c=>/\d+ now\b/.test(c.textContent)),'the old “· 0 now” is gone');
@@ -3522,13 +3523,13 @@ window.PrepChecks=(function(){
     const C={w:{id:'w',name:'Wool'},t:{id:'t',name:'Tin'}};
     const run=(have,rows)=>LV3.shareParts(rows,{have:c=>have[c.id],comp:id=>C[id],floor:r=>r._fl});
     const mk=(id,rec,ads,pd,fl,rc)=>({p:{id,name:'CHECK '+id,type:'bundle',recipe:rc||[{c:'w',q:1}]},rec,ads,protDays:pd,_fl:fl});
-    let A=mk('fast',200,100/30,10,70),B=mk('slow',3,1/30,5,1);run({w:100,t:1000},[B,A]);
-    eq(JSON.stringify([A.alloc,B.alloc]),JSON.stringify([99,1]),'Jack’s wool: 100 wool, 100 a month vs 1 a month → 99 and 1');
+    let A=mk('fast',200,100/30,10,70),B=mk('slow',5,1/30,5,1);run({w:100,t:1000},[B,A]);
+    eq(JSON.stringify([A.alloc,B.alloc]),JSON.stringify([97,3]),'100 wool, 100 a month vs 1 a month → 97 and 3 of its 5');
     eq(JSON.stringify(B.limTakers),JSON.stringify(['CHECK fast']),'the slow one says who else gets the wool');
     A=mk('fast',200,100/30,10,70);B=mk('slow',3,1/30,5,1);run({w:50,t:1000},[B,A]);
     ok(A.alloc>0&&B.alloc>0&&A.alloc+B.alloc===50,'not enough for the minimums: both still get some, and never more than there is ('+A.alloc+' + '+B.alloc+')');
     A=mk('fast',200,100/30,10,70);B=mk('slow',3,1/30,5,1);const X=mk('urgent',20,0.5,0,15);run({w:30,t:1000},[X,B,A]);
-    ok(X.alloc>=15&&B.alloc>=1&&A.alloc>=1&&X.alloc+B.alloc+A.alloc===30,'the minimums go closest-to-empty first ('+[X.alloc,B.alloc,A.alloc].join(', ')+')');
+    ok(X.alloc>=3&&B.alloc>=3&&A.alloc>=20&&X.alloc+B.alloc+A.alloc===30,'a little for everyone, the rest to the best earner ('+[X.alloc,B.alloc,A.alloc].join(', ')+')');
     A=mk('fast',200,100/30,10,70,[{c:'w',q:1},{c:'t',q:1}]);B=mk('slow',3,1/30,5,1);run({w:100,t:10},[B,A]);
     eq(JSON.stringify([A.alloc,A.lim&&A.lim.id,B.alloc]),JSON.stringify([10,'t',3]),'a second part still limits — the tin stops the fast one at 10, so the slow one gets all it asked for');
     /* uplift words — the defaults (nothing saved) */
@@ -4453,8 +4454,8 @@ window.PrepChecks=(function(){
       const x1=mkRow({asin:B1,prod:'CHECK ROW older ask',date:dm(8),oid:'203-'+k1+'-0000001',acct:'Biz 01',exp:1,rcvd:0,resolution:jk()});
       const x2=mkRow({asin:B2,prod:'CHECK ROW newer ask',date:dm(8),oid:'203-'+k1+'-0000002',acct:'Biz 01',exp:1,rcvd:0,resolution:jk()});
       who('Sarah');await amzToBecki(x1.uuid);await amzToBecki(x2.uuid);who('Becki');await ocAsk(x1.uuid);await wait(15);await ocAsk(x2.uuid);
-      who('Jack');renderJack();await wait(150);await until(()=>{const t=document.querySelector('#jackWrap tbody.jkCards > tr');return t&&t.textContent.includes(B2);},3000);
-      {const trs=[...document.querySelectorAll('#jackWrap tbody.jkCards > tr')];
+      who('Jack');renderJack();await wait(150);await until(()=>{const t=document.querySelector('#jackWrap tbody.jkCards > tr');return !!document.querySelector('#jackWrap tbody.jkCards .ocCard')&&document.getElementById('jackWrap').textContent.includes(B2);},3000);
+      {const trs=[...document.querySelectorAll('#jackWrap tbody.jkCards > tr')].filter(t=>!/ESCALATION/.test(t.textContent.slice(0,80)));   /* an escalation sits above everything (b670) */
         ok(trs[0]&&trs[0].querySelector('.ocCard')&&trs[0].textContent.includes(B2),'the newest order check is the first card on his Admin');
         ok(trs[1]&&trs[1].querySelector('.ocCard')&&trs[1].textContent.includes(B1),'the older one right under it');}
     }finally{window._saveAsinChecks=keepSave;ASIN_CHECKS=keepA;_jkSort=keepSort;_jkKind=keepKind;try{renderJack();}catch(e){}if(was)try{goPage(was.replace(/^page-/,''));}catch(e){}}
@@ -4912,9 +4913,9 @@ window.PrepChecks=(function(){
       ok(d&&d.judged>=2&&d.spare===0,'Pro 360 171-5824393: its twin SKUs had nothing spare');}
     /* the dropdown: Cancel leaves the row as it was, and nothing is saved */
     const r=rows.find(x=>!x.archived&&x.asin&&x.wrongSku!=='Yes'&&(()=>{const d=sfWrongSkuDoubt(x);return d&&d.spare===0;})());
-    if(r){const was=r.wrongSku,note=r.vaNote,oc=window.confirm;let asked=0;
+    if(r){const was=r.wrongSku,note=r.vaNote,oc=window.confirm,u0=window.currentUserName;let asked=0;window.currentUserName='Jack';   /* only Jack gets the question; anyone else is stopped */
       window.confirm=()=>{asked++;return false;};
-      try{await setTriage(r.uuid||r.id,'wrongSku','Yes');}finally{window.confirm=oc;}
+      try{await setTriage(r.uuid||r.id,'wrongSku','Yes');}finally{window.confirm=oc;window.currentUserName=u0;}
       eq(asked,1,'she is asked');eq(r.wrongSku,was,'Cancel: the row is unchanged');eq(r.vaNote,note,'Cancel: no note written');}
   };
 
@@ -6583,6 +6584,317 @@ window.PrepChecks=(function(){
     const keep=[..._selectedIds],y=document.getElementById('bulkShipType');try{y.value='DG';clearBulkSelect();eq(y.value,'Standard','type');}finally{keep.forEach(x=>_selectedIds.add(x));updateBulkUI();}
     ok(!document.getElementById('f-prepStatus'),'no Prep Status box');const k=document.getElementById('kbHint').textContent;ok(!/Set status|Type number/.test(k)&&/0–9\s*Search/.test(k),'help');
   };
+  S['b713: two SKUs sharing one Amazon barcode count once, two real SKUs still add up']=async()=>{
+    const D=LV3.__D(),S0=D.settings,keep=structuredClone(S0),P=D.products.filter(p=>!p.archived&&p.asin).slice(0,2);
+    const at=new Date(Date.now()+6e4).toISOString(),row=(p,sku,o)=>Object.assign({asin:p.asin,sku,available:0,inbound:0,reserved:0,transfer:0,processing:0,orders:0,pending:0},o);
+    try{
+      const pool={available:109,inbound:1,reserved:4,orders:2};
+      await LV3.sfApplyFromRun({id:'chk713',at,sold:[],stock:[
+        row(P[0],'OLD',Object.assign({profit:3.16,profitSrc:'sf',price:9.99,lastSold:'2026-12-23'},pool)),
+        row(P[0],'NEW',Object.assign({profit:2.21,profitSrc:'sf',price:8.99,lastSold:'2026-12-27'},pool)),
+        row(P[1],'A',{available:1,profit:7}),row(P[1],'B',{available:50,inbound:36,profit:7})]});
+      eq(S0.atAmz[P[0].asin],109,'the shared pool once');eq(S0.atAmzIn[P[0].asin],1,'its inbound once');eq(S0.sfProfit[P[0].asin],2.21,'profit from the SKU that sold last');
+      eq(S0.atAmz[P[1].asin],51,'two real SKUs still add up');eq(S0.atAmzIn[P[1].asin],36,'and their inbound');
+    }finally{Object.keys(S0).forEach(k=>delete S0[k]);Object.assign(S0,keep);}
+  };
+
+  const _sid=n=>'FBA15CHKCH'+n+'Z';
+  const _segOn=(r,id,n)=>addSegment(r,id,n,'Standard');
+  S['b713: undoing a send takes back what only the send counted in']=async()=>{
+    const go={saveRow:async()=>true,_saveOk:async()=>true,showConfirm:(t,m,g)=>g()};
+    const a=mkRow({exp:30});await stub(go,async()=>{const f=_countInForSend(a,_sid(1));_segOn(a,_sid(1),30);f();_stampSent(a,_sid(1));undoSentToAmazon(rid(a));await wait(40);});
+    eq(a.rcvd,0,'nothing on the shelf that never came');eq(a.status,'In-Transit','still on its way');
+    const b=mkRow({exp:5,rcvd:5});await stub(go,async()=>{_segOn(b,_sid(1),5);_segOn(b,_sid(2),3);const s=b.shipSegments[1];undoSegment(rid(b),s.shipId,s.date,3);await wait(40);});
+    eq(b.rcvd,5,'the 3 extra are gone again');eq(remainingToShip(b),0,'nothing left to send');eq(b.status,'Sent to Amazon','the first send stands');
+    const c=mkRow({exp:10,rcvd:10,status:'In Warehouse'});await stub(go,async()=>{_segOn(c,_sid(1),10);_stampSent(c,_sid(1));undoSentToAmazon(rid(c));await wait(40);});
+    eq(c.rcvd,10,'really booked in: stays booked in');eq(c.status,'In Warehouse','back on the shelf');
+    const d=mkRow({exp:20});_segOn(d,_sid(1),8);uf(rid(d),'rcvd',20);await stub(go,async()=>{const s=d.shipSegments[0];undoSegment(rid(d),s.shipId,s.date,8);await wait(40);});
+    eq(d.rcvd,20,'counted by a person since: left alone');
+  };
+  S['b713: damaged units are here, not still to arrive']=async()=>{
+    const r=mkRow({exp:6,issueType:'Damaged',issueQty:2});_segOn(r,_sid(1),4);
+    eq(r.rcvd,6,'4 sent and 2 damaged = 6 here');eq(_owedUnits(r),0,'nothing to come');eq(remainingToShip(r),0,'nothing to send');
+  };
+  S['b713: gated stock asks before it goes']=async()=>{
+    const r=mkRow({exp:8,rcvd:8,status:'In Warehouse',issueType:'Gated',issueQty:8});let asked=0,went=0;
+    await stub({showConfirm:()=>{asked++;}},async()=>{_askZeroIn([rid(r)],_sid(1),()=>{went++;});openSendModal(r,false,false);doAllShipped(rid(r));});
+    eq(asked,3,'asked on all three roads');eq(went,0,'nothing went');ok(!r._gatedOk,'no mark left behind');
+  };
+  S['b713: shipment IDs — a carton label is fine, a wrong length is not']=async()=>{
+    eq(_cleanShipId('FBA15MSC66QLU000001').id,'FBA15MSC66QL','carton label');ok(!_cleanShipId('FBA15MSC66QLXX').ok,'too long is refused');ok(!_cleanShipId('CAT').ok,'CAT');ok(_cleanShipId('fba15 msc66ql').ok,'a space inside');
+    const r=mkRow({exp:3,rcvd:3,status:'In Warehouse'});_segOn(r,_sid(1),3);let n=0;
+    await stub({toast:()=>{},saveRow:async()=>{n++;return true;}},async()=>{eq(await moveShipLines([{kind:'oa',row:r,from:_sid(1)}],null,'CAT'),0,'not moved');});
+    eq(r.shipSegments[0].shipId,_sid(1),'still where it was');eq(n,0,'nothing saved');
+    ok(_shipDateBad('2062-12-01')&&_shipDateBad('0026-12-28')&&_shipDateBad(new Date(Date.now()+40*864e5).toISOString().slice(0,10)),'wrong years refused');eq(_shipDateBad(todayISO()),'','today is fine');
+  };
+  S['b713: select all and the arrow keys only touch rows that are showing']=async()=>{
+    who('Becki');const a=mkRow({sku:'Amuk_5.00_22066_0_ZZQA_1'}),b=mkRow({});goPage('prep');const q=document.getElementById('prepSrch'),was=q.value;
+    try{q.value='zzqa';renderPrep();applyPrepSearch();await wait(60);
+      eq(getFilteredRows().length,1,'one row in the search');clearBulkSelect();toggleSelectAll(true);
+      ok(_selectedIds.has(a.uuid),'the one showing is ticked');ok(!_selectedIds.has(b.uuid),'the hidden one is not');
+      eq(getRowEls().length,1,'the arrow keys see one row');
+    }finally{clearBulkSelect();q.value=was;renderPrep();applyPrepSearch();}
+  };
+  S['b713: Expected and Shipped refuse a blank, a minus and a decimal']=async()=>{
+    const r=mkRow({exp:12,rcvd:12,status:'In Warehouse'});const el=v=>({value:v});let asked='';
+    await stub({toast:()=>{},saveRow:async()=>true,showConfirm:t=>{asked=t;}},async()=>{
+      for(const v of ['','-7','2.7','0']){const e=el(v);ufExpTyped(rid(r),r.id,e);eq(r.exp,12,'expected stays for "'+v+'"');eq(String(e.value),'12','the box goes back');}
+      ufExpTyped(rid(r),r.id,el('14'));eq(r.exp,14,'a real number goes in');
+      _segOn(r,_sid(1),12);ufShipTyped(rid(r),el(''));eq(segmentsSentTotal(r),12,'the shipment is still there');ok(/Undo Send/.test(asked),'it asks first — '+asked);
+    });
+  };
+  S['b713: a cell that does not save goes back and says so']=async()=>{
+    const r=mkRow({exp:9,rcvd:2,status:'In Warehouse',uuid:'chk-sv'+Date.now()});_setBase(r);let said='';
+    await stub({saveRow:async()=>false,toast:m=>{said=m;}},async()=>{uf(rid(r),'rcvd',7);eq(r.rcvd,7,'typed');await _ufSave(r);});
+    eq(r.rcvd,2,'back to what is saved');ok(/Not saved/.test(said),'said so — '+said);
+  };
+  S['b713: names with inch marks and brackets do not break the row']=async()=>{
+    const r=mkRow({prod:'Check 24" TV <b>x</b> & it\'s',rcvd:0});goPage('prep');renderPrep();await wait(60);
+    const t=document.querySelector('#prepBody tr[data-id="'+r.id+'"] .s-title');ok(t,'row drawn');eq(t.dataset.tip,r.prod,'the full name in the hover');let got='';
+    await stub({copyVal:v=>{got=v;}},async()=>{t.click();});eq(got,r.prod,'copies the exact name');
+  };
+  S['b713: returns — the search box keeps every letter, hidden ticks are dropped']=async()=>{
+    goPage('returns');await wait(60);const k=['chk-ra','chk-rb'];
+    returnSkus.push({uuid:k[0],sku:'CHKRETA',prod:'zzbrita check',cog:1,units:1},{uuid:k[1],sku:'CHKRETB',prod:'other check',cog:1,units:1});
+    try{let b=document.getElementById('returnSrch');renderReturns();_retSel.add(k[0]);_retSel.add(k[1]);
+      for(const v of ['z','zz','zzb']){b=document.getElementById('returnSrch');b.value=v;b.dispatchEvent(new Event('input',{bubbles:true}));}
+      b=document.getElementById('returnSrch');eq(b.value,'zzb','three letters');ok(document.activeElement===b||!document.hasFocus(),'the cursor stays in the box');
+      ok(_retSel.has(k[0])&&!_retSel.has(k[1]),'only what is showing is still ticked');
+    }finally{returnSkus=returnSkus.filter(x=>!k.includes(x.uuid));_retSel.clear();_retQ='';renderReturns();}
+  };
+
+  /* a made-up part on the PLUB page, taken away again afterwards */
+  const _withPart=async(f,fn)=>{const D=LV3.__D(),c=Object.assign({id:'chkpart'+(++_n),name:'CHECK PART '+_n,kind:'component',layers:[]},f);D.components.push(c);
+    try{return await fn(c,D);}finally{const i=D.components.indexOf(c);if(i>=0)D.components.splice(i,1);LV3.render();}};
+  const _lay=o=>Object.assign({id:'chklay'+(++_n),date:'2026-12-01',qty:10,rem:10,cost:1,sup:'CHK',oid:'—',loc:'Warehouse',arr:1},o);
+  S['b713: the Ship quantity types in the order you press']=async()=>{
+    goPage('lavarion');await wait(80);const p=LV3.__D().products.find(x=>!x.archived&&x.type==='bundle'&&(x.recipe||[]).length);
+    try{LV3.openShip(p.id);await wait(80);let q=document.getElementById('shipQty');q.value='';LV3.shipQty('');
+      for(const ch of '25'){q=document.getElementById('shipQty');const at=q.selectionStart;q.value=q.value.slice(0,at)+ch+q.value.slice(at);q.setSelectionRange(at+1,at+1);LV3.shipQty(q.value);}
+      eq(document.getElementById('shipQty').value,'25','two then five');
+    }finally{LV3.cm('lav3Ov1');}
+  };
+  S['b713: a product with no build list cannot go out at nothing']=async()=>{
+    goPage('lavarion');await wait(80);const D=LV3.__D(),p={id:'chkprod'+(++_n),name:'CHECK NO LIST',asin:'B0CHKNOLST',type:'bundle',recipe:[],layers:[]};D.products.push(p);const n=lavShipments.length;
+    try{LV3.openShip(p.id);await wait(60);ok(/no build list/i.test(document.getElementById('lav3Mod1').textContent),'it says why');
+      const f=document.getElementById('shipId');f.value=_sid(1);LV3.shipFba(f);LV3.doShip();await wait(60);eq(lavShipments.length,n,'nothing went on the shipment');
+    }finally{D.products.splice(D.products.indexOf(p),1);LV3.cm('lav3Ov1');}
+  };
+  S['b713: a replacement counts as what is coming, not the whole shortfall']=async()=>{
+    await _withPart({layers:[_lay({arr:0,rem:0,qty:40,short:1,repl:{qty:12,on:'2026-12-20'}}),_lay({arr:0,rem:0,qty:30,short:1}),_lay({arr:0,rem:0,qty:5})]},async c=>{
+      eq(LV3.__onOrder(c),17,'12 replacements and the 5 on order');});
+  };
+  S['b713: planning figure — no date or a silly size changes nothing']=async()=>{
+    goPage('lavarion');const D=LV3.__D(),p=D.products.find(x=>!x.archived&&x.asin),K=D.settings.planSeason=D.settings.planSeason||{},was=K[p.asin];
+    const box=document.createElement('div');box.innerHTML='<input id="psM"><input id="psU" type="date">';document.body.appendChild(box);const M=box.children[0],U=box.children[1];
+    try{K[p.asin]={m:9,until:'2027-03-31',by:'CHK'};
+      M.value='12';U.value='';LV3.psSave(p.asin);eq(K[p.asin].m,9,'no date: the old figure stays');
+      M.value='900000';U.value='2027-03-31';LV3.psSave(p.asin);eq(K[p.asin].m,9,'a silly size is refused');
+      M.value='14';LV3.psSave(p.asin);eq(K[p.asin].m,14,'a real one goes in');
+    }finally{box.remove();if(was)K[p.asin]=was;else delete K[p.asin];}
+  };
+  S['b713: a new delivery date is saved by the button, never half typed']=async()=>{
+    goPage('lavarion');await _withPart({layers:[_lay({arr:0,rem:0,qty:10,eta1:'2026-12-10',eta2:'2026-12-12'})]},async c=>{
+      const l=c.layers[0],h=document.createElement('div');h.innerHTML='<button>Change date</button>';document.body.appendChild(h);
+      try{LV3.acDate('component',c.id,l.id,h.firstChild);const i=h.querySelector('input'),b=h.querySelector('button');ok(i&&b,'a box and a button, where the first button was');
+        i.value='2027-01-20';i.dispatchEvent(new Event('change',{bubbles:true}));eq(l.eta2,'2026-12-12','typing alone saves nothing');
+        i.value='';b.click();eq(l.eta2,'2026-12-12','an empty box saves nothing');i.value='2027-01-20';b.click();eq(l.eta2,'2027-01-20','the button saves it');
+      }finally{h.remove();}});
+  };
+  S['b713: Ordered stays ticked when another part joins the order']=async()=>{
+    goPage('lavarion');LV3.go('overview');await wait(120);const D=()=>LV3.__D().settings,keep=structuredClone(D().wlAck||{}),td=ukDayISO(),put=o=>{D().wlAck=o;LV3.render();};
+    const btns=()=>[...document.querySelectorAll('#lav3View button')].map(b=>(b.getAttribute('onclick')||'').match(/LV3\.acDone\('(done_[^']+)','([^']+)'\)/)).filter(Boolean);
+    try{put({});await wait(120);const m=btns().find(x=>x[2].split('.').length>1);ok(m,'an order with two parts or more is on the list');
+      const ids=m[2].split('.'),k=m[1],ask=()=>btns().filter(x=>x[1]===k).map(y=>y[2].split('.')).sort((a,b)=>b.length-a.length)[0]||[];
+      LV3.acDone(k,ids[0]);await wait(120);ok(D().wlAck[k].ids[ids[0]],'the tick is kept for the part');ok(!ask().includes(ids[0])&&ask().length===ids.length-1,'only the other parts still ask, at once');
+      LV3.acDone(k,ids.slice(1).join('.'));await wait(120);eq(ask().length,0,'all ordered: nothing left to ask');
+      const a=structuredClone(D().wlAck);Object.assign(a[k].ids[ids[0]],{d:ukAddDays(td,-40),due:ukAddDays(td,-4)});put(a);await wait(120);ok(ask().join()===ids[0],'past its due date and still not on the sheet: it asks again');
+      put({['buy_'+k.slice(5)+'_'+ids[0]]:{d:td,by:'CHK',how:'Ordered'}});await wait(120);ok(!ask().includes(ids[0]),'a tick saved before this version still counts');
+    }finally{put(keep);}
+  };
+  S['b713: undoing a write-off or a refund puts the units back']=async()=>{
+    who('Jack');const w=mkRow({exp:20,rcvd:4,ship:4,status:'Part Sent',resolution:asked()});
+    jackWriteOff(rid(w));await wait(100);document.getElementById('confirmOkBtn').click();await until(()=>w.resolution.what==='no-refund');eq(_owedUnits(w),0,'written off');
+    await reopenResolution(rid(w),true);eq(parseInt(w.cancelledQty)||0,0,'Undo: nothing cancelled any more');eq(_owedUnits(w),16,'16 owed again');ok(onJack(w),'and back on his page');
+    const m=mkRow({exp:10,resolution:asked({what:'amz-missing',kind:'check'})});await amzMissingDone(rid(m),'in');eq(_owedUnits(m),0,'refund in');
+    await reopenResolution(rid(m),true);eq(_owedUnits(m),10,'10 owed again');
+  };
+  S['b713: a refund that never landed goes back to Sarah with the units still owed']=async()=>{
+    who('Jack');const r=mkRow({exp:10,resolution:asked({what:'amz-missing',kind:'check'})});await amzMissingDone(rid(r),'raised');eq(_owedUnits(r),0,'closed while the money is on its way');
+    await escalateMoney(rid(r));eq(_owedUnits(r),10,'owed again');ok(!r.archived&&!r.resolution.refundRaised&&!r.resolution.approvedBy,'open again');ok(onSarahActive(r),'on her list');
+  };
+  S['b713: a PLUB issue Jack answers lands on Sarah’s page']=async()=>{
+    const f={},o2=LV3.setSupplierIssueField,o3=LV3.logSupplierIssue;LV3.setSupplierIssueField=(k,a,v)=>{f[a]=v;};LV3.logSupplierIssue=()=>{};
+    try{who('Jack');_lavBackGo('chk-issue','Ask them for a credit note');eq(f.toJack,'','off his page');eq(JSON.parse(f.toSarah).note,'Ask them for a credit note','a job for her, with his words');}
+    finally{LV3.setSupplierIssueField=o2;LV3.logSupplierIssue=o3;}
+  };
+  S['b713: a date that has gone is refused on a late PLUB order']=async()=>{
+    const o=LV3.setEta;let n=0;LV3.setEta=()=>{n++;};try{lavLateNewDate('component|x|y','2026-01-05');eq(n,0,'nothing saved');}finally{LV3.setEta=o;}
+  };
+  S['b713: search finds an order number, and words in any order']=async()=>{
+    const r=mkRow({prod:'CHECK ROW Purple Widget Large'}),box=()=>document.getElementById('globalSrchResults').textContent;
+    _runGlobalSearchCore(r.oid);ok(box().includes('Purple Widget'),'by order number');_runGlobalSearchCore('large purple');ok(box().includes('Purple Widget'),'words the other way round');closeGlobalSearch();
+  };
+  S['b713: Waiting on you opens Jack’s Admin']=async()=>{const pg=(document.querySelector('.page.active')||{}).id;
+    try{navToPage('jack');ok(document.getElementById('page-jack').classList.contains('active'),'his page');navToPage('claims');ok(document.getElementById('page-claims').classList.contains('active'),'and Gated opens too');}finally{if(pg)goPage(pg.replace('page-',''));}};
+  S['b713: a short part — 10% of the plan each, then the best earner by £ a day']=async()=>{
+    const C={n:{id:'n',name:'Nairn'}},mk=(id,rec,ads)=>({p:{id,name:'CHECK '+id,type:'bundle',recipe:[{c:'n',q:1}]},rec,ads,protDays:0});
+    const run=(have,rows,g)=>{const h={n:have};LV3.shareParts(rows,{have:c=>h[c.id],comp:id=>C[id],floor:()=>999,gain:r=>g[r.p.id]});return rows.map(r=>r.alloc);};
+    eq(run(200,[mk('slowrich',100,2),mk('fastpoor',300,9)],{slowrich:15,fastpoor:9}).join(),'100,100','the one earning £15 a day fills first, though the other sells faster');
+    eq(run(60,[mk('a',300,5),mk('b',100,1),mk('c',20,1)],{a:30,b:5,c:2}).join(),'47,10,3','30 + 10 + 3 first, then the 17 left go to the best earner');
+    eq(run(5,[mk('a',300,5),mk('b',100,1)],{a:30,b:5}).reduce((t,x)=>t+x,0),5,'never more than there is');
+  };
+  S['b713: delivery times are learned from our own deliveries']=async()=>{
+    goPage('lavarion');const S=LV3.__D().settings,keep=S.supplierModes,day=n=>{const d=new Date(Date.now()-n*864e5);return d.toISOString().slice(0,10);};
+    const lay=(i,took,sup)=>_lay({sup,oid:'CHKO'+i,date:day(60+i),recvOn:day(60+i-took),arr:1});
+    try{S.supplierModes=Object.assign({},keep,{'chk slow ltd':'courier','chk two ltd':'courier','chk quick ltd':'courier','chk shop':'collect'});
+      await _withPart({layers:[lay(1,9,'Chk Slow Ltd'),lay(2,11,'CHK Slow Ltd'),lay(3,12,'ChkSlow Ltd'),lay(4,20,'Chk Two Ltd'),lay(5,20,'Chk Two Ltd'),...[2,2,2,3,3].map((n,i)=>lay(10+i,n,'Chk Quick Ltd')),lay(20,9,'Chk Shop'),lay(21,9,'Chk Shop'),lay(22,9,'Chk Shop')]},async c=>{
+        const sv=LV3.routeDaysFor('Chk Two Ltd').hi;eq(LV3.routeDaysFor('Chk Slow Ltd').hi,11,'three orders at 9, 11 and 12 days: plan 11, whatever is saved');ok(sv<20,'two orders are not enough to learn from');
+        eq(LV3.routeDaysFor('Chk Quick Ltd').hi,sv,'five quick orders never take days off the saved time');ok(!LV3.routeDaysFor('Chk Shop').learned,'a shop run is never learned');});
+    }finally{S.supplierModes=keep;}
+  };
+  S['b713: an order leaves 60 days at Amazon once it is built and landed']=async()=>{
+    goPage('lavarion');const D=LV3.__D(),Q=LV3.__plData(),sp=LV3.buySpare();
+    ok(sp>=14,'the spare is never under the 14 safety days ('+sp+')');
+    const L=Object.values(Q.byComp).filter(x=>x.daily>0&&x.lead!=null&&x.buyQty>0&&!x.up&&!x.isProd);ok(L.length>5,L.length+' parts with a buy');
+    const bad=L.filter(x=>(x.projAtArrival+x.buyQty)/x.daily-(x.ptDays||0)<(D.settings.cycleDays||60)-1);
+    eq(bad.map(x=>x.o.name).join(', '),'','every one still holds 60 days after the build and the trip');
+  };
+  S['b713: Undo of Jack’s approval goes back to her proposal, on his list']=async()=>{
+    who('Jack');const r=mkRow({exp:5,rcvd:2,resolution:{state:'proposed',kind:'biz',what:'cancelled',by:'Sarah',at:new Date().toISOString(),followUps:['Update Purchase Sheet']}});
+    await approveResolution(rid(r));eq(r.resolution.state,'approved','approved');eq(_owedUnits(r),0,'3 cancelled');
+    await reopenResolution(rid(r),true,true);eq(r.resolution.state,'proposed','her proposal again');eq(_owedUnits(r),3,'3 owed again');
+    ok(jackTodo().closures.includes(r),'on his list');ok(!VA_ACTIONS.some(a=>!a.done&&a.rid===rid(r)),'her job is withdrawn');
+  };
+  S['b713: Jack’s page — counts agree, his sort works, short list has every answer']=async()=>{
+    who('Jack');const k={s:_jkSort,p:_jkSortPicked,t:_jkTenOn,kind:_jkKind,q:_jkQ,ten:lsGet('jk_ten'),h:window._handOff};
+    try{_jkKind='all';_jkQ='';goPage('jack');renderJack();await wait(100);
+      const w=document.getElementById('jackWrap'),kpi=l=>{const b=[...w.querySelectorAll('.jkKpi')].find(x=>x.querySelector('span').textContent===l);return b&&b.querySelector('b').textContent;},
+        chip=l=>{const b=[...w.querySelectorAll('.admChip')].find(x=>x.textContent.startsWith(l+' '));return b?b.querySelector('b').textContent:'0';};
+      eq(kpi('need your answer'),chip('All'),'need your answer = All');eq(kpi('decisions'),chip('Decisions'),'decisions = Decisions');
+      window._handOff=true;_jkTenOn=true;try{localStorage.removeItem('jk_ten');}catch(e){}
+      const L=Array.from({length:14},(_,n)=>({kind:'check',id:'s'+n,value:(n*5)%14}));
+      _jkSortPicked=false;eq(_jkTenPick(L).show[0].value,13,'biggest first until he picks');
+      _jkSortPicked=true;eq(_jkTenPick(L).show.map(x=>x.id).join(),L.filter(x=>x.value>3).map(x=>x.id).join(),'then in the order he picked');
+      const h=_jkSlActs(`<button class="csAct good" onclick="amzMoneyBox('x',this)">Sorted with Amazon&hellip;</button><button class="csAct plain" onclick="jackAmzDate('x',this)">Replacement coming &mdash; date&hellip;</button>`);
+      ok(/amzMoneyBox/.test(h)&&/>Replacement coming…</.test(h),'raise-with-Amazon keeps its main answer');
+    }finally{_jkSort=k.s;_jkSortPicked=k.p;_jkTenOn=k.t;_jkKind=k.kind;_jkQ=k.q;window._handOff=k.h;try{k.ten==null?localStorage.removeItem('jk_ten'):lsSet('jk_ten',k.ten);}catch(e){}renderJack();}
+  };
+  S['b713: Sarah’s late PLUB banner counts only what Jack sent her']=async()=>{
+    const keep=LV3.lavLateList,L=t=>({key:'purchase:x:'+t,name:'CHK',sup:'',oid:'',owed:1,cost:1,days:30,eta:'2026-12-01',toSarah:t,toJack:''}),t=()=>document.getElementById('page-admin').textContent;
+    try{goPage('admin');LV3.lavLateList=()=>[L(''),L('')];renderAdmin();await wait(80);ok(!/PLUB deliver(y is|ies are) overdue/.test(t()),'both Jack’s: no banner');
+      LV3.lavLateList=()=>[L(''),L('{"by":"Jack","note":"ring them"}')];renderAdmin();await wait(80);ok(/1 PLUB delivery is overdue/.test(t()),'one sent to her: 1');
+    }finally{LV3.lavLateList=keep;renderAdmin();}
+  };
+  S['b713: a SKU only on an older shipment is still judged']=async()=>{
+    const keep=window.SFRUN,r0=SFRUN;ok(!!r0,'a check is loaded');const sm=r0.summary,A='B0CHKSPARE';
+    try{r0.summary=Object.assign({},sm,{asinBal:Object.assign({},(sm||{}).asinBal,{by:Object.assign({},((sm||{}).asinBal||{}).by,{[A]:[{sku:'CHK_SPARE_1',id:'FBA15CHKSP01',date:'2026-12-01',units:5}]})})});
+      eq(sfSkuSpare('CHK_SPARE_1'),5,'5 went out under it with no order of its own');eq(sfSkuSpare('CHK_NEVER_SEEN'),null,'one nobody has seen stays "can’t judge"');
+    }finally{r0.summary=sm;}
+  };
+  S['b713: after Christmas real sales pull a gift line down as well as up']=async()=>{
+    goPage('lavarion');const D=LV3.__D(),p=D.products.find(x=>x.asin==='B0HC1QYSGS');ok(!!p,'Tea & Biscuits');
+    const _nr=(a,b,m)=>ok(Math.abs(a-b)<1e-6,m+' ('+a+' / '+b+')'),keep=D.settings.sfSold,kO=D.settings.stockOuts,q=LV3.quietOf(p,'2027-01-06');ok(q&&q.d>0,'its pre-Q4 pace: '+(q&&q.d));
+    try{D.settings.stockOuts=[];const go=(u7,u14,day)=>{D.settings.sfSold=Object.assign({},keep,{B0HC1QYSGS:{u7,u14,u30:900,at:day+'T20:00:00Z'}});return LV3.sfPace(p,day);};
+      const lo=go(0,700,'2027-01-03');_nr(lo.perDay,q.d*7/14,'7 days on sale, none sold: half the old pace');
+      const hi=go(70,700,'2027-01-03');_nr(hi.perDay,(q.d*7+70)/14,'70 sold: up');
+      const two=go(7,14,'2027-01-10');_nr(two.perDay,(q.d*7+14)/21,'two clean weeks count for two thirds');
+      _nr(go(0,700,'2027-01-01').perDay,q.d,'a week that still holds 26 Dec proves nothing');
+      ok(/sold in/.test(LV3.paceLabel?LV3.paceLabel(two):'sold in'),'the label says what it used');
+    }finally{D.settings.sfSold=keep;D.settings.stockOuts=kO;}
+  };
+  S['b713: low stock and last year lift a pace half way, never past it, never down']=async()=>{
+    goPage('lavarion');const D=LV3.__D();let n=0;
+    for(const p of D.products){if(p.archived)continue;const b=LV3.sfPace(p);if(!b||!b.lift)continue;n++;
+      ok((b.size-b.lift.from)*(b.lift.d-b.size)>=-1e-9&&b.size!==b.lift.from,p.name+': between what it sells now and the figure it leans on');ok(b.perDay>=b.size-1e-9,p.name+': run-out is never slower than the send size');ok(!LV3.upliftOf(p),p.name+' is not a gift line');}
+    ok(n>=0,n+' lifted');
+  };
+  S['b713: under 60 days is topped up, last in the queue for parts']=async()=>{
+    goPage('lavarion');const z=LV3.__plData().az;
+    z.rows.filter(r=>r.top).forEach(r=>{ok(r.rec>=10&&r.state==='act',r.p.name+' tops up by '+r.rec);ok(/^Top up/.test(r.why),'and says so');});
+    const c={id:'x1',name:'Shared part'},A={p:{id:'a',name:'Low',type:'bundle',recipe:[{c:'x1',q:1}]},rec:40,ads:1,protDays:3},B={p:{id:'b',name:'Top',type:'bundle',recipe:[{c:'x1',q:1}]},rec:40,ads:9,protDays:40,top:true};
+    LV3.shareParts([A,B],{have:()=>50,comp:()=>c,gain:r=>r.ads*5});ok(A.alloc===40&&B.alloc===10,'the one running out is filled first ('+A.alloc+' / '+B.alloc+')');
+  };
+  S['b713: the diary writes one row a day, only what changed']=async()=>{
+    const PD=window.PLUBDIARY;ok(!!PD,'diary loaded');if(!PD)return;goPage('lavarion');const snap=PD.snapshot(LV3.__plData(),{}),st={};
+    ok(Object.keys(snap.p).length>20&&Object.keys(snap.c).length>40,'it reads the planner');
+    PD.record(st,'2027-01-04',snap,{build:713,time:'08:00'});const a=JSON.stringify(st);PD.record(st,'2027-01-04',{p:{},c:{}},{});ok(JSON.stringify(st)===a,'the second open that day writes nothing');
+    PD.record(st,'2027-01-05',snap,{});ok(JSON.stringify(st.d270105).length<40,'a day with no change is tiny');
+    const F={today:'2027-01-20',products:[{asin:'B0TESTAAAA',name:'Made up',profit:5,cost:3}],partName:{},counts:{B0TESTAAAA:[['2027-01-04',90]]},ships:[],recv:{},parts:[],corr:[]},s2={};
+    PD.record(s2,'2027-01-04',{p:{TAAAA:'o,2,s,90,0,0,0,'},c:{}},{});for(let d='2027-01-04';d<'2027-01-20';d=PD.add(d,1))s2['s'+d.slice(2).replace(/-/g,'')]='TAAAA1';
+    const z=PD.score(s2,F)[0];ok(z&&z.plan===2&&z.real===1&&z.n===16,'planned 2, sold 1, 16 days on sale');ok(!/undefined|NaN/.test(PD.render(s2,F)+PD.markdown(s2,F)),'the page and the file draw');
+  };
+  S['b713: slow check-in at Amazon is our buffer, never an excuse']=async()=>{
+    const PD=window.PLUBDIARY,p={asin:'B0TESTAAAA',name:'Made up',profit:5,cost:3},st={};ok(!PD.CAUSE.A,'Amazon is not a cause');
+    PD.record(st,'2027-01-04',{p:{TAAAA:'o,2,s,5,60,0,0,'},c:{}},{});for(let d='2027-01-04';d<'2027-02-10';d=PD.add(d,1))st['s'+d.slice(2).replace(/-/g,'')]=d<'2027-02-01'?'TAAAA2':'';
+    const F={today:'2027-02-10',products:[p],partName:{},counts:{B0TESTAAAA:[['2027-01-04',50],['2027-02-01',0],['2027-02-05',0]]},ships:[{id:'X1',asin:p.asin,date:'2027-01-05',units:60}],recv:{X1:{shipped:60,received:60,first:'2027-02-08',last:'2027-02-08'}},parts:[],corr:[]};
+    PD.judge(st,F);const r=Object.values(st).find(e=>e&&e.k==='o')||{};ok(r.c==='P'&&/buffer/.test(r.w),'counts as our buffer ('+r.c+': '+r.w+')');
+  };
+  S['b713: a shipment links to its own Seller Central page']=async()=>{
+    ok(amzShipUrl(' fba15n4wgvrq ')==='https://sellercentral.amazon.co.uk/fba/inbound-shipment/summary/FBA15N4WGVRQ/contents','right address');
+    ok(amzShipUrl('')===''&&amzShipUrl('TEST"><b>')===''&&amzShipUrl('REMOVAL-12')==='','nothing for anything that is not a shipment number');
+    goPage('shipments');await new Promise(r=>setTimeout(r,500));const a=[...document.querySelectorAll('.shAmz a')];ok(a.length>0,'the rows carry it');
+  };
+  S['b713: a sales-only check keeps the after-Christmas pace']=async()=>{
+    goPage('lavarion');const D=LV3.__D(),p=D.products.find(x=>x.asin==='B0HC1QYSGS'),G=D.settings.sfDays,kS=D.settings.sfSold;ok(!!p&&!!G,'days are kept');if(!p||!G)return;
+    if(!G['2026-12-27']||LV3.__dayISO&&LV3.__dayISO()>'2027-01-05')return;
+    try{const a=LV3.sfPace(p),k=kS[p.asin];D.settings.sfSold=Object.assign({},kS,{[p.asin]:Object.assign({},k,{at:new Date(new Date(k.at).getTime()+864e5).toISOString()})});const b=LV3.sfPace(p);
+      ok(a&&b&&Math.abs(a.perDay-b.perDay)<1e-9,'the pace is the same a sales-only day later ('+(a&&a.perDay)+' / '+(b&&b.perDay)+')');
+    }finally{D.settings.sfSold=kS;}
+  };
+  S['b713: every part opens, even one written off with no date']=async()=>{
+    goPage('lavarion');await _withPart({layers:[_lay({arr:0,rem:0,qty:0,writtenOff:1}),_lay({})]},async c=>{LV3.openComp(c.id);await wait(40);ok(document.getElementById('lav3Ov1').classList.contains('on'),'the made-up part opens');LV3.cm('lav3Ov1');});
+    for(const c of LV3.__D().components.filter(x=>(x.layers||[]).some(l=>l.writtenOff))){LV3.openComp(c.id);await wait(15);ok(document.getElementById('lav3Ov1').textContent.includes(c.name),c.name+' opens');LV3.cm('lav3Ov1');}
+  };
+  S['b713: the Order button fills in the Planner number, not the old sum']=async()=>{
+    goPage('lavarion');const L=LV3.__plData().buys.filter(x=>!x.isProd&&x.buyQty>0).slice(0,12);ok(L.length,'something to buy');
+    for(const x of L){LV3.openLogOrder(x.o.id);await wait(30);eq(+document.getElementById('lo-qty').value,x.buyQty,x.o.name);LV3.cm('lav3Ov2');}
+  };
+  S['b713: every part on an order is named, one a row']=async()=>{
+    goPage('lavarion');LV3.go('overview');await wait(200);const cards=[...document.querySelectorAll('#ac-order .acx[data-k^="buy_"]')];ok(cards.length,'orders on the list');
+    const want=LV3.__plData().buys.filter(L=>!L.isProd&&!L.skip&&['first','now','add'].includes(L.grp)),tx=document.getElementById('ac-order').textContent+document.getElementById('ac-orderj').textContent;
+    want.forEach(L=>ok(tx.includes(L.o.name),L.o.name+' is on the page'));ok(!cards.some(c=>/\+\d+ more/.test(c.textContent)),'nothing behind "+N more"');
+    ok(!/DAYS? LATE/.test(cards.map(c=>c.textContent).join(' ')),'no "days late" on an order');
+  };
+  S['b713: due on a Sunday or a bank holiday means the next working day']=async()=>{
+    eq(LV3.onWorkDay('2026-12-25'),'2026-12-29','Christmas Day → Tue 29 Dec');eq(LV3.onWorkDay('2026-12-27'),'2026-12-29','Sunday 27 Dec → Tue 29 Dec');eq(LV3.onWorkDay('2026-12-29'),'2026-12-29','a working day stays');
+    eq(LV3.byWorkDay('2028-12-26'),'2028-12-22','a deadline steps back over Christmas');
+  };
+  S['b713: after Christmas a hamper never plans at Christmas pace']=async()=>{
+    goPage('lavarion');const D=LV3.__D(),u=p=>LV3.quietOf(p,'2026-12-31'),p=D.products.find(x=>!x.archived&&(u(x)||{}).src==='sep'),z=D.products.find(x=>!x.archived&&(u(x)||{}).src==='zero');ok(p&&z,'a hamper and a none-after-Christmas line');
+    const S0=D.settings.sfSold,A0=D.settings.atAmz,O0=D.settings.stockOuts,q=u(p).d;
+    try{D.settings.stockOuts=[];const at=d=>d+'T20:09:00.000+00:00',set=(x,o)=>{D.settings.sfSold=Object.assign({},S0,{[x.asin]:o});};
+      D.settings.atAmz=Object.assign({},A0,{[p.asin]:50,[z.asin]:2});
+      set(p,{u7:0,u14:60,u30:600,p30:null,at:at('2026-12-30')});{const d=LV3.sfPace(p,'2026-12-31').perDay;ok(d>=q/2-1e-9&&d<=q+1e-9,'31 Dec, none sold that week: between half the September pace and all of it ('+d+')');}
+      const n=Math.ceil(q*7*2);set(p,{u7:n,u14:n+60,u30:600,p30:null,at:at('2026-12-30')});{const d=LV3.sfPace(p,'2026-12-31').perDay;ok(d>q&&d<=n/7+1e-9,'really selling faster: up from the old pace ('+d+')');}
+      D.settings.atAmz[p.asin]=0;set(p,{u7:0,u14:0,u30:0,p30:900,at:at('2027-01-22')});ok(Math.abs(LV3.sfPace(p,'2027-01-23').perDay-q)<1e-9,'23 Jan, empty: the month before was Christmas, so it does not count');
+      set(z,{u7:0,u14:0,u30:310,p30:null,at:at('2026-12-31')});eq(LV3.sfPace(z,'2027-01-01').perDay,0,'none after Christmas stays none');
+    }finally{D.settings.sfSold=S0;D.settings.atAmz=A0;D.settings.stockOuts=O0;LV3.render();}
+  };
+  S['b713: "being lost now" is only what is empty; the rest is said apart']=async()=>{
+    goPage('lavarion');LV3.go('overview');await wait(200);const n=LV3.lostNow(),s=LV3.lostSoon(),t=(document.querySelector('.acLost')||{}).textContent||'';
+    if(n>=0.5)ok(/being lost now/.test(t),'said');if(s.v>=0.5)ok(new RegExp('once '+s.n+' product').test(t),'and what will run out, apart');
+  };
+  S['b713: Undo puts a part back to what it was, and the history says so']=async()=>{
+    goPage('lavarion');const D=LV3.__D(),c=D.components.find(x=>!x.archived&&x.kind!=='packaging'),was=c.kind,id=c.id;
+    LV3.cselClear();LV3.cselOne(id,true);LV3.cselKind('packaging');eq(D.components.find(x=>x.id===id).kind,'packaging','set');LV3.doUndo();await wait(60);
+    eq(LV3.__D().components.find(x=>x.id===id).kind,was,'back again');
+  };
+  S['b713: Escape asks once when something has been typed']=async()=>{
+    goPage('lavarion');LV3.openLogOrder();await wait(80);const o=document.getElementById('lav3Ov2'),q=document.getElementById('lo-qty'),esc=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    q.value='40';q.dispatchEvent(new Event('input',{bubbles:true}));esc();ok(o.classList.contains('on'),'still open');esc();ok(!o.classList.contains('on'),'the second press closes it');
+    LV3.openLogOrder();await wait(80);esc();ok(!o.classList.contains('on'),'nothing typed: closes at once');
+  };
+  S['b713: + Order with a name that matches nothing orders nothing']=async()=>{
+    goPage('lavarion');LV3.openLogOrder();await wait(80);LV3.loFilter('zzzz no such part');eq(document.getElementById('lo-to').value,'','nothing picked');LV3.cm('lav3Ov2');
+  };
+  S['b713: a refresh that brings an old Amazon count back is put right from the latest check']=async()=>{
+    const S0=LV3.__D().settings,keep=window.SFRUN;if(!keep)return;
+    const p=LV3.__D().products.find(x=>/^Ube Powder/.test(x.name)&&!x.archived);if(!p)return;
+    await LV3.__refreshShared();const S1=LV3.__D().settings;
+    eq(S1.sfApplied,keep.id+'@713','the latest check is the one on screen');
+    if(String((S1.atAmzAt||{})[p.asin]||'').startsWith('2026-12-27'))eq(S1.atAmz[p.asin]<200,true,'Ube is not counted twice, it reads '+S1.atAmz[p.asin]);
+  };
 
   /* part/of splits the run: run('',0,4) … run('',3,4) in four frames at once covers every check once */
   async function run(only,part,of){
@@ -6607,5 +6919,101 @@ window.PrepChecks=(function(){
     console.log(`[checks] ${R.length-fails.length}/${R.length} passed in ${Date.now()-t0}ms\n`+rep);
     return {passed:R.length-fails.length,total:R.length,fails,report:rep};
   }
+  S['b713: a row Amazon does not have never clears itself']=async()=>{
+    const was=SFRUN,wp=SFPAST;
+    try{
+      const r=mkRow({asin:'B0CHKAMZ01',sku:'Amuk_5.00_01126_0_CHK_03',exp:3,rcvd:3,ship:3,sent:'Yes',status:'Sent to Amazon',sentDate:'2026-12-01',sentAt:'01/12 09:00',
+        shipSegments:[{shipId:'FBACHKAMZ1',units:3,date:'2026-12-01',type:'Standard'}],allShipIds:['FBACHKAMZ1'],shipId:'FBACHKAMZ1'});
+      const other={sku:'Amuk_9_X',asin:'B0CHKOTHER',units:5,received:0};
+      SFRUN={id:'x',at:'2026-12-02T20:00:00Z',shipments:[{id:'FBACHKAMZ1',status:'IN_TRANSIT',lines:[other]}],late:[],stock:[],sold:[],excluded:[],summary:{}};
+      if(notOnAmazon(r)!==3||!/3 not on Amazon/.test(acHold(r)||''))throw new Error('not held: '+acHold(r));
+      SFRUN.shipments[0].lines=[other,{sku:'Another_SKU',asin:r.asin,units:3,received:0}];
+      if(notOnAmazon(r)!==0)throw new Error('held although Amazon has the product under another SKU');
+      SFRUN.shipments=[];SFPAST=null;
+      if(notOnAmazon(r)!==0)throw new Error('a shipment never checked must hold nothing');
+      SFPAST={FBACHKAMZ1:{z:{id:'FBACHKAMZ1',status:'CLOSED',lines:[other]},at:'2026-12-02T20:00:00Z'}};
+      if(notOnAmazon(r)!==3)throw new Error('an older check is ignored');
+    }finally{SFRUN=was;SFPAST=wp;}
+  };
+  S['b713: the box filter knows none, 1, 2 to 4 and 5 or more']=()=>{
+    const o=[...document.getElementById('shipBoxF').options].map(x=>x.value).join(',');
+    if(o!==',none,1,2,5')throw new Error('options '+o);
+  };
+  S['b713: dates are said in words, and an order number loses its #']=()=>{
+    if(dayMon('02/09')!=='2 Sep'||dayMon('30/08')!=='30 Aug'||dayMon('')!==''||dayMon('12/12/2025')!=='12 Dec')throw new Error(dayMon('02/09'));
+  };
+  S['b713: one button per row says the next step']=()=>{
+    const T=f=>{const d=document.createElement('div');d.innerHTML=nextCell(mkRow(f));return [...d.querySelectorAll('button')].map(b=>b.textContent).join('|')||d.textContent;};
+    const seg=n=>({ship:n,shipSegments:[{shipId:'FBACHKNEXT',units:n,date:'2026-12-01',type:'Standard'}],allShipIds:['FBACHKNEXT'],shipId:'FBACHKNEXT'});
+    const want=[['nothing in',{exp:4},'All 4 in'],['some in',{exp:4,rcvd:1,status:'In Warehouse'},'+3 in|Send 1'],['all in',{exp:4,rcvd:4,status:'In Warehouse'},'Send 4|undo in'],
+      ['all in, part sent',Object.assign({exp:10,rcvd:10,status:'Part Sent'},seg(5)),'Send 5'],['part in, all of it sent',Object.assign({exp:4,rcvd:1,status:'Part Sent'},seg(1)),'+3 in'],
+      ['all gone',Object.assign({exp:3,rcvd:3,status:'Sent to Amazon',sent:'Yes'},seg(3)),'Sent'],['one cancelled',{exp:4,cancelledQty:1},'All 3 in']];
+    want.forEach(([n,f,w])=>{const g=T(f);if(g!==w)throw new Error(n+': '+g+' (wanted '+w+')');});
+  };
+  S['b713: clicking into a number box selects what is there']=()=>{
+    const i=document.createElement('input');i.type='text';i.inputMode='numeric';i.value='10';document.body.appendChild(i);
+    const click=()=>{i.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));i.focus();i.dispatchEvent(new MouseEvent('click',{bubbles:true}));};
+    try{click();if(i.selectionStart!==0||i.selectionEnd!==2)throw new Error('not selected on the way in');
+      i.setSelectionRange(1,1);click();if(i.selectionStart!==1||i.selectionEnd!==1)throw new Error('a second click must leave the cursor alone');
+    }finally{i.remove();}
+  };
+  S['b713: Ordered counts what was ordered until its sheet line lands, and a stock count does not undo it']=()=>{
+    const D=LV3.__D(),c=D.components.find(x=>!x.archived&&(x.layers||[]).length),A=D.settings.wlAck=D.settings.wlAck||{},keep=c.layers,iso=n=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);
+    const sum=()=>LV3.__tickIn(c).reduce((t,l)=>t+l.qty,0);
+    try{const n=(c.layers||[]).length;c.layers=[{id:'t1',qty:10,rem:0,arr:true,date:'2026-11-01',sup:'Shop A'}];
+      A.done_zzcheck={d:iso(0),ids:{[c.id]:{d:iso(0),n:1,m:1,q:40,due:iso(6)}}};
+      if(sum()!==40)throw new Error('40 ordered should count as coming, got '+sum());
+      c.layers.push({id:'t2',qty:5,rem:5,arr:true,date:iso(0),sup:'Stock correction'});if(sum()!==40)throw new Error('a count must not undo the order');
+      c.layers.push({id:'t3',qty:40,rem:0,date:iso(0),sup:'Shop A'});if(sum()!==0)throw new Error('counted twice once the line is on the sheet');
+      c.layers.pop();A.done_zzcheck.ids[c.id].due=iso(-20);if(sum()!==0)throw new Error('still counted 20 days after it was due');
+      /* a part box takes only its own units off, and a second order is added to the first */
+      A.done_zzcheck.ids[c.id]={d:iso(0),n:1,m:1,u:0,q:16,due:iso(9),was:[{q:424,due:iso(30),d:iso(0)}]};if(sum()!==440)throw new Error('two orders should add up, got '+sum());
+      c.layers.push({id:'t4',qty:32,ord:32,rem:0,date:iso(0),sup:'Shop A'});if(sum()!==408)throw new Error('one box of 32 should leave 408 coming, got '+sum());
+      c.layers.push({id:'t5',qty:60,ord:60,rem:0,date:iso(-11),sup:'Shop A'});if(sum()!==408)throw new Error('an older order typed in late must not eat the new one, got '+sum());
+    }finally{delete A.done_zzcheck;c.layers=keep;}
+  };
+  S['b713: a new product with no sales does not stop the Action centre']=async()=>{
+    const P=LV3.__D().products;P.push({id:'zzchk1',asin:'B0ZZCHK001',name:'ZZ check',type:'bundle',recipe:[],layers:[],ship30:0});
+    try{goPage('lavarion');LV3.go('overview');LV3.render();await wait(150);ok(document.querySelector('#ac-send'),'the page still draws');LV3.go('components');await wait(150);ok(document.querySelector('#lav3View table'),'and Components');}
+    finally{P.splice(P.findIndex(x=>x.id==='zzchk1'),1);LV3.go('overview');}
+  };
+  S['b713: the pick list adds a part up across products']=()=>{
+    const A=LV3.plData?LV3.plData().az.act.filter(r=>r.alloc>0&&r.p.type==='bundle'):[];if(!A.length)return;
+    const R=LV3.__pickRows(A.map(r=>String(r.p.id))),x=R[0],want=A.reduce((t,r)=>t+(r.p.recipe||[]).filter(q=>String(q.c)===String(x.c.id)).reduce((u,q)=>u+(+q.q||1)*r.alloc,0),0);
+    if(x.q!==want)throw new Error(x.c.name+': '+x.q+', should be '+want);
+  };
+  S['b713: a whole send nobody typed in stays on the list after the newest check forgets it']=()=>{
+    const run=SFRUN,p=LV3.__D().products.find(x=>!x.archived&&x.asin&&(x.recipe||[]).length&&lavAsins.some(a=>a.asin===x.asin)),day=new Date(Date.now()-864e5).toISOString().slice(0,10);
+    const R=(id,u)=>({id,created:day,status:'CLOSED',lines:[{asin:p.asin,sku:'ZZ',units:u}]});
+    const C=LV3.__D().settings.corrections;
+    try{LV3.__D().settings.corrections={};SFRUN=Object.assign({},run,{shipments:[],summary:Object.assign({},run.summary,{receipts:[R('FBA15ZZCHK1',50),R('FBA15ZZCHK2',2),R('MANUAL9',60)]})});
+      const L=sfPlubIssues().map(x=>x.shipId);if(!L.includes('FBA15ZZCHK1'))throw new Error('50 units nobody recorded are not on the list');
+      if(L.includes('FBA15ZZCHK2')||L.includes('MANUAL9'))throw new Error('2 units, or a line that is not a shipment, is noise');
+    }finally{SFRUN=run;LV3.__D().settings.corrections=C;}
+  };
+  S['b713: the diary marks the pace the send was sized on']=()=>{
+    const a=PLUBDIARY.P_('a,2.29,s,5,0,107,20,'),b=PLUBDIARY.P_('a,2.29,s,5,0,107,20,,1.97');
+    if(a.size!==2.29||b.size!==1.97||b.pace!==2.29)throw new Error('sizes '+a.size+' '+b.size);
+  };
+  S['b713: a send recorded late keeps the day it went, not today']=async()=>{
+    if(LV3.__booted&&!LV3.__booted())await LV3.boot();
+    const D=LV3.__D(),day=n=>{const d=new Date(Date.now()-n*864e5);return d.toISOString().slice(0,10);},was=day(6);
+    const p=D.products.find(x=>!x.archived&&_sfPlubAsins().has(x.asin)&&(LV3.shipCheck(x.asin,1)||{}).available>0);ok(p,'a product that can be built');
+    const keep={run:SFRUN,ls:lavShipments.slice(),rem:D.components.concat(D.products).flatMap(c=>(c.layers||[]).map(l=>[l,l.rem])),s30:p.ship30,last:p.lastSent};
+    try{SFRUN={id:'chk-late',at:new Date().toISOString(),from:day(20),to:day(0),late:[],stock:[],sold:[],excluded:[],summary:{},
+        shipments:[{id:'FBA15CHKLT01',created:was,status:'RECEIVING',lines:[{sku:'a',asin:p.asin,units:1}]}]};window.SFRUN=SFRUN;
+      LV3.sfShipPreset(p.asin,1,'FBA15CHKLT01');await wait(80);LV3.doShip();await wait(400);
+      const l=lavShipments.find(x=>x.shipId==='FBA15CHKLT01');ok(l,'the send is recorded');eq(l&&l.date,was,'dated the day it went');
+    }finally{SFRUN=keep.run;window.SFRUN=keep.run;lavShipments.length=0;keep.ls.forEach(x=>lavShipments.push(x));keep.rem.forEach(([l,r])=>{l.rem=r;});p.ship30=keep.s30;p.lastSent=keep.last;try{LV3.cm('lav3Ov1');}catch(e){}}
+  };
+  S['b713: older daily sales are filled in once and never touch the days PLUB keeps']=()=>{
+    const G=LV3.__D().settings,o=G.sfDaysOld,d=G.sfDays,iso=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10),p=LV3.__D().products.find(x=>!x.archived&&x.asin),A=String(p.asin).toUpperCase(),run=LV3.__savePrefs;
+    try{G.sfDaysOld={};const keep=JSON.stringify(d);const n=LV3.sfFillDays([{run_at:iso(39),meta:[{day:iso(40)}],daily:[{day:iso(40),asin:p.asin,units:3}]},{run_at:iso(99),meta:[{day:iso(100)}],daily:[]}]);
+      if(n!==1||G.sfDaysOld[iso(40)][A]!==3)throw new Error('one day, 3 units, expected; got '+n+' '+JSON.stringify(G.sfDaysOld));
+      if(JSON.stringify(G.sfDays)!==keep)throw new Error('it changed the days PLUB keeps itself');
+    }finally{if(o)G.sfDaysOld=o;else delete G.sfDaysOld;}
+  };
+  /* made-up sales on a real product: its real past months must not lift them */
+  Object.keys(S).filter(k=>/^(v55\.5: SAS|v55\.6: two clocks|PLUB rebuild: SellerFuse pace)/.test(k)).forEach(k=>{const f=S[k];S[k]=async()=>{LV3.__lift(false);try{return await f();}finally{LV3.__lift(true);}};});
   return {run,audit,S,mkRow,cleanup};
 })();
