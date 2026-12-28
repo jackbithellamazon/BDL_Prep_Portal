@@ -1,6 +1,6 @@
 /* ===== Lavarion v2 — win against app global table styles (id+!important) ===== */
 #page-lavarion .lv2-tbl table{min-width:0!important;}
-#page-lavarion .lv2-tbl thead tr{background:linear-gradient(90deg,#111110,#1b1a17)!important;border-bottom:2px solid var(--accent)!important;}
+#page-lavarion .lv2-tbl thead tr{background:var(--lm-bg,linear-gradient(90deg,#111110,#1b1a17))!important;border-bottom:2px solid var(--accent)!important;}
 #page-lavarion .lv2-tbl th{padding:10px 12px!important;border-right:none!important;background:none!important;white-space:nowrap!important;}
 #page-lavarion .lv2-tbl td{padding:11px 12px!important;border-right:none!important;white-space:nowrap!important;height:auto!important;line-height:1.35!important;vertical-align:middle!important;}
 #page-lavarion .lv2-tbl tbody tr{border-bottom:1px solid var(--border)!important;transition:background .1s;}
@@ -29,19 +29,19 @@
 #page-lavarion .lv2-chip{padding:6px 13px;border-radius:20px;border:1px solid var(--border2);background:var(--bg2);color:var(--text2);font-size:11.5px;font-weight:700;cursor:pointer;font-family:var(--sans);}
 #page-lavarion .lv2-chip:hover{color:var(--text);}
 #page-lavarion .lv2-chip .n{opacity:.65;font-weight:600;margin-left:5px;font-variant-numeric:tabular-nums;}
-#page-lavarion .lv2-chip.on{color:var(--accent);border-color:var(--accent);background:rgba(224,166,66,.09);}
-#page-lavarion .lv2-chip.ready.on{color:#6fbf82;border-color:rgba(111,191,130,.6);background:rgba(111,191,130,.08);}
-#page-lavarion .lv2-chip.blocked.on{color:#e07a7a;border-color:rgba(224,122,122,.55);background:rgba(224,122,122,.08);}
-#page-lavarion .lv2-chip.archived.on{color:#a98fd6;border-color:rgba(169,143,214,.6);background:rgba(169,143,214,.09);}
+#page-lavarion .lv2-chip.on{color:var(--lm-acc,var(--accent));border-color:var(--accent);background:rgba(224,166,66,.09);}
+#page-lavarion .lv2-chip.ready.on{color:var(--lm-grn,#6fbf82);border-color:rgba(111,191,130,.6);background:rgba(111,191,130,.08);}
+#page-lavarion .lv2-chip.blocked.on{color:var(--lm-red,#e07a7a);border-color:rgba(224,122,122,.55);background:rgba(224,122,122,.08);}
+#page-lavarion .lv2-chip.archived.on{color:var(--lm-vio,#a98fd6);border-color:rgba(169,143,214,.6);background:rgba(169,143,214,.09);}
 /* ready / blocked row state — coloured edge on the first cell */
 #page-lavarion .lv2-tbl td:first-child{border-left:3px solid transparent!important;}
 #page-lavarion .lv2-tbl tr.lv2-st-ready>td:first-child{border-left-color:rgba(111,191,130,.55)!important;}
 #page-lavarion .lv2-tbl tr.lv2-st-blocked>td:first-child{border-left-color:rgba(224,122,122,.6)!important;}
 /* setup progress strip */
 #page-lavarion .lv2-setup{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--bg2);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:8px;padding:11px 15px;margin-bottom:10px;font-size:12.5px;color:var(--text2);font-family:var(--sans)!important;}
-#page-lavarion .lv2-setup .t{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);}
+#page-lavarion .lv2-setup .t{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--lm-acc,var(--accent));}
 #page-lavarion .lv2-setup .sstep{font-weight:600;font-family:var(--sans)!important;display:inline!important;padding:0!important;background:none!important;border:none!important;}
-#page-lavarion .lv2-setup .sstep.sdone{color:#6fbf82!important;}
+#page-lavarion .lv2-setup .sstep.sdone{color:var(--lm-grn,#6fbf82)!important;}
 #page-lavarion .lv2-setup .sstep b{color:var(--text);margin:0 4px;font-variant-numeric:tabular-nums;}
 #page-lavarion .lv2-setup .hint{font-weight:500;color:var(--text3);margin-left:5px;}
 #page-lavarion .lv2-setup .arr{color:var(--text3);}
