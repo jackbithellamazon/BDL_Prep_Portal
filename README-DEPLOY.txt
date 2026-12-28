@@ -1,3 +1,10 @@
+b716 (28 Dec 2026) — v58.7
+On top of b715. No SQL.
+- PLUB orders stay by supplier. Each row says what the order is for and who else to order from before that product can be built.
+- Show parts for: pick a product and see only its parts, by supplier, with how many are ordered.
+- Mark ordered opens a tick list: untick what you could not get, or change the amount. What is left stays on the list.
+- A row says when an order takes 30 days or more, or costs a lot and little is lost by waiting.
+
 b715 (28 Dec 2026) — v58.6
 On top of b714. No SQL.
 - PLUB Action centre: Becki's order list sits beside Build & send. Receive deliveries moves underneath, beside Jack's orders. The tiles and buttons on top follow the same order.

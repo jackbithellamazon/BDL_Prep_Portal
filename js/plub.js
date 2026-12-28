@@ -818,6 +818,7 @@ function _buyRows(lines){const _mx=Math.max(0,...lines.map(L=>L.lead||0)),_own=l
   if(_own)n.push(`here about ${dshort(onWorkDay(addCalDays(dayISO(),L.lead||0)))}`);
   if(/^hamper box$/i.test(String(L.o.name).trim())&&!(L.o.layers||[]).some(l=>/alibaba|china/i.test(l.sup||'')&&String(l.date||'')>'2026-12-28'))n.push('more are coming from China, no date yet');
   if(L.tickLate)n.push('ticked, but not on the sheet yet');
+  {const k='done_'+_supKey(L.sup),t=(((D.settings.wlAck||{})[k]||{}).ids||{})[L.o.id];if(t&&t.part&&t.q>0&&tickLive(L.o,t).length)n.push(`${fmt(t.part)} marked ordered on ${dshort(t.d)} <a href="javascript:void(0)" onclick="LV3.acUnpart('${k}','${L.o.id}')">undo</a>`);}
   {const l=(L.o.layers||[]).filter(x=>x.sup&&!_SUP_JUNK.test(String(x.sup).trim())&&x.date&&!x.ofOrd).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];
     if(l)n.push(`last bought ${fmt(+l.ord||+l.qty||0)} on ${dshort(l.date)}${_supKey(l.sup)!==_supKey(L.sup)?' from '+esc(l.sup):''}`);if(l&&l.oid&&l.oid!=='—')tip='Order '+l.oid;}
   return `<div class="acBuyRow"><b>${cs?_buyQtyTxt(L).replace(/ \([^)]*units\)$/,''):_buyQtyTxt(L)}</b><span>${esc(L.o.name)}${n.length?`<small${tip?` title="${esc(tip)}"`:''}>${n.join(' · ')}</small>`:''}</span><i>${c1?`£${c1.toFixed(2)} each · ${gbp(L.buyQty*c1)}`:'no price saved'}</i>${lines.length>1?`<button class="btn sm ghost acOne" title="Only this part is ordered: it comes off the list, the others stay" onclick="LV3.acDone('done_${_supKey(L.sup)}','${L.o.id}')">Ordered</button>`:''}</div>`;}).join('')}</div>`;}
@@ -5485,14 +5486,36 @@ function acSnoozeMenu(k,btn){
 function acSnoozeTo(k,iso){D.settings.acSnooze=D.settings.acSnooze||{};
   D.settings.acSnooze[k]={until:iso,by:window.currentUserName||'someone',at:new Date().toISOString()};savePrefs();
   try{logIt('edit','Snoozed until '+dshort(iso)+': '+_acName(k));}catch(e){}render();}
-function acDone(k,ids){if(!ids){wlTick(k,'Ordered — on the purchase sheet');return;}
+function acDone(k,ids,got){if(!ids){wlTick(k,'Ordered — on the purchase sheet');return;}
   const A=D.settings.wlAck=D.settings.wlAck||{},t=(A[k]&&A[k].ids)||{};
   const by=plData().byComp||{};
   String(ids).split('.').forEach(id=>{const c=comp(id);if(!c)return;const was=tickLive(c,t[id]),x=t[id]={d:dayISO(),n:realLayers(c).length,m:_ordN(c),u:_ordU(c,dayISO())},L=by[id];if(was.length)x.was=was;
     /* b713: how many, and when it is due, so it counts as coming until its sheet line lands. Not for a shop run (they buy what is there),
        nor when a line for it is dated today: that is this order, already counted */
-    if(L&&L.buyQty>0&&L.lead!=null&&supModeOf(L.sup)!=='collect'&&!(c.layers||[]).some(l=>_lnComing(l)&&String(l.date||'').slice(0,10)>=dayISO())){x.q=L.buyQty;x.due=addCalDays(dayISO(),L.lead);}});
+    if(L&&L.buyQty>0&&L.lead!=null&&supModeOf(L.sup)!=='collect'&&!(c.layers||[]).some(l=>_lnComing(l)&&String(l.date||'').slice(0,10)>=dayISO())){x.q=L.buyQty;x.due=addCalDays(dayISO(),L.lead);}
+    /* b716: fewer than asked — count what was really ordered as coming, and keep asking for the rest */
+    const g=got&&got[id];if(L&&g>0&&g<L.buyQty){if(!(c.layers||[]).some(l=>_lnComing(l)&&String(l.date||'').slice(0,10)>=dayISO())){x.q=g;x.due=addCalDays(dayISO(),L.lead||0);}if(g<L.buyQty*.95)x.part=g;}
+    else if(L&&g>L.buyQty&&x.q)x.q=g;});
   wlTick(k,'Ordered — on the purchase sheet',{ids:t});}
+/* b716: Mark ordered — tick what was really bought, change an amount, leave the rest on the list */
+function acMark(k,ids){const by=plData().byComp||{},L=String(ids).split('.').map(id=>by[id]).filter(Boolean);
+  if(!L.length)return acDone(k,ids);
+  const shop=supModeOf(L[0].sup)==='collect',cs=x=>!shop&&x.caseQty>1&&x.cases?x.caseQty:1;
+  confirmBox(shop?`What did you get from ${esc(L[0].sup)}?`:`What did you order from ${esc(L[0].sup)}?`,
+    `<div class="pkHd">Untick anything you could not get. Change a number if you ${shop?'got':'ordered'} a different amount. Anything left stays on the list.</div>
+    <div class="mkRows">${L.map(x=>{const c=cs(x),n=Math.ceil(x.buyQty/c);return `<div class="mkRow"><label><input type="checkbox" checked data-id="${x.o.id}"><span>${esc(x.o.name)}</span></label><input class="inp" type="number" min="1" step="1" inputmode="numeric" value="${n}" data-c="${c}" data-n="${n}" aria-label="${esc(x.o.name)}: how many"><i>${c>1?`case${n===1?'':'s'} of ${fmt(c)}`:'units'}</i></div>`;}).join('')}</div>`,
+    ()=>{const pick=[],got={};let bad=0;document.querySelectorAll('.mkRow').forEach(R=>{const b=R.querySelector('[type=checkbox]');if(!b.checked)return;const i=R.querySelector('.inp'),v=parseInt(i.value);
+        if(!(v>0)){bad++;return;}pick.push(b.dataset.id);if(v!==+i.dataset.n)got[b.dataset.id]=v*(+i.dataset.c);});
+      if(!pick.length){toast('Nothing was ticked, so nothing changed','er');return;}
+      acDone(k,pick.join('.'),got);const left=L.length-pick.length;toast(`${fmt(pick.length)} marked ${shop?'bought':'ordered'}${left?`, ${fmt(left)} still on the list`:''}`,'ok');},{ok:shop?'Mark bought':'Mark ordered'});}
+function acUnpart(k,id){const a=(D.settings.wlAck||{})[k],t=a&&a.ids&&a.ids[id];if(!t)return;
+  if((t.was||[]).length){t.q=0;t.due='';}else delete a.ids[id];try{logIt('edit','Order amount taken back: '+((comp(id)||{}).name||''));}catch(e){}savePrefs();render();toast('Taken back','ok');}
+/* b716: one product at a time — only the parts it needs, still by supplier */
+let AC_PROD='';
+const _apHas=id=>{const p=D.products.find(x=>String(x.id)===String(AC_PROD));return !!p&&(p.recipe||[]).some(rc=>String(rc.c)===String(id));};
+const _shortNm=n=>String(n||'').replace(/Gluten Free/g,'GF');
+function acProd(id){AC_PROD=id||'';[...AC_OPEN].filter(k=>/^buy_/.test(k)).forEach(k=>AC_OPEN.delete(k));render();
+  if(AC_PROD)document.querySelectorAll('#ac-order .acFold,#ac-orderj .acFold').forEach(c=>_foldSet(c,true)),['ac-order','ac-orderj'].forEach(_foldSync);}
 /* purchase lines only: a stock count or correction is not the order arriving */
 const _ordN=o=>realLayers(o).filter(l=>!_SUP_JUNK.test(String(l.sup||'').trim())).length;
 /* ordered, ticked, and not on the sheet yet: counts as on its way */
@@ -5506,6 +5529,7 @@ function tickIn(o){const A=D.settings.wlAck||{},out=[];Object.keys(A).forEach(k=
     tickLive(o,((A[k]||{}).ids||{})[o.id]).forEach(z=>out.push({qty:z.q,eta1:z.due,eta2:z.due,date:z.d,tick:1}));});return out;}
 /* a tick hides a part for 5 working days, or until a new order line for it comes in off the sheet */
 function tickOf(k,L){const a=(D.settings.wlAck||{})[k],t=(a&&a.ids&&a.ids[L.o.id])||_oldTick(k,L);if(!t||(t.n==null?(L.o.layers||[]).some(l=>String(l.date||'').slice(0,10)>=t.d):t.m!=null?_ordN(L.o)>t.m:realLayers(L.o).length>t.n))return null;
+  if(t.part)return null;   /* b716: only some were ordered: the rest still asks */
   if(t.q>0&&t.due&&workDaysBetween(t.d,dayISO())>=5)return dayISO()>t.due?'late':null;   /* counted as coming, so only what is still needed on top shows */
   return workDaysBetween(t.d,dayISO())>=5?'late':'hid';}
 /* a tick saved before b713, on the exact list of parts */
@@ -5932,8 +5956,13 @@ function vOverview(){
   const inBuy=new Set();M.sups.forEach(g=>g.lines.forEach(Ln=>inBuy.add(String(Ln.o.id))));
   /* b713: a tick is kept for each part, not for the exact list — one part joining or leaving used to bring the whole
      order back as never ordered. It hides that part for 5 working days, or until the part is on the sheet. */
-  M.sups.forEach(g=>{const sk=_supKey(g.sup),dk='done_'+sk;
-    const hid=g.lines.filter(L=>tickOf(dk,L)==='hid'),lines=g.lines.filter(L=>!hid.includes(L));lines.forEach(L=>L.tickLate=tickOf(dk,L)==='late');
+  /* b716: which suppliers each held-up product still waits for */
+  const _need=new Map(),_apTodo=new Set(),_apOpt=new Map(),_isP=(r,L)=>(r.p.recipe||[]).some(rc=>String(rc.c)===String(L.o.id));
+  M.sups.forEach(g=>g.lines.forEach(L=>{if(tickOf('done_'+_supKey(g.sup),L)==='hid')return;_apTodo.add(String(L.o.id));if(_shortReal(L))(M.short||[]).forEach(r=>{if(_isP(r,L)){if(!_need.has(r.p.id))_need.set(r.p.id,new Set());_need.get(r.p.id).add(g.sup);}});}));
+  if(AC_PROD&&!_need.has(AC_PROD)&&![..._need.keys()].some(x=>String(x)===String(AC_PROD)))AC_PROD='';
+  M.sups.forEach(g=>{const sk=_supKey(g.sup),dk='done_'+sk;let out=false;
+    const hid=g.lines.filter(L=>tickOf(dk,L)==='hid');let lines=g.lines.filter(L=>!hid.includes(L));lines.forEach(L=>L.tickLate=tickOf(dk,L)==='late');
+    if(AC_PROD){const f=lines.filter(L=>_apHas(L.o.id));if(f.length)lines=f;else out=true;}
     if(hid.length)put(_ownLane(g.sup),{k:dk,urg:9,chip:['DONE','#4ade80'],title:`<b>${esc(g.sup)}</b> — ${fmt(hid.length)} part${hid.length===1?'':'s'} ordered`,facts:hid.map(L=>esc(L.o.name)).join(', '),btns:[]});
     if(!lines.length)return;g.cost=lines.reduce((t,L)=>t+(L.cost||0),0);const d=Math.min(...lines.map(L=>L.buyByDays));
     const k='buy_'+sk;
@@ -5942,7 +5971,8 @@ function vOverview(){
     const own=r=>Math.max(0,...lines.filter(L=>(r.p.recipe||[]).some(rc=>String(rc.c)===String(L.o.id)&&_shortReal(L))).map(L=>L.lead||0)),each=hRows.map(r=>lossOfRows([r],own(r),true));
     hRows.forEach((r,i)=>byProd[r.p.id]=each[i].stake);
     /* b713: orders rank by what a week's wait would cost, not by what is lost already (that is gone whatever is ordered) */
-    const wait=hRows.reduce((t,r,i)=>t+Math.max(0,lossOfRows([r],own(r)+7,true).stake-each[i].stake),0);
+    const waits=hRows.map((r,i)=>Math.max(0,lossOfRows([r],own(r)+7,true).stake-each[i].stake)),wait=waits.reduce((t,x)=>t+x,0);
+    hRows.forEach((r,i)=>{const o=_apOpt.get(r.p.id);if(!o||o.w<waits[i])_apOpt.set(r.p.id,{n:r.p.name,w:waits[i]});});
     const first=lines.some(L=>L.grp==='first'),landD=onWorkDay(addCalDays(today,lead));
     const HL={lost:each.reduce((t,x)=>t+x.lost,0),stake:each.reduce((t,x)=>t+x.stake,0),worst:lossOfRows(hRows,0,true).worst};
     /* Jack, 26 Oct: "Tesco is all in person" — a shop run is logged after the fact, never ordered */
@@ -5950,14 +5980,18 @@ function vOverview(){
     /* Jack, 26 Oct (7): 3 working days past its date, an order line is chased — top of the lane,
        and a line on Jack's Dashboard */
     const wdPast=d<0?workDaysBetween(addCalDays(today,d),today):0,chase=wdPast>=3;
-    put(_ownLane(g.sup),{k,byProd,urg:first?0:1,val:wait,chase,pastDays:d<0?-d:0,
+    /* b716: what this order is for, who else that product waits for, and anything odd about it */
+    const fr=hRows.map((r,i)=>({r,w:waits[i],o:[...(_need.get(r.p.id)||[])].filter(x=>x!==g.sup)})).sort((a,b)=>b.w-a.w),top=fr[0],flg=[];
+    {const hi=Math.max(lead,...lines.map(L=>(L.route&&L.route.learned&&L.route.hi)||0));if(hi>=30)flg.push(`takes about ${fmt(hi)} days`);if(g.cost>=300&&wait<g.cost*.02)flg.push('a lot of money, little lost if it waits');}
+    const forTxt=(flg.length?`<b>${flg.join(' · ')}</b>${top?' · ':''}`:'')+(top?`For ${esc(_shortNm(top.r.p.name))}${top.o.length?`, also order from ${esc(top.o.join(', '))}`:''}${fr.length>1?` · and ${esc(fr.slice(1).map(x=>_shortNm(x.r.p.name)).join(', '))}`:''}`:'');
+    put(_ownLane(g.sup),{k,byProd,out,forTxt,urg:first?0:1,val:wait,chase,pastDays:d<0?-d:0,
       why:g.lines.some(Ln=>Ln.sendDriven)?`the date comes from the send it holds up — ${esc([...new Set([].concat(...g.lines.filter(Ln=>Ln.sendDriven).map(Ln=>Ln.sendFor||[])))].slice(0,2).join(', '))}`:'',
       chip2:wait>=1?[`≈ £${fmt(Math.round(wait))} more lost if it waits a week`,'#fbbf24',`The orders are ranked by this.${HL.stake>=1?` ≈ £${fmt(Math.round(HL.stake))} goes whatever is done today`:''}`]:HL.stake>=1?[`≈ £${fmt(Math.round(HL.stake))} lost even if ${shop?'bought':'ordered'} today`,'#f87171',`≈ £${HL.lost.toFixed(2)} a day, for the days it sits empty before this ${shop?'shop run':'order'} can land and be sent on`]:null,cost:g.cost||0,stake:HL.stake||0,
       chip:first?['BUY FIRST · RUNS OUT BEFORE IT CAN LAND','#ef4444']:['BUY NOW · STILL IN TIME','#fb923c'],
       mini:lines.map(L=>esc(L.o.name)).join(', '),
       title:`<b>${esc(g.sup)}</b> — <span class="acMore">${shop?'shop run':'one order'}, </span>${fmt(lines.length)} part${lines.length===1?'':'s'}, ${g.cost>0?'about '+gbp(g.cost):'no price saved yet'}`,
       facts:`${_buyRows(lines)}${shop?'Buy as many as the shop has':lines.some(L=>(L.lead||0)<lead-3)?'Ordered today, each part lands on the date beside it':'If ordered today, here about '+dshort(landD)+((x=>x?` <span class="acxSrc" title="From our own deliveries: ${x.learned.n} orders, usually ${x.learned.typ} days, the slow ones ${x.learned.slow}. The saved figure was ${x.was}.">(they really take ~${x.hi} days)</span>`:'')(lines.map(L=>L.route).filter(r=>r&&r.learned).sort((a,b)=>b.hi-a.hi)[0]))}${holds.length?' · needed for '+esc([...new Set(holds)].join(', ')):''}${HL.worst&&HL.worst.left<30?` · <b style="color:#fca5a5">${esc(HL.worst.name)} ${HL.worst.left<1?'is empty at Amazon':'empties in '+fmt(Math.max(1,Math.floor(HL.worst.left)))+' day'+(Math.floor(HL.worst.left)<=1?'':'s')}</b>`:''}<details class="acOff"><summary>Why this many</summary>${_buyWork(lines)}</details>`,
-      btns:[[lines.length>1?(shop?'All bought — on the sheet':'All ordered — on the sheet'):shop?'Bought — it is on the sheet':'Ordered — it is on the sheet','pri',`acDone('${dk}','${lines.map(L=>L.o.id).join('.')}')`],['Copy','ghost',`acCopyBuy('${sk}')`]]});});
+      btns:[[shop?'Mark bought':'Mark ordered','pri',`acMark('${dk}','${lines.map(L=>L.o.id).join('.')}')`],['Copy','ghost',`acCopyBuy('${sk}')`]]});});
   M.parts.forEach(g=>{if(!g.part||inBuy.has(String(g.part.id)))return;const g2=g.gap||{kind:'none'};
     if(g2.kind==='intime'||g2.kind==='noeta')return;   /* in time = nothing to do; no date shows under Receive */
     const names=g.rows.map(r=>r.p.name),list=g.rows.length===1?esc(names[0]):fmt(g.rows.length)+' products';
@@ -6053,7 +6087,7 @@ function vOverview(){
     const can=x.mini&&s0==='todo';
     return `<div class="acx${s0==='todo'?'':' dim'}${can?foldCls(x.k):''}" data-k="${esc(x.k)}" style="--c:${chip[1]};">
       <div class="acxMain">
-        <div class="acxTop"${can?foldAt(x.k)+` title="${x.mini}"`:''}>${can?chev:''}${num?`<span class="acxNum">${num}</span>`:''}<span class="acxChip">${can?chip[0].replace(/ · .*/,m=>`<span class="acMore">${m}</span>`):chip[0]}</span>${s0==='todo'&&x.chip2?`<span class="acxChip2" style="--c2:${x.chip2[1]}"${x.chip2[2]?` title="${esc(x.chip2[2])}"`:''}>${x.chip2[0]}</span>`:''}<span class="acxTitle">${x.title}</span>${s0==='todo'&&x.age>0?`<span class="acxAge${x.age>=2?' late':''}" title="On this list since ${dshort((D.settings.acFirst[x.k]||{}).f)}">on the list ${fmt(x.age)} working day${x.age===1?'':'s'}${x.age>=2?' ▲':''}</span>`:''}</div>
+        <div class="acxTop"${can?foldAt(x.k)+` title="${x.mini}"`:''}>${can?chev:''}${num?`<span class="acxNum">${num}</span>`:''}<span class="acxChip">${can?chip[0].replace(/ · .*/,m=>`<span class="acMore">${m}</span>`):chip[0]}</span>${s0==='todo'&&x.chip2?`<span class="acxChip2" style="--c2:${x.chip2[1]}"${x.chip2[2]?` title="${esc(x.chip2[2])}"`:''}>${x.chip2[0]}</span>`:''}<span class="acxTitle">${x.title}</span>${s0==='todo'&&x.age>0?`<span class="acxAge${x.age>=2?' late':''}" title="On this list since ${dshort((D.settings.acFirst[x.k]||{}).f)}">on the list ${fmt(x.age)} working day${x.age===1?'':'s'}${x.age>=2?' ▲':''}</span>`:''}${can&&x.forTxt?`<span class="acFor" title="${esc(x.forTxt.replace(/<[^>]+>/g,'').replace(/&amp;/g,'&'))}">${x.forTxt}</span>`:''}</div>
         ${x.stats&&s0==='todo'?`<div class="acxStats">${x.stats.map(s=>`<span class="acxStat"${s.c?` style="--sc:${s.c}"`:''}${s.t?` title="${esc(s.t)}"`:''}><b>${s.v}</b><i>${s.l}</i></span>`).join('')}</div>`:''}
         <div class="acxFacts">${s0==='snz'?`snoozed by ${esc(z.by||'someone')}${z.at?' on '+dshort(String(z.at).slice(0,10)):''} · `:s0==='done'?`by ${esc(dn.by||'someone')} on ${dshort(dn.d)} · `:''}${x.facts||''}</div>
       </div>
@@ -6062,8 +6096,15 @@ function vOverview(){
         :(x.big?`<span class="acxSendN" title="${esc(x.big[1])}">${esc(x.big[0])}</span>`:'')+x.btns.map(b=>`<button class="btn sm ${b[1]}" onclick="LV3.${b[2]}">${esc(b[0])}</button>`).join('')
           +`<span class="acxSnz"><button class="btn sm ghost" onclick="LV3.acSnoozeMenu('${x.k}',this)">Snooze &#9662;</button></span>`}</div>
     </div>`;};
+  const _apBar=()=>{const P=[..._apOpt].sort((a,b)=>b[1].w-a[1].w);let say='';
+    if(AC_PROD){const p=D.products.find(x=>String(x.id)===String(AC_PROD)),ids=[...new Set(((p&&p.recipe)||[]).map(rc=>String(rc.c)))],A=D.settings.wlAck||{};
+      LN.order.concat(LN.orderj).forEach(x=>{const m=/^(part|src)_(.+)$/.exec(x.k);if(m&&st(x.k)==='todo')_apTodo.add(m[2]);});
+      const todo=ids.filter(i=>_apTodo.has(i)),done=ids.filter(i=>!_apTodo.has(i)&&Object.keys(A).some(k=>/^done_/.test(k)&&A[k].ids&&A[k].ids[i]&&(workDaysBetween(A[k].ids[i].d,dayISO())<5||tickLive(comp(i),A[k].ids[i]).length)||(k==='part_'+i&&A[k].d)));
+      say=`<span><b>${fmt(done.length)}</b> of <b>${fmt(todo.length+done.length)}</b> parts ordered</span><button class="btn sm ghost" onclick="LV3.acProd('')">Show all</button>`;}
+    return `<div class="acProdBar${AC_PROD?' on':''}"><label>Show parts for <select onchange="LV3.acProd(this.value)"><option value="">every product</option>${P.map(([id,o])=>`<option value="${id}"${String(id)===String(AC_PROD)?' selected':''}>${esc(o.n)}</option>`).join('')}</select></label>${say}</div>`;};
   const laneHtml=([lane,lab,owner,sub])=>{if(_only&&_only!==lane)return '';
-    const rows=LN[lane].filter(x=>st(x.k)==='todo').sort((a,b)=>a.urg-b.urg||(b.val||0)-(a.val||0));
+    const _oL=/^order/.test(lane),_in=x=>!AC_PROD||!_oL||(/^(part|src)_/.test(x.k)?_apHas(x.k.replace(/^(part|src)_/,'')):!x.out);
+    const rows=LN[lane].filter(x=>st(x.k)==='todo'&&_in(x)).sort((a,b)=>a.urg-b.urg||(b.val||0)-(a.val||0));
     const off=LN[lane].filter(x=>st(x.k)!=='todo');
     const paused=lane==='send'?Object.keys(D.settings.acPause||{}).map(a=>D.products.find(p=>p.asin===a)).filter(Boolean):[];
     const money=x=>'£'+(x<10?x.toFixed(2):fmt(Math.round(x)));
@@ -6082,11 +6123,11 @@ function vOverview(){
       <div class="acLaneHd"><span class="acLaneT">${lab}</span><span class="acLaneN">${fmt(rows.length)}</span><span class="acLaneWho">${owner}</span></div>
       <div class="acLaneSub">${sub}</div>
       ${lane==='send'&&rows.length&&_firstInTxt()?`<div class="acFirstIn">${esc(_firstInTxt()).replace(/^Look for these first:/,'<b>Look for these first:</b>')}</div>`:''}
-      ${strip?`<div class="acSendHd${lane==='send'?'':' plain'}">${lane==='send'?'<b>Send in this order — top first.</b>':''}<span>${strip}</span>${lane==='send'?'<button class="btn sm" onclick="LV3.acPick()">Pick list</button><button class="btn sm" onclick="LV3.acCopySend()">Copy list</button>':''}${rows.some(x=>x.card||x.mini)?`<button class="btn sm ghost acAll" onclick="LV3.acFoldAll('${lane}')">${rows.filter(x=>x.card||x.mini).every(x=>AC_OPEN.has(x.k))?'Close all':'Open all'}</button>`:''}</div>`:''}
+      ${lane==='order'&&_apOpt.size?_apBar():''}${strip?`<div class="acSendHd${lane==='send'?'':' plain'}">${lane==='send'?'<b>Send in this order — top first.</b>':''}<span>${strip}</span>${lane==='send'?'<button class="btn sm" onclick="LV3.acPick()">Pick list</button><button class="btn sm" onclick="LV3.acCopySend()">Copy list</button>':''}${rows.some(x=>x.card||x.mini)?`<button class="btn sm ghost acAll" onclick="LV3.acFoldAll('${lane}')">${rows.filter(x=>x.card||x.mini).every(x=>AC_OPEN.has(x.k))?'Close all':'Open all'}</button>`:''}</div>`:''}
       <div class="acLaneBody">
       ${now.length?now.map((x,i)=>rowHtml(x,lane==='send'||(lane==='order'&&rows.length>1)?i+1:null)).join(''):(cov.length?'':'<div class="acxEmpty">Nothing to do here.</div>')}
       ${cov.length?`<details class="acOff"><summary>${fmt(cov.length)} covered by what is on its way — open to see them</summary>${cov.map((x,i)=>rowHtml(x,now.length+i+1)).join('')}</details>`:''}
-      ${/^order/.test(lane)?[['wait','Can wait'],['hold','Do not buy yet']].map(([g,t])=>{const W=M.PE.buys.filter(L=>!L.isProd&&L.grp===g&&_ownLane(L.sup)===lane);
+      ${/^order/.test(lane)?[['wait','Can wait'],['hold','Do not buy yet']].map(([g,t])=>{const W=M.PE.buys.filter(L=>!L.isProd&&L.grp===g&&_ownLane(L.sup)===lane&&(!AC_PROD||_apHas(L.o.id)));
         return W.length?`<details class="acOff"><summary>${t}: ${fmt(W.length)} part${W.length===1?'':'s'}</summary>${W.map(L=>`<div class="acBuyRow"><b>${g==='hold'?'—':_buyQtyTxt(L)}</b><span>${esc(L.o.name)}<small>${g==='hold'?esc(L.holdWhy):`${esc(L.sup)} · order by ${dshort(L.buyBy)} · it moves up by itself`}</small></span></div>`).join('')}</details>`:'';}).join(''):''}
       ${off.length?`<details class="acOff"><summary>${fmt(off.length)} snoozed or done</summary>${off.map(x=>rowHtml(x)).join('')}</details>`:''}
       ${lane==='send'?(()=>{/* b700 (Jack: "where is Tea & Biscuits?"): empty at Amazon, yet nothing to send because what is on its way covers it — said, not hidden */
@@ -16915,7 +16956,7 @@ const API={go,render:paint,boot,__needOf:p=>needOf(p),__suggestFor:p=>suggestFor
   undeclareShort,openRepl,saveRepl,damagedLines,dmgEnd,usedIn,usedInBadge,usedInPop,usedInShut,usedInAdd,usedInAddAll,coverSet,coverDaysOf,rsAlso,estCogOf,diaryRun,diaryHtml,diaryMd,diaryCause,diaryOpen:v=>{_dryOpen=!!v;},__dry:()=>_dry,__D:()=>D,__lift:v=>{_liftOn=!!v;},__planComponents:()=>planComponents(),hubSlim,__hubGet:()=>hubGet(),rsPicked,refreshShared,reloadData,buySpare,learnLead,routeDaysFor,lostNow,lostSoon,realLayers,buyGroups,lastPaid,onWorkDay,etaState,byWorkDay,__tickOf:tickOf,rtChange,checkStockSafety,__save:()=>save(),__remRpc:()=>_remRpc,__setRemRpc:v=>{_remRpc=v;},settleIssue,sheetSays,relinkOrphans,openSheetDiff,mergeIntoSheetLine,dropDiffLine,cancelDiffLine,ackDiffLine,sheetDiffItems,__persist:()=>persist(),__pushNow:()=>pushNow(),__PURCH:()=>PURCH,__prefsMerge:_prefsMerge,__savePrefs:()=>savePrefs(),__saveState:()=>saveState(),__prefsBase:()=>_prefsBase,__setPrefsBase:v=>{_prefsBase=v;},__ack:()=>ACK,__hubTest:raw=>{const keep=HUB;try{const sum=()=>JSON.stringify({o:HUB.order,n:HUB.order.map(ym=>HUB.months[ym].rows),u:HUB.order.map(ym=>Object.keys(HUB.months[ym].by).sort().map(a=>a+':'+HUB.months[ym].by[a].units)),all:hubAll()});hubIngest(JSON.parse(JSON.stringify(raw)),false);const a=sum();hubIngest(JSON.parse(JSON.stringify(hubSlim(raw))),true);const b=sum();return{same:a===b,full:JSON.stringify(raw).length,slim:JSON.stringify(hubSlim(raw)).length};}finally{HUB=keep;}},allProducts:()=>D.products,acOnly,supplierIssues,logSupplierIssue,setSupplierIssueField,rcvThatsIt,shortLines,showReview,ghostAllocs,staleDupes,dropDupes,dropOneDupe,dupKeepAll,dupTwin,nameClose,typoOf,openFixLinks,fxFind,fxPick,fxClear,fxSaveAll,buyToggle,revToggle,shipOvConfirm,repairAllocLinks,healthCheck,fixHealth,setSupplierMode,knownSuppliers,dlvArrived,dlvArrivedOrder,dlvPast,openAtAmz,amzParse,amzSave,amzMode,amzGridSum,sold60,openOrderPlan,atAmz,
   hubLoad,hubRefresh,openHubReview,hbFind,hbPick,hbSkip,hbUnskip,hbSaveAll,hubMonth,ymName,hubClashes,
   sortCol,amzWhen,amzNow,localDT,ukDT,ukStamp,whenTxt,amzUnlock,amzLocked,amzSfLast,copyAsin,copyAsinChip,shelfWalk,shareParts,upliftOf,nextCog,lavShipList,lavShipInfo,amzIn,atAmzAll,sentSince,amzDry,openUseIn,saveUseIn,rsSet,rsQty,rsClear,rsDrop,rsFind,setLead,reorderIn,replenQty,openKilled,revivePurchLine,openMerge,mergeIntoTwin,mergeKeepBoth,restockPlanMulti,rsLogAll,rsToggle,rsToggleTbl,supFind,supToggleAll,alFind,alPick,alKey,openDeliveries,dlvSum,dlvPickOrder,dlvReceive,receiveRow,openReceive,rcvPreview,rcvConfirm,rcvShowDmg,rcvDmgBump,rcvSet,rcvFromCases,rcvCqTyped,dlvCs,dlvCsIn,ordCsIn,__cpBuyCases:(n,cq)=>_cpBuyCases(n,cq),__cpSuppliers:c=>_cpSuppliers(c),__casesTxt:(n,cq)=>casesTxt(n,cq),rcvBump,ofFind,ofToggleBiz,ofCopy,clearNote,openNotes,toggleHist,ack,ackClear,compOptions,setCol,setPref,
-  acFold,acFoldAll,__setAlloc:(p,a)=>setAlloc(p,a),fixOverRem,acPick,pickDraw,__pickRows:pickRows,__tickIn:tickIn,lastBuy,woList,acSnoozeMenu,acSnoozeTo,acDone,acPause,acUnpause,acDate,acDateSet,psSave,__plRow:p=>plAmazonRow(p),__emptyDays:(p,n,e)=>emptyDaysIn(p,n,e),sfApplyFromRun,sfFillDays,sfApplySalesRun,__refreshShared:refreshShared,__sfSalesInto:_sfSalesInto,sfShipPreset,setPlanSeason,planSeasonOf,setCompSupplier,sendUrgency,lossOfRows,lossLine,profitSrcOf,fbaCalDays,priceOf,acCopySend,acCopyBuy,acJump,sfPace,safetyFor,emptyDaysIn,stockAt,stockLedger,vHealth,coverDaysOf,isWorkDay,workDaysAfter,fbaLearn,primeDays,primeSet,copyAsin,prodLine,sfPace,profitOf,acUkMissing,__plData:()=>plData(),__prodByAsin:a=>_prodByAsin(a),__booted:()=>_booted,shipCheck,shipConsume,shipRestore,extraPlan:(a,u)=>extraPlan(a,u).map(x=>({name:x.name,qty:x.qty,cost:x.cost})),bookExtraForBuild,shipExtra,supplierAsks,leadApplyAll,leadSuggest,noteOverSent,overSentFor,settleOverSent,openOverSent,noteOverride,lavShipSplit,lossSet,lsRecord,lsPickList,lsPick,lsRecPrev,lsRecSave,lsFound,lsCsv,cntSet,cntPrev,cntSave,cntSaveAll,cntUndo,cntNote,cmOpen,cmClose,cmIn,cmStep,cmZero,cmWhy,cmNote,cmKey,cmMove,cmSave,stockValueNow,__REC:()=>REC,plSet,setPlanDemand,plUnskip,toggleProdTime,setProdTime,plSkip,setRouteGroup,shortMore,openPlanRow,rsDate,rsGoalMode,wlTick,wlUntick,wlWho,ppGo,buySkipSet,ovModel,acSnooze,acUnsnooze,build:()=>BUILD,copyBuyList,lavLateCount,lavLateList,rsCopyList,
+  acFold,acFoldAll,acMark,acUnpart,acProd,__setAlloc:(p,a)=>setAlloc(p,a),fixOverRem,acPick,pickDraw,__pickRows:pickRows,__tickIn:tickIn,lastBuy,woList,acSnoozeMenu,acSnoozeTo,acDone,acPause,acUnpause,acDate,acDateSet,psSave,__plRow:p=>plAmazonRow(p),__emptyDays:(p,n,e)=>emptyDaysIn(p,n,e),sfApplyFromRun,sfFillDays,sfApplySalesRun,__refreshShared:refreshShared,__sfSalesInto:_sfSalesInto,sfShipPreset,setPlanSeason,planSeasonOf,setCompSupplier,sendUrgency,lossOfRows,lossLine,profitSrcOf,fbaCalDays,priceOf,acCopySend,acCopyBuy,acJump,sfPace,safetyFor,emptyDaysIn,stockAt,stockLedger,vHealth,coverDaysOf,isWorkDay,workDaysAfter,fbaLearn,primeDays,primeSet,copyAsin,prodLine,sfPace,profitOf,acUkMissing,__plData:()=>plData(),__prodByAsin:a=>_prodByAsin(a),__booted:()=>_booted,shipCheck,shipConsume,shipRestore,extraPlan:(a,u)=>extraPlan(a,u).map(x=>({name:x.name,qty:x.qty,cost:x.cost})),bookExtraForBuild,shipExtra,supplierAsks,leadApplyAll,leadSuggest,noteOverSent,overSentFor,settleOverSent,openOverSent,noteOverride,lavShipSplit,lossSet,lsRecord,lsPickList,lsPick,lsRecPrev,lsRecSave,lsFound,lsCsv,cntSet,cntPrev,cntSave,cntSaveAll,cntUndo,cntNote,cmOpen,cmClose,cmIn,cmStep,cmZero,cmWhy,cmNote,cmKey,cmMove,cmSave,stockValueNow,__REC:()=>REC,plSet,setPlanDemand,plUnskip,toggleProdTime,setProdTime,plSkip,setRouteGroup,shortMore,openPlanRow,rsDate,rsGoalMode,wlTick,wlUntick,wlWho,ppGo,buySkipSet,ovModel,acSnooze,acUnsnooze,build:()=>BUILD,copyBuyList,lavLateCount,lavLateList,rsCopyList,
   setUplift,upliftCfg,upliftOf,upliftNote,demandBetween,daysCovered,quietOf,upTodayIn,upSeasonEnd,upQuietYM,
   ovReasons:()=>OV_REASONS.map(r=>[r[0],r[1]]),
   cm:id=>cm(id),om:id=>om(id),__onOrder:o=>onOrder(o),
